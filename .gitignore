@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.ipynb_checkpoints/
+
+# MIMIC-IV data must never be committed (PhysioNet data use agreement)
+data/
+*.csv
+*.csv.gz
+*.parquet
+
+# Experiment outputs
+checkpoints/
+runs/
+wandb/
+*.pt
+*.ckpt
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+.env
