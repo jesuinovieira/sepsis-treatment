@@ -26,3 +26,5 @@ include = ["sepsis_mpc*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Short tracebacks: a failing assertion must not dump patient rows to the console.
+addopts = "--tb=short"

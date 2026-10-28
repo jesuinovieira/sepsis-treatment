@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 
-from sepsis_mpc import paths
+from sepsis_mpc import config
+from sepsis_mpc.data import cohort
 
 
 def main() -> None:
@@ -11,11 +13,11 @@ def main() -> None:
     p.add_argument("--data", choices=["demo", "full"], required=True)
     args = p.parse_args()
 
-    raw = paths.raw_dir(args.data)          # raises inside an AI session for --data full
-    out = paths.processed_dir(args.data)
-    out.mkdir(parents=True, exist_ok=True)
-    print(f"[02] mode={args.data} raw={raw} out={out}")
-    raise SystemExit("TODO(step 1): sepsis_mpc.data.cohort not implemented yet")
+    cfg = config.load_data_config(args.data)   # refuses credentialed mode inside an AI session
+    df, summary = cohort.build_cohort(args.data, cfg)
+    cohort_path, summary_path = cohort.write_cohort(args.data, df, summary)
+    print(f"[02] mode={args.data} wrote {cohort_path} and {summary_path}")
+    print(json.dumps(summary, indent=2))
 
 
 if __name__ == "__main__":
