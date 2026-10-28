@@ -1,4 +1,4 @@
-"""Extract the Sepsis-3 cohort. Usage: python scripts/01_extract_cohort.py --data demo"""
+"""Extract the Sepsis-3 cohort. Usage: python scripts/02_extract_cohort.py --data demo"""
 from __future__ import annotations
 
 import argparse
@@ -14,7 +14,7 @@ def main() -> None:
     raw = paths.raw_dir(args.data)          # raises inside an AI session for --data full
     out = paths.processed_dir(args.data)
     out.mkdir(parents=True, exist_ok=True)
-    print(f"[01] mode={args.data} raw={raw} out={out}")
+    print(f"[02] mode={args.data} raw={raw} out={out}")
     raise SystemExit("TODO(step 1): sepsis_mpc.data.cohort not implemented yet")
 
 

@@ -17,6 +17,8 @@ data/demo/*
 *.csv
 *.csv.gz
 *.parquet
+*.duckdb
+*.duckdb.wal
 
 # Experiment outputs
 outputs/*
