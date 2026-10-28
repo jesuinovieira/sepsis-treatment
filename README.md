@@ -25,6 +25,7 @@ MIMIC-IV is credentialed (PhysioNet). **Only the open 100-patient demo lives on 
 the only data any AI coding tool may touch.** Full data lives on the Mila cluster only.
 Read [`CLAUDE.md`](CLAUDE.md) "Data access rules" and [`data/README.md`](data/README.md) before
 touching anything under `data/`.
+New to MIMIC or sepsis? Start with [`docs/data_primer.md`](docs/data_primer.md).
 
 ## Setup
 
