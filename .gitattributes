@@ -1,0 +1,17 @@
+# Normalize line endings: LF in the repo, native on checkout.
+* text=auto
+
+# Scripts and config that must stay LF (bash rejects CRLF; cluster is Linux).
+*.sh   text eol=lf
+*.py   text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
+*.toml text eol=lf
+*.md   text eol=lf
+
+# Binary and data formats: never diff or convert.
+*.parquet binary
+*.pt      binary
+*.ckpt    binary
+*.png     binary
+*.pdf     binary
