@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sepsis_mpc"
+version = "0.0.1"
+description = "Receding-horizon control of ICU sepsis treatment with a pretrained EHR world model (IFT6162)"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "pandas>=2.1",
+  "pyarrow>=14",
+  "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+# Workstream 2 and 3 owners add their own extras here, e.g.
+# baselines = ["torch>=2.2", "scikit-learn>=1.4"]
+# ehr2path  = ["torch>=2.2", "transformers>=4.40", "peft>=0.10", "bitsandbytes>=0.43"]
+
+[tool.setuptools.packages.find]
+include = ["sepsis_mpc*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

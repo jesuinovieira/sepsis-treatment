@@ -5,19 +5,34 @@ __pycache__/
 venv/
 *.egg-info/
 .ipynb_checkpoints/
+.pytest_cache/
 
-# MIMIC-IV data must never be committed (PhysioNet data use agreement)
-data/
+# MIMIC-IV data must never be committed (PhysioNet data use agreement).
+# data/demo/ is the open 100-patient demo; it stays out of git too (size).
+data/*
+!data/README.md
+!data/demo/
+data/demo/*
+!data/demo/.gitkeep
 *.csv
 *.csv.gz
 *.parquet
 
 # Experiment outputs
+outputs/*
+!outputs/.gitkeep
 checkpoints/
 runs/
 wandb/
 *.pt
 *.ckpt
+
+# Third-party code is pinned as submodules; never vendor copies
+third_party/*/
+!third_party/README.md
+
+# Personal Claude Code overrides (project settings.json IS committed)
+.claude/settings.local.json
 
 # OS / editor
 .DS_Store

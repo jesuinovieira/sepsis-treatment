@@ -1,0 +1,12 @@
+# Credentialed MIMIC-IV v2.2. Cluster only. Never referenced from inside an AI tool.
+mode: full
+cohort:
+  adults_only: true
+  first_icu_stay_only: true
+  window_hours: 72
+  exclude_early_withdrawal_of_care: true
+split:
+  # Decision pending (docs/decisions.md): own split vs. EHR2Path's released split.
+  by: subject_id
+  seed: 0
+  fractions: {train: 0.7, val: 0.15, test: 0.15}
