@@ -20,8 +20,21 @@ On the cluster, `data/full/` may instead be a path set in `MIMIC_FULL_DIR`.
 ## Getting the demo
 
 ```bash
-wget -r -N -c -np -nH --cut-dirs=3 -P data/demo/raw https://physionet.org/files/mimic-iv-demo/2.2/
+python scripts/00_download_demo.py --data demo
 ```
 
-The demo has the same `hosp/` and `icu/` tables as the full data, so every pipeline script is
-developed and tested against it first.
+Standard library only, so it runs on any laptop and on the cluster. It fetches the open demo zip
+from PhysioNet, places `hosp/` and `icu/` under `data/demo/raw/`, checks that the tables the
+pipeline needs are present, and does nothing if they already are. CSVs stay gzipped; pandas reads
+them directly and it mirrors the credentialed layout.
+
+The demo has the same `hosp/` and `icu/` tables as the credentialed data, so every pipeline
+script is developed and tested against it first.
+
+## Getting the credentialed data (humans, cluster only)
+
+Never scripted in this repo. On the cluster, with your own PhysioNet login, use PhysioNet's
+recursive `wget` command from the project page (add `--user` and `--ask-password`, plus
+`-nH --cut-dirs=2`) into the `raw/` folder under the path named by the environment variable
+in the Rules section above. Repeat for the ED and Note modules if a workstream needs them.
+Do not run this from inside any AI coding tool.
