@@ -7,6 +7,7 @@ cohort:
   window_hours: 72
   window_hours_before_onset: 24      # hour 0 = onset - 24 h, hour 71 = onset + 47 h
   onset_max_hours_before_icu: 24     # onset often precedes ICU admission (ED antibiotics)
+  clip_trajectory_start_to_icu: true # no vitals or infusions before ICU admission; start there
   exclude_early_withdrawal_of_care: true   # comfort-measures-only code status inside the window
 split:
   # Decided 2026-10-28 (docs/decisions.md): EHR2Path's released split.

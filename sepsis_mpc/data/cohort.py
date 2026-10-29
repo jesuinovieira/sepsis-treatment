@@ -26,7 +26,7 @@ COHORT_COLUMNS = [
     "subject_id", "hadm_id", "stay_id", "gender", "age",
     "admittime", "dischtime", "deathtime", "dod", "icu_intime", "icu_outtime",
     "onset_time", "sofa_time", "sofa_at_onset", "window_start", "window_end",
-    "died_in_hospital",
+    "trajectory_start", "died_in_hospital",
 ]
 
 _CANDIDATES_SQL = """
@@ -72,6 +72,14 @@ def _apply_filters(df: pd.DataFrame, cmo: pd.DataFrame, cfg: dict[str, Any]) -> 
     counts["onset_near_icu_stay"] = len(df)
 
     df = df.assign(window_start=df["onset_time"] - before, window_end=df["onset_time"] + after)
+    # Hours before ICU admission have no vitals and no infusion records, so a
+    # trajectory starts at ICU admission when onset preceded it. Hour numbering
+    # still counts from window_start, so hour h means the same time since onset
+    # for every stay. The states stage builds its grid from trajectory_start.
+    if c["clip_trajectory_start_to_icu"]:
+        df = df.assign(trajectory_start=df[["window_start", "icu_intime"]].max(axis=1))
+    else:
+        df = df.assign(trajectory_start=df["window_start"])
     if c["exclude_early_withdrawal_of_care"]:
         df = df.merge(cmo, on="stay_id", how="left")
         df = df[~(df["cmo_time"] < df["window_end"])]
@@ -95,6 +103,8 @@ def _summary(df: pd.DataFrame, counts: dict[str, int]) -> dict[str, Any]:
         "onset_before_icu_admission_fraction": round(float((df["onset_time"] < df["icu_intime"]).mean()), 3),
         "sofa_at_onset_median": float(df["sofa_at_onset"].median()),
         "icu_hours_inside_window_median": round(float(in_icu_hours.median()), 1),
+        "trajectory_hours_median": round(float(((df["window_end"].clip(upper=df["icu_outtime"]) - df["trajectory_start"])
+                                                .dt.total_seconds() / 3600).clip(lower=0).median()), 1),
     }
 
 

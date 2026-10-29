@@ -112,10 +112,16 @@ decision is logged. The alternative is the time the SOFA criterion was met.
 
 **The 72 h window.** Hour 0 is 24 h before onset, hour 71 is 47 h after. The day before
 captures the deterioration leading to the diagnosis; the two days after cover the period
-where fluid and vasopressor decisions matter most. The window is *not* clipped to the ICU
-stay: a patient discharged or dying at hour 40 has a 40-step trajectory ending with the
-terminal reward, and hours before ICU admission exist with mostly missing features plus
-missingness indicators. This mirrors the AI Clinician.
+where fluid and vasopressor decisions matter most. A patient discharged or dying at hour
+40 has a 40-step trajectory ending with the terminal reward.
+
+**Trajectories start at ICU admission when onset preceded it** (`trajectory_start` in the
+cohort file, flag `clip_trajectory_start_to_icu`). Before the ICU there are no vitals
+(`chartevents` is ICU-only) and no infusion records (`inputevents` too), so those hours would
+show a deteriorating patient with a false zero vasopressor dose, and a learner would read the
+later dose start as the cause of stabilization. Hour numbering still counts from
+`window_start`, so hour *h* means the same time since onset for every stay; an ED-onset
+patient simply has no rows for the early hours.
 
 **Outcome.** `died_in_hospital` from `admissions.hospital_expire_flag`, the reward the
 proposal specifies. `dod` (date of death, any cause) is carried so 90-day mortality can be

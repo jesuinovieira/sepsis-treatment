@@ -38,6 +38,10 @@ def test_filters_hold(demo_cohort):
     assert ((df["window_end"] - df["window_start"]) == pd.Timedelta(hours=c["window_hours"])).all()
     assert (df["onset_time"] - df["window_start"] == pd.Timedelta(hours=c["window_hours_before_onset"])).all()
     assert df["died_in_hospital"].isin([0, 1]).all()
+    assert (df["trajectory_start"] >= df["window_start"]).all()
+    if c["clip_trajectory_start_to_icu"]:
+        assert (df["trajectory_start"] >= df["icu_intime"]).all()
+        assert (df["trajectory_start"] == df[["window_start", "icu_intime"]].max(axis=1)).all()
 
 
 def test_counts_monotone(demo_cohort):
