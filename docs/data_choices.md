@@ -135,6 +135,57 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
   not included yet.
 - **Papers.** AIC: 48 features *(verify the exact list against the supplement)*.
 
+**Full list (46 features; 42 of them also have a `<column>_measured` indicator, so 88 state columns).** "Measured / h" is the fraction of stay-hours with a reading of their own; "Available" is after carry-forward.
+
+| Column | Meaning | Unit | Source table | Hourly rule | Carry cap | Measured / h (demo) | Available (demo) |
+|---|---|---|---|---|---|---|---|
+| `heart_rate` | heart rate | bpm | `vitalsign` | mean | 6 h | 0.97 | 0.99 |
+| `sbp` | systolic BP | mmHg | `vitalsign` | mean | 6 h | 0.96 | 0.99 |
+| `dbp` | diastolic BP | mmHg | `vitalsign` | mean | 6 h | 0.96 | 0.99 |
+| `mbp` | mean arterial pressure | mmHg | `vitalsign` | mean | 6 h | 0.96 | 0.99 |
+| `resp_rate` | respiratory rate | /min | `vitalsign` | mean | 6 h | 0.97 | 0.99 |
+| `temperature` | temperature | °C | `vitalsign` | mean | 6 h | 0.35 | 0.94 |
+| `spo2` | oxygen saturation | % | `vitalsign` | mean | 6 h | 0.95 | 0.99 |
+| `gcs` | Glasgow Coma Scale | 3-15 | `gcs` | mean | 12 h | 0.29 | 0.98 |
+| `sodium` | sodium | mEq/L | `chemistry` | mean | 24 h | 0.11 | 0.94 |
+| `potassium` | potassium | mEq/L | `chemistry` | mean | 24 h | 0.11 | 0.93 |
+| `chloride` | chloride | mEq/L | `chemistry` | mean | 24 h | 0.11 | 0.94 |
+| `bicarbonate` | bicarbonate | mEq/L | `chemistry` | mean | 24 h | 0.10 | 0.93 |
+| `bun` | blood urea nitrogen | mg/dL | `chemistry` | mean | 24 h | 0.10 | 0.93 |
+| `creatinine` | creatinine | mg/dL | `chemistry` | mean | 24 h | 0.10 | 0.93 |
+| `glucose` | glucose | mg/dL | `chemistry` | mean | 24 h | 0.10 | 0.90 |
+| `calcium` | calcium | mg/dL | `chemistry` | mean | 24 h | 0.09 | 0.87 |
+| `aniongap` | anion gap | mEq/L | `chemistry` | mean | 24 h | 0.10 | 0.93 |
+| `albumin` | albumin | g/dL | `chemistry` | mean | 24 h | 0.02 | 0.33 |
+| `hemoglobin` | hemoglobin | g/dL | `complete_blood_count` | mean | 24 h | 0.10 | 0.94 |
+| `hematocrit` | hematocrit | % | `complete_blood_count` | mean | 24 h | 0.11 | 0.94 |
+| `wbc` | white cell count | K/uL | `complete_blood_count` | mean | 24 h | 0.10 | 0.94 |
+| `platelet` | platelets | K/uL | `complete_blood_count` | mean | 24 h | 0.10 | 0.94 |
+| `inr` | INR | ratio | `coagulation` | mean | 24 h | 0.08 | 0.84 |
+| `pt` | prothrombin time | s | `coagulation` | mean | 24 h | 0.08 | 0.84 |
+| `ptt` | partial thromboplastin time | s | `coagulation` | mean | 24 h | 0.08 | 0.84 |
+| `ph` | arterial pH |  | `bg` | mean | 12 h | 0.10 | 0.56 |
+| `pco2` | arterial pCO2 | mmHg | `bg` | mean | 12 h | 0.10 | 0.56 |
+| `po2` | arterial pO2 | mmHg | `bg` | mean | 12 h | 0.10 | 0.56 |
+| `lactate` | lactate | mmol/L | `bg` | mean | 12 h | 0.07 | 0.44 |
+| `baseexcess` | base excess | mEq/L | `bg` | mean | 12 h | 0.10 | 0.56 |
+| `pao2fio2ratio` | PaO2/FiO2 ratio | mmHg | `bg` | mean | 12 h | 0.09 | 0.50 |
+| `bilirubin_total` | total bilirubin | mg/dL | `enzyme` | mean | 48 h | 0.04 | 0.60 |
+| `ast` | AST | IU/L | `enzyme` | mean | 48 h | 0.04 | 0.60 |
+| `alt` | ALT | IU/L | `enzyme` | mean | 48 h | 0.04 | 0.59 |
+| `sofa_24hours` | SOFA total | 0-24 | `sofa` | row ending in hour | 2 h | 0.99 | 0.99 |
+| `respiration_24hours` | SOFA respiration sub-score | 0-4 | `sofa` | row ending in hour | 2 h | 0.99 | 0.99 |
+| `coagulation_24hours` | SOFA coagulation sub-score | 0-4 | `sofa` | row ending in hour | 2 h | 0.99 | 0.99 |
+| `liver_24hours` | SOFA liver sub-score | 0-4 | `sofa` | row ending in hour | 2 h | 0.99 | 0.99 |
+| `cardiovascular_24hours` | SOFA cardiovascular sub-score | 0-4 | `sofa` | row ending in hour | 2 h | 0.99 | 0.99 |
+| `cns_24hours` | SOFA cns sub-score | 0-4 | `sofa` | row ending in hour | 2 h | 0.99 | 0.99 |
+| `renal_24hours` | SOFA renal sub-score | 0-4 | `sofa` | row ending in hour | 2 h | 0.99 | 0.99 |
+| `urine_output` | urine output in hour | mL | `urine_output` | sum | 1 h | 0.67 | 0.85 |
+| `vent_invasive` | invasive ventilation this hour | 0/1 | `ventilation` | interval overlap | none (0 if no record) | - | 1.00 |
+| `weight` | body weight | kg | `weight_durations` | interval overlap | unlimited, both ways | - | 1.00 |
+| `age` | age at admission | years | cohort | static | - | - | 1.00 |
+| `female` | sex | 0/1 | cohort | static | - | - | 1.00 |
+
 ### B6. Arterial blood gases only
 - **Choice.** `bg` rows with `specimen = 'ART.'`. Venous and mixed samples are dropped.
 - **Why.** Venous pO2 and pH are not comparable to arterial; mixing them adds noise.
