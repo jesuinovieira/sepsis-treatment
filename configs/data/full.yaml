@@ -1,0 +1,13 @@
+# Credentialed MIMIC-IV v2.2. Cluster only. Never referenced from inside an AI tool.
+mode: full
+cohort:
+  adults_only: true
+  first_icu_stay_only: true
+  window_hours: 72
+  exclude_early_withdrawal_of_care: true
+split:
+  # Decided 2026-10-28 (docs/decisions.md): EHR2Path's released split.
+  source: ehr2path_released
+  by: subject_id
+  # Fallback only for patients absent from the released lists (demo).
+  fallback: {seed: 0, fractions: {train: 0.7, val: 0.15, test: 0.15}}

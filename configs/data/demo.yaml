@@ -1,0 +1,14 @@
+# Open MIMIC-IV Clinical Database Demo v2.2 (100 patients). Safe for AI tools.
+mode: demo
+source: https://physionet.org/content/mimic-iv-demo/2.2/
+cohort:
+  adults_only: true
+  first_icu_stay_only: true
+  window_hours: 72
+  exclude_early_withdrawal_of_care: true
+split:
+  # Decided 2026-10-28 (docs/decisions.md): EHR2Path's released split.
+  source: ehr2path_released
+  by: subject_id
+  # Fallback only for patients absent from the released lists (demo).
+  fallback: {seed: 0, fractions: {train: 0.7, val: 0.15, test: 0.15}}

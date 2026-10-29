@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./data/full/**)",
+      "Edit(./data/full/**)",
+      "Read(//mnt/**/mimiciv/**)",
+      "Read(//network/**/mimiciv/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Read|Edit|Write|Glob|Grep|NotebookEdit|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_data.sh\"",
+            "timeout": 10,
+            "onFailure": "block",
+            "statusMessage": "Checking for credentialed data access"
+          }
+        ]
+      }
+    ]
+  }
+}

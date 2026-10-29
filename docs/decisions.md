@@ -1,0 +1,15 @@
+# Decisions log
+
+Dated record of gate outcomes and changes to anything shared between workstreams
+(tuple schema, cohort definition, action binning, reward, split). Newest first.
+
+| Date | Area | Decision | By |
+|---|---|---|---|
+| 2026-10-28 | infra | Repo scaffolded with three workstreams; credentialed data guarded by hook + runtime check | RC |
+| 2026-10-28 | data | Split: use EHR2Path's released train/val/test split, read from `third_party/EHR2Path`, not a split of our own. Reason: the released model has seen every patient in its training split, so evaluating it on our cohort requires its own held-out patients. Cohort stays with no split assignment in the released lists are dropped from val/test and must not be used for evaluation. Demo patients are assigned by `subject_id` lookup in the same lists; demo-only patients absent from them fall back to a seeded 70/15/15 split so the demo pipeline still runs. | RC |
+
+## Gates (fill in when reached)
+
+- [ ] EHR2Path port reproduces paper next-step metrics with the released adapter. Date, numbers, upstream commit:
+- [ ] Cohort statistics on full data match published AI Clinician cohorts. Date, counts:
+- [ ] Counterfactual dose check (later phase). Date, verdict:
