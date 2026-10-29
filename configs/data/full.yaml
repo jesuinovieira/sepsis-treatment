@@ -8,6 +8,27 @@ cohort:
   onset_max_hours_before_icu: 24     # onset often precedes ICU admission (ED antibiotics)
   clip_trajectory_start_to_icu: true # no vitals or infusions before ICU admission; start there
   exclude_early_withdrawal_of_care: true   # comfort-measures-only code status inside the window
+states:
+  # Carry the last value forward for at most this many hours (null = no limit).
+  locf_hours:
+    vitals: 6
+    gcs: 12
+    chemistry: 24
+    complete_blood_count: 24
+    coagulation: 24
+    bg: 12
+    enzyme: 48
+    sofa: 2
+    urine_output: 1
+  # Feature columns by mimic-code derived table. Names are the table's own columns.
+  features:
+    vitals: [heart_rate, sbp, dbp, mbp, resp_rate, temperature, spo2]
+    gcs: [gcs]
+    chemistry: [sodium, potassium, chloride, bicarbonate, bun, creatinine, glucose, calcium, aniongap, albumin]
+    complete_blood_count: [hemoglobin, hematocrit, wbc, platelet]
+    coagulation: [inr, pt, ptt]
+    bg: [ph, pco2, po2, lactate, baseexcess, pao2fio2ratio]   # arterial samples only
+    enzyme: [bilirubin_total, ast, alt]
 split:
   # Decided 2026-10-28 (docs/decisions.md): EHR2Path's released split.
   source: ehr2path_released

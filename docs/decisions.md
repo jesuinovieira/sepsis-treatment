@@ -3,6 +3,9 @@
 Dated record of gate outcomes and changes to anything shared between workstreams
 (tuple schema, cohort definition, action binning, reward, split). Newest first.
 
+Preliminary choices awaiting team review, each with alternatives and what the reference papers
+did, are in `docs/data_choices.md`. Confirmed ones move here with a date.
+
 | Date | Area | Decision | By |
 |---|---|---|---|
 | 2026-10-28 | data | Cohort definition (`sepsis_mpc/data/cohort.py`, keys under `cohort:` in the configs). Onset = suspected-infection time from mimic-code `sepsis3` (Sepsis-3 time zero). Window = onset - 24 h to onset + 48 h, hours 0..71. Trajectories start at max(window_start, ICU admission) because vitals and infusions are not recorded before the ICU, so pre-ICU hours would show false zero actions (`clip_trajectory_start_to_icu`, flag kept for comparison). Hour numbering still counts from window_start. Onset may precede ICU admission by up to 24 h (ED antibiotics; 43% of demo stays), must precede ICU discharge. First stay = earliest Sepsis-3 ICU stay per `subject_id`, not mimic-code's per-admission flag. Exclude stays whose code status becomes comfort-measures-only inside the window. Demo: 62 Sepsis-3 stays -> 47 in cohort. | RC |

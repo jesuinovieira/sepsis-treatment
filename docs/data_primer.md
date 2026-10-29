@@ -3,6 +3,7 @@
 For teammates new to the data. Read this before touching `sepsis_mpc/data/` or opening
 `mimic.duckdb`. Operational rules (what may be read where) are in `CLAUDE.md` and
 `data/README.md`; this document explains what the data *is*.
+The modelling choices in the pipeline, with alternatives, are in `docs/data_choices.md`.
 
 ## 1. How MIMIC-IV is organized
 
@@ -66,7 +67,7 @@ The derived tables the pipeline reads, by stage:
 | `code_status` | one row per code-status charting | cohort | `cmo` (comfort measures only), `dnr` |
 | `icustay_hourly` | one row per stay-hour | states | `hr`, `endtime` |
 | `vitalsign` | one row per charted vital set | states | heart rate, MAP, SpO2, temperature, respiratory rate |
-| `chemistry`, `complete_blood_count`, `coagulation`, `bg`, `enzyme`, `inflammation` | one row per lab draw | states | creatinine, lactate, platelets, bilirubin, WBC, ... |
+| `chemistry`, `complete_blood_count`, `coagulation`, `bg` (arterial only), `enzyme` | one row per lab draw | states | creatinine, lactate, platelets, bilirubin, WBC, ... |
 | `gcs`, `urine_output`, `ventilation`, `weight_durations` | event-level | states | consciousness, urine volume, ventilation status, weight |
 | `sofa` | one row per stay-hour | states | `sofa_24hours` and the six organ sub-scores |
 | `norepinephrine_equivalent_dose` | one row per vasopressor interval | actions | `starttime`, `endtime`, dose in mcg/kg/min |

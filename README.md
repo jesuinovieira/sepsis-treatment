@@ -8,6 +8,7 @@ to plan vasopressor and fluid dosing against, compared with learning a policy fr
 alone (the AI Clinician approach)?
 
 Full proposal: [`docs/proposal.md`](docs/proposal.md). Decision log: [`docs/decisions.md`](docs/decisions.md).
+Pipeline choices under review: [`docs/data_choices.md`](docs/data_choices.md).
 
 ## Current scope: three first steps
 
