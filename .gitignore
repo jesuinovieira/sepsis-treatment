@@ -27,10 +27,6 @@ wandb/
 *.pt
 *.ckpt
 
-# Third-party code is pinned as submodules; never vendor copies
-third_party/*/
-!third_party/README.md
-
 # Personal Claude Code overrides (project settings.json IS committed)
 .claude/settings.local.json
 
