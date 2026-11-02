@@ -112,12 +112,12 @@ def apply_bins(df: pd.DataFrame, bins: dict[str, Any]) -> pd.DataFrame:
     return df
 
 
-def write_actions(mode: paths.Mode, df: pd.DataFrame, bins: dict[str, Any]) -> tuple[Path, Path]:
-    out = paths.processed_dir(mode)
-    actions_path, bins_path = out / ACTIONS_FILE, out / BIN_EDGES_FILE
-    df.to_parquet(actions_path, index=False)
-    bins_path.write_text(json.dumps(bins, indent=2) + "\n")
-    return actions_path, bins_path
+def write_actions(mode: paths.Mode, df: pd.DataFrame) -> Path:
+    """Hourly continuous doses. Bins are fitted per decision step in the tuples stage,
+    which writes ``BIN_EDGES_FILE``."""
+    out = paths.processed_dir(mode) / ACTIONS_FILE
+    df.to_parquet(out, index=False)
+    return out
 
 
 def read_actions(mode: paths.Mode) -> pd.DataFrame:

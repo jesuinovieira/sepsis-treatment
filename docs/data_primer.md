@@ -167,17 +167,26 @@ selected by MIMIC's own order category with a few item exclusions. The full per-
 table with reasons is in `docs/data_choices.md`, C2. Blood products are a config toggle
 pending team review.
 
-## 6. What comes next in the pipeline
+## 6. The tuple file
+
+`scripts/03_build_tuples.py` runs the remaining stages in one go:
 
 ```
-cohort.parquet  --states-->  one row per stay-hour, features from the tables above
-                --actions->  vasopressor dose (NE-equivalent) and fluid volume per hour, binned 5 x 5
-                --rewards->  0 per step, +1 / -1 at the last hour
-                --tuples-->  tuples.parquet, columns fixed by sepsis_mpc/data/schema.py
+cohort.parquet  --states-->  states.parquet, one row per stay-hour, 46 features + 42 measured flags
+                --actions->  actions.parquet, vasopressor rate and fluid volume per hour
+                --tuples-->  tuples.parquet, one row per stay-step, columns fixed by sepsis_mpc/data/schema.py
 ```
+
+In the tuple file each row is one decision step (hourly by default, `tuples.decision_step_hours`).
+The columns are the identifiers, the action (`action` 0..24, its two bins, the two continuous
+doses), `reward` (0, or +1 / -1 on the last row), `done`, `died_in_hospital`, `split`, then
+every state column. The next state is the next row of the same stay unless `done` is set.
+Missing state values are filled with the training-split median and the `_measured` flags
+say which values were observed. Alongside it: `action_bins.json` (bin edges, fitted on the
+training split), `impute_medians.json`, and `tuples_summary.json` (aggregates only).
 
 Workstream 2 reads `tuples.parquet`. Workstream 3 reads the `stay_id` column of
-`cohort.parquet` to restrict EHR2Path's extraction.
+`cohort.parquet` to restrict EHR2Path's extraction. Demo: 2,080 rows, 47 stays.
 
 ## 7. Reading further
 

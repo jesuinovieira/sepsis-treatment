@@ -195,8 +195,8 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
 - **Choice.** Clinical units, NaN where unknown after carry-forward.
 - **Why.** Scaling statistics must come from the training split, which is assigned at the
   tuples stage; the counterfactual check needs readable units.
-- **Open.** Whether the tuples stage fills remaining NaN with the training-split median so
-  the file is directly consumable. Leaning yes, keeping the indicator so nothing is lost.
+- **Resolved** by D7: the tuples stage fills NaN with the training-split median and keeps
+  the indicators.
 - **Papers.** AIC: z-scored and log-transformed skewed features, kNN imputation *(verify)*.
 
 ## C. Actions
@@ -306,12 +306,22 @@ What the action space represents, and why only these two levers: `docs/data_prim
 
 ## D. Rewards and tuples
 
-### D1. Reward is 0 per step, +1 survival / -1 death at the last hour
-- Proposal. AIC used +100/-100 *(verify)*; scale only. The proposal's optional per-step
+Built 2026-11-01 in `sepsis_mpc/data/rewards.py` and `tuples.py`; keys under `tuples:` and
+`split:` in the configs. Demo: 2,080 rows, 47 stays, 88 state columns, split 28/8/11 stays.
+
+### D1. Reward is 0 per step, +1 survival / -1 death at the last step
+- **Choice.** Sign from `died_in_hospital` (proposal). The last step is the last row of the
+  stay however the trajectory ended.
+- **Papers.** AIC used +100/-100 *(verify)*; scale only. The proposal's optional per-step
   penalty for out-of-range vitals is not implemented and is a schema-affecting change.
 
-### D2. Split is EHR2Path's released split
-- Confirmed, see `docs/decisions.md` 2026-10-28.
+### D2. Split is EHR2Path's released split, with a stable seeded fallback
+- Confirmed, see `docs/decisions.md` 2026-10-28. `split.released_lists` names the released
+  file (expected columns `subject_id`, `split`; adapter to revisit when workstream 3 adds the
+  submodule). Subjects absent from it, and every demo subject today, get a per-subject hash
+  split with `split.fallback` (seed 0, 70/15/15). Hashing rather than shuffling means adding
+  or removing subjects never moves the others.
+- **Papers.** AIC: random 80/20 by patient *(verify)*.
 
 ### D3. Discount 0.99
 - Proposal and AIC. Lives in `schema.py` as `GAMMA`.
@@ -341,6 +351,47 @@ What the action space represents, and why only these two levers: `docs/data_prim
   construction). The primary metric should be fixed now because it shapes the tuple file,
   e.g. behaviour-policy action probabilities for importance weighting.
 
+### D5. Aggregation to the decision step: state at step start, fluid summed, vasopressor maxed
+- **Choice.** For `decision_step_hours` = k, step t covers hours kt to kt+k-1 from the window
+  start. The state (and its `_measured` indicators) is the row at the step's first available
+  hour. Fluid is summed and vasopressor maxed over the step. A partial last step is kept if
+  it has one hour. k = 1 is the identity, and is the default.
+- **Why step start.** It is what a planner sees at the moment it decides; the hourly states
+  file keeps the within-step rows for the model.
+- **Alternative.** Mean of the features over the step, which is what AIC did on its 4 h
+  bins *(verify)*. One line in `aggregate_steps`.
+- **Bins** are fitted on the aggregated training-split doses, so edges depend on k. At k = 4
+  the C4 problem largely disappears on its own.
+
+### D6. Next state is the next row, not stored columns
+- **Choice.** Rows are sorted by stay and step with no gaps; the next state is the following
+  row unless `done` is set. No `s'` columns.
+- **Why.** Explicit next-state columns would double the width (88 state columns). Every
+  offline RL loader handles the implied form.
+- **Open.** Confirm with workstream 2 before they write their loader. Adding `s'` columns
+  later would be a schema change.
+
+### D7. NaN state features are filled with the training-split median
+- **Choice.** Resolves B7. `tuples.impute: train_median` fills every remaining NaN with the
+  training-split median of that column (global median, then 0, if the training split has
+  none), keeps the `_measured` indicators, and writes the medians to `impute_medians.json`.
+  `none` leaves NaN for consumers to handle.
+- **Why.** The file is directly loadable, nothing is lost because the indicators remain, and
+  the statistics come only from training rows.
+- **Alternative.** Leave NaN; model-based imputation (AIC used kNN *(verify)*).
+
+### D8. Open: the 72 h window closing is treated as terminal
+- A trajectory ends three ways: death, ICU discharge, or hour 71 with the patient still in
+  the ICU. The third is a time limit, not an outcome, yet it gets the terminal reward and
+  `done`, as in AIC. A learner then credits the state at hour 71 with the eventual outcome.
+- **Alternative.** A `truncated` column so the consumer can bootstrap instead of
+  terminating; schema change, needs workstreams 2 and 3.
+
+### D9. Open: in-hospital versus 90-day mortality as the outcome
+- Proposal says in-hospital. AIC used 90-day mortality *(verify)*. The cohort carries `dod`,
+  so 90-day is a config change (`tuples.outcome`) plus a few lines in `rewards.py` once the
+  reference time (ICU admission or discharge) is agreed.
+
 ---
 
 ## Review checklist for the team
@@ -348,7 +399,9 @@ What the action space represents, and why only these two levers: `docs/data_prim
 1. A1, A2, A6, A7: confirm against the AIC paper and supplement; fill in the *(verify)* items.
 2. B4: keep vital indicators or drop them?
 3. B5: is the feature list sufficient for workstream 2 and compatible with what E2P predicts?
-4. B7: should the tuples stage impute?
+4. D7: imputation with the training-split median, keep or revert to NaN?
 5. C2: fluid categories and the blood-products toggle. C4: threshold for trivial hourly volumes. C5: fluid intake in the state?
 6. D1: do we want the per-step penalty in the first tuple file, or later?
 7. D4: decision step for the main comparison (4 h, 1 h, both), and the primary evaluation metric.
+8. D5, D6: state at step start, next state implied by row order; confirm with workstream 2.
+9. D8, D9: window end as terminal; in-hospital versus 90-day mortality.

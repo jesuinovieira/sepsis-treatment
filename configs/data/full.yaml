@@ -41,9 +41,14 @@ actions:
     # Level 0 = zero dose; levels 1..n-1 = quantiles of the non-zero doses. Must match schema.py.
     n_vaso: 5
     n_fluid: 5
+tuples:
+  decision_step_hours: 1          # policy step; the model stays hourly (docs/data_choices.md D4)
+  outcome: died_in_hospital       # reward sign at the last step; D1 / D5 for 90-day mortality
+  impute: train_median            # fill NaN state features with the training-split median; "none" to leave NaN
 split:
   # Decided 2026-10-28 (docs/decisions.md): EHR2Path's released split.
   source: ehr2path_released
   by: subject_id
+  released_lists: null   # path to the released subject_id,split file once workstream 3 adds EHR2Path
   # Fallback only for patients absent from the released lists (demo).
   fallback: {seed: 0, fractions: {train: 0.7, val: 0.15, test: 0.15}}
