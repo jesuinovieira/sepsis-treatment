@@ -30,15 +30,15 @@ pytest
 
 ## Stages
 
-| # | Stage | Code | Reads | Writes | One line |
+| # | Stage | One line | Code | Reads | Writes |
 |---|---|---|---|---|---|
-| 00 | Download | `scripts/00_download_demo.py` | PhysioNet | `raw/hosp`, `raw/icu` | Fetches the open demo and checks the needed tables are present. Full data is placed by a human on the cluster. |
-| 01 | Database | `data/build_db.py` | raw CSVs, `third_party/mimic-code` | `mimic.duckdb` | Loads every CSV and runs the 65 mimic-code concepts so derived tables match published work. |
-| 02 | Cohort | `data/cohort.py` | `sepsis3`, `icustay_detail`, `code_status` | `cohort.parquet`, `cohort_summary.json` | Sepsis-3 adults, earliest qualifying ICU stay per patient, onset within 24 h before ICU admission, no comfort-care switch in the window. |
-| 03a | States | `data/states.py` | derived vitals, labs, SOFA, ventilation, weight | `states.parquet` | One row per stay-hour, 46 features carried forward for a bounded time, a measured flag per feature. |
-| 03b | Actions | `data/actions.py` | `norepinephrine_equivalent_dose`, `inputevents` | `actions.parquet` | Max vasopressor rate and resuscitation fluid volume per hour. |
-| 03c | Rewards | `data/rewards.py` | cohort outcome | columns in the tuple file | 0 per step, +1 / -1 with `done` on the last row. |
-| 03d | Tuples | `data/tuples.py` | cohort, states, actions | `tuples.parquet`, `action_bins.json`, `impute_medians.json`, `tuples_summary.json` | Split by subject, aggregate to the decision step, bin on training rows, fill NaN with training medians, write in `schema.py` order. |
+| 00 | Download | Fetches the open demo and checks the needed tables are present. Full data is placed by a human on the cluster. | `scripts/00_download_demo.py` | PhysioNet | `raw/hosp`, `raw/icu` |
+| 01 | Database | Loads every CSV and runs the 65 mimic-code concepts so derived tables match published work. | `data/build_db.py` | raw CSVs, `third_party/mimic-code` | `mimic.duckdb` |
+| 02 | Cohort | Sepsis-3 adults, earliest qualifying ICU stay per patient, onset within 24 h before ICU admission, no comfort-care switch in the window. | `data/cohort.py` | `sepsis3`, `icustay_detail`, `code_status` | `cohort.parquet`, `cohort_summary.json` |
+| 03a | States | One row per stay-hour, 46 features carried forward for a bounded time, a measured flag per feature. | `data/states.py` | derived vitals, labs, SOFA, ventilation, weight | `states.parquet` |
+| 03b | Actions | Max vasopressor rate and resuscitation fluid volume per hour. | `data/actions.py` | `norepinephrine_equivalent_dose`, `inputevents` | `actions.parquet` |
+| 03c | Rewards | 0 per step, +1 / -1 with `done` on the last row. | `data/rewards.py` | cohort outcome | columns in the tuple file |
+| 03d | Tuples | Split by subject, aggregate to the decision step, bin on training rows, fill NaN with training medians, write in `schema.py` order. | `data/tuples.py` | cohort, states, actions | `tuples.parquet`, `action_bins.json`, `impute_medians.json`, `tuples_summary.json` |
 
 Stages 03a to 03d run from one script. Demo sizes: 47 stays, 2,080 rows, 88 state columns.
 
