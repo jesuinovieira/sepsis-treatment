@@ -316,6 +316,31 @@ What the action space represents, and why only these two levers: `docs/data_prim
 ### D3. Discount 0.99
 - Proposal and AIC. Lives in `schema.py` as `GAMMA`.
 
+### D4. Decision step is a knob, separate from the world model's hourly step
+- **The question.** AIC decides every 4 h; the proposal's world model predicts hourly. At 1 h
+  the fluid action space no longer matches the paper (C4); at 4 h the planner cannot use the
+  model's granularity for its decisions.
+- **Framing.** Two different needs hide under "baseline". (1) A *reproduction gate*: does
+  workstream 2's FQI on our tuples produce something that looks like the published AIC?
+  That needs the paper's recipe, 4 h steps and quartile bins. (2) The *main comparison*:
+  on the same data and the same action space, does planning against the world model beat a
+  policy learned from logs alone? That needs the two arms to match each other, not the
+  paper. The published grid constrains (1) only.
+- **Choice.** The simulation step and the decision step are decoupled. The model steps
+  hourly; the policy commits to an action for `decision_step_hours` and the planner rolls
+  the model that many steps holding the action (frame-skip). The tuples stage takes the
+  step as a config key: state at step start, fluid summed and vasopressor maxed over the
+  step, bins fitted on the aggregated doses, reward at the last step. The hourly states
+  file stays as built for the model. At 4 h the C4 problem largely disappears on its own.
+- **Experiments this enables.** Reproduction gate at 4 h with quartile bins. Main comparison
+  at 4 h (cleanest headline, paper's own action space) and at 1 h as an ablation, both arms
+  always on the same tuple file so the action space never differs between arms.
+- **Open, and more important than the action space: evaluation.** Neither arm can be
+  deployed. "Beats the baseline" means either off-policy evaluation on held-out logs (where
+  AIC was most criticised) or evaluation inside the simulator (which favours the planner by
+  construction). The primary metric should be fixed now because it shapes the tuple file,
+  e.g. behaviour-policy action probabilities for importance weighting.
+
 ---
 
 ## Review checklist for the team
@@ -326,3 +351,4 @@ What the action space represents, and why only these two levers: `docs/data_prim
 4. B7: should the tuples stage impute?
 5. C2: fluid categories and the blood-products toggle. C4: threshold for trivial hourly volumes. C5: fluid intake in the state?
 6. D1: do we want the per-step penalty in the first tuple file, or later?
+7. D4: decision step for the main comparison (4 h, 1 h, both), and the primary evaluation metric.
