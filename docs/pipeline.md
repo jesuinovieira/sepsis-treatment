@@ -30,17 +30,20 @@ pytest
 
 ## Stages
 
-| # | Stage | One line | Code | Reads | Writes |
-|---|---|---|---|---|---|
-| 00 | Download | Fetches the open demo and checks the needed tables are present. Full data is placed by a human on the cluster. | `scripts/00_download_demo.py` | PhysioNet | `raw/hosp`, `raw/icu` |
-| 01 | Database | Loads every CSV and runs the 65 mimic-code concepts so derived tables match published work. | `data/build_db.py` | raw CSVs, `third_party/mimic-code` | `mimic.duckdb` |
-| 02 | Cohort | Sepsis-3 adults, earliest qualifying ICU stay per patient, onset within 24 h before ICU admission, no comfort-care switch in the window. | `data/cohort.py` | `sepsis3`, `icustay_detail`, `code_status` | `cohort.parquet`, `cohort_summary.json` |
-| 03a | States | One row per stay-hour, 46 features carried forward for a bounded time, a measured flag per feature. | `data/states.py` | derived vitals, labs, SOFA, ventilation, weight | `states.parquet` |
-| 03b | Actions | Max vasopressor rate and resuscitation fluid volume per hour. | `data/actions.py` | `norepinephrine_equivalent_dose`, `inputevents` | `actions.parquet` |
-| 03c | Rewards | 0 per step, +1 / -1 with `done` on the last row. | `data/rewards.py` | cohort outcome | columns in the tuple file |
-| 03d | Tuples | Split by subject, aggregate to the decision step, bin on training rows, fill NaN with training medians, write in `schema.py` order. | `data/tuples.py` | cohort, states, actions | `tuples.parquet`, `action_bins.json`, `impute_medians.json`, `tuples_summary.json` |
+| # | Stage | One line | Code |
+|---|---|---|---|
+| 00 | Download | Fetches the open demo and checks the needed tables are present. Full data is placed by a human on the cluster. | `scripts/00_download_demo.py` |
+| 01 | Database | Loads every CSV and runs the 65 mimic-code concepts so derived tables match published work. | `data/build_db.py` |
+| 02 | Cohort | Sepsis-3 adults, earliest qualifying ICU stay per patient, onset within 24 h before ICU admission, no comfort-care switch in the window. | `data/cohort.py` |
+| 03a | States | One row per stay-hour, 46 features carried forward for a bounded time, a measured flag per feature. | `data/states.py` |
+| 03b | Actions | Max vasopressor rate and resuscitation fluid volume per hour. | `data/actions.py` |
+| 03c | Rewards | 0 per step, +1 / -1 with `done` on the last row. | `data/rewards.py` |
+| 03d | Tuples | Split by subject, aggregate to the decision step, bin on training rows, fill NaN with training medians, write in `schema.py` order. | `data/tuples.py` |
 
 Stages 03a to 03d run from one script. Demo sizes: 47 stays, 2,080 rows, 88 state columns.
+Each stage reads the previous stage's output from `processed_dir(mode)` and writes its own
+there: `mimic.duckdb`, `cohort.parquet` with `cohort_summary.json`, `states.parquet`, `actions.parquet`,
+and `tuples.parquet` with `action_bins.json`, `impute_medians.json` and `tuples_summary.json`.
 
 ## Hand-offs
 
