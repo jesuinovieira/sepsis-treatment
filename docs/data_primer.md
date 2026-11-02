@@ -74,8 +74,8 @@ The derived tables the pipeline reads, by stage:
 | `vasoactive_agent` | one row per interval | actions | per-drug rates |
 
 Fluid volumes have no derived concept broad enough for us (mimic-code's `crystalloid_bolus`
-only counts boluses over 250 mL), so the actions stage reads `inputevents` directly with an
-item list from the config.
+only counts boluses over 250 mL), so the actions stage reads `inputevents` directly, selecting
+rows by order category from the config (section 5).
 
 ## 3. Sepsis, in data terms
 
@@ -139,7 +139,35 @@ the index the later stages expand.
 fraction of onsets before ICU admission. This is the one artifact safe to paste into a chat,
 the decisions log, or the poster. Demo: 47 stays, mean age 63.5, mortality 21%.
 
-## 5. What comes next in the pipeline
+## 5. Actions: what the policy chooses
+
+Treating sepsis involves antibiotics, source control (draining an abscess, removing an
+infected line), ventilation, dialysis, and haemodynamic support. The action space covers
+only the last one, the two levers a clinician adjusts hour by hour to keep blood pressure
+and organ perfusion up:
+
+- **Intravenous fluids** raise the volume in the circulation. Measured as millilitres given
+  in the hour.
+- **Vasopressors** constrict blood vessels to raise pressure when fluid alone is not enough.
+  Measured as the norepinephrine-equivalent rate (mcg/kg/min) in the hour.
+
+This is the choice the AI Clinician studied and the proposal mirrors. These two are frequent,
+continuous, and genuinely debated in practice (how much fluid, how early to start pressors),
+so there is a policy worth learning. Antibiotics are given to essentially every sepsis patient
+and have no hourly dose question, so they are not an action. Ventilation and dialysis appear
+in the state as context, not as things the policy chooses.
+
+Each lever is cut into five levels (zero plus quartiles of the non-zero doses), giving a
+5 x 5 grid of 25 discrete actions.
+
+**Which infusions count as fluid.** `inputevents` logs everything given intravenously or by
+tube: resuscitation fluids, but also drug carriers, blood, feeds, drinks, and lump sums
+charted on arrival from the operating room. Only crystalloids, IV boluses and colloids count,
+selected by MIMIC's own order category with a few item exclusions. The full per-category
+table with reasons is in `docs/data_choices.md`, C2. Blood products are a config toggle
+pending team review.
+
+## 6. What comes next in the pipeline
 
 ```
 cohort.parquet  --states-->  one row per stay-hour, features from the tables above
@@ -151,7 +179,7 @@ cohort.parquet  --states-->  one row per stay-hour, features from the tables abo
 Workstream 2 reads `tuples.parquet`. Workstream 3 reads the `stay_id` column of
 `cohort.parquet` to restrict EHR2Path's extraction.
 
-## 6. Reading further
+## 7. Reading further
 
 - Johnson et al., *MIMIC-IV, a freely accessible electronic health record dataset*, Sci. Data 2023.
 - Singer et al., *The Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3)*, JAMA 2016.

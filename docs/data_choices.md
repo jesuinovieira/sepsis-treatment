@@ -199,23 +199,110 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
   the file is directly consumable. Leaning yes, keeping the indicator so nothing is lost.
 - **Papers.** AIC: z-scored and log-transformed skewed features, kNN imputation *(verify)*.
 
-## C. Actions (not yet built; choices to confirm before building)
+## C. Actions
+
+Built 2026-11-01 in `sepsis_mpc/data/actions.py`; keys under `actions:` in the configs.
+What the action space represents, and why only these two levers: `docs/data_primer.md` section 5.
 
 ### C1. Vasopressor = max norepinephrine-equivalent rate in the hour
-- From mimic-code `norepinephrine_equivalent_dose`, mcg/kg/min. AIC used the maximum dose
-  in the step *(verify)*, in the same unit.
-- **Alternative.** Mean rate over the hour.
+- **Choice.** From mimic-code `norepinephrine_equivalent_dose` (mcg/kg/min), the maximum of
+  any interval overlapping the hour; 0 when none. Demo: 64% of stays receive a vasopressor
+  at some point, 40% of stay-hours have a non-zero rate.
+- **Why.** The maximum is what the clinician was willing to give in that hour, and is robust
+  to intervals that start or stop mid-hour.
+- **Alternative.** Time-weighted mean rate over the hour.
+- **Papers.** AIC: maximum dose in the 4 h step, same unit *(verify)*.
 
-### C2. Fluids = total IV volume in the hour
-- From `inputevents` with an item list in the config (crystalloids, colloids, blood
-  products?). mimic-code's `crystalloid_bolus` is too narrow (boluses over 250 mL only).
-- **Open.** Whether maintenance infusions and blood products count. AIC included all IV
-  fluids *(verify)*. The item list is the decision.
+### C2. Fluids = resuscitation volume by order category, prorated over hours
+- **Choice.** `inputevents` rows in millilitres whose `ordercategoryname` is in
+  `actions.fluids.order_categories`, minus `exclude_items`. A record's amount is spread over
+  the hours it overlaps in proportion to the overlap (a bolus lands in one hour, a six-hour
+  infusion is split six ways). Blood products are a toggle, off.
+- **Why by category rather than by item.** The category is set by the ordering clinician and
+  says what the fluid was *for*; the same bag of saline appears as a bolus, a maintenance
+  infusion, an antibiotic carrier and a drip diluent under different categories. One config
+  line replaces a curated item list.
+- **Per category, demo** (`inputevents`, mL rows; volumes are totals over all 140 demo stays):
 
-### C3. Bins: zero plus quartiles of the non-zero values, computed on the training split
-- 5 x 5 = 25 actions, as the proposal and AIC. Edges saved to disk so full-data edges apply
-  identically to every split and every later run.
+| Order category | Holds | Demo volume | Decision |
+|---|---|---|---|
+| 02-Fluids (Crystalloids) | saline, Ringer's, dextrose 5%, mixes; infusions over hours | 460 L | **in** |
+| 03-IV Fluid Bolus | the same fluids, 500 to 1000 mL in minutes | 183 L | **in** |
+| 04-Fluids (Colloids) | albumin 5% and 25% | 26 L | **in** |
+| 07-Blood Products | red cells, plasma, platelets, cryoprecipitate | 68 L | **out, toggle** |
+| 01-Drips | drug infusions and their carrier fluid | 184 L | out |
+| 08/10 Antibiotics, Prophylaxis | 50 to 100 mL drug carriers | 140 L | out |
+| 05-Med Bolus | concentrated dextrose and bicarbonate ampoules | 1 L | out |
+| 12-Parenteral Nutrition | intravenous feeding, decided daily | 31 L | out |
+| 13-Enteral Nutrition | tube feeds | 113 L | out |
+| 14-Oral/Gastric Intake | drinks, tube flushes, free water | 246 L | out |
+| 16-Pre Admission/Non-ICU | operating room, recovery, pre-admission lump sums | 172 L | out |
+
+  Items excluded inside the crystalloid category: ACD-A citrate (dialysis or apheresis
+  anticoagulant; 30 L over two demo stays), potassium and magnesium 50 mL boluses
+  (electrolyte top-ups), piggyback (100 mL drug carrier).
+- **Reasons for the exclusions.** Drips: the volume is real but the row is a drug decision,
+  often the vasopressor itself, so counting it duplicates the other action. Oral, enteral:
+  not intravenous, no effect on pressure within the hour. Parenteral nutrition: a daily plan,
+  not an hourly dose. Pre-admission and OR totals: one lump at ICU arrival covering hours we
+  cannot see (median 1.6 to 2.2 L per record), which would become a false single bolus.
+- **Blood products (open).** They expand volume like a colloid, but the trigger is bleeding or
+  low haemoglobin, not pressure; a policy that learns "transfuse" as resuscitation is not
+  usable. AIC counted all IV fluids including blood products *(verify)*; flip the toggle to
+  match if the team prefers comparability.
+- **Not done.** AIC normalised volumes for tonicity *(verify)*; we use raw millilitres.
+- **Alternative.** mimic-code's `crystalloid_bolus` concept (boluses over 250 mL only): too
+  narrow, drops maintenance fluid entirely.
+
+### C3. Bins: zero plus quantiles of the non-zero values
+- **Choice.** Level 0 = no dose; levels 1 to 4 = quartiles of the non-zero doses, so the four
+  non-zero levels are equally populated. `action = vaso_bin * 5 + fluid_bin`, 0..24. Edges are
+  written to `action_bins.json` next to the parquet and reused by every later run.
+- **Fit set.** Should be the training split. The split is assigned at the tuples stage, which
+  does not exist yet, so the demo edges are fitted on all cohort rows for now (marked TODO in
+  `scripts/03_build_tuples.py`).
 - **Alternative.** Fixed clinical thresholds (more interpretable, not comparable to AIC).
+- **Papers.** AIC: same scheme on 4 h steps *(verify)*.
+
+### C4. Open: hourly maintenance drips make the quantile fluid bins trivial
+- **Observation.** On the demo, 86% of stay-hours have some fluid and the non-zero quartile
+  edges are about 5, 10 and 100 mL per hour. Banding the selected records by rate shows three
+  kinds, none labelled in the data: slow lines (under 20 mL/h, running about 20 h; a saline
+  bag kept open so the IV does not clot), maintenance infusions (60 to 200 mL/h for a few
+  hours), and boluses (500 to 1000 mL charted in a minute). Prorating turns one 20 h slow
+  line into 20 tiny rows and one bolus into a single row, and quartiles are computed over
+  rows, so levels 1 and 2 both mean "a line left open" and level 4 cannot separate a
+  maintenance rate from a litre bolus.
+- **Why AIC did not hit this.** Same recipe, but 4 h steps: a slow line sums to 40 mL per
+  step, maintenance to 300 to 500, a bolus stays 1000, so the quartiles fell between kinds
+  by luck. The recipe is not robust to the step length; the hourly step chosen for the
+  simulator exposes it. The vasopressor side is unaffected (rates do not scale with step
+  length; demo edges 0.08, 0.15, 0.34 mcg/kg/min, close to AIC's *(verify)*).
+- **Option A: threshold, then quantiles.** Treat hours below a threshold (25 mL, below any
+  maintenance rate and above every demo slow line) as zero, then fit quartiles on the rest.
+  Keeps the AIC recipe otherwise intact and the levels equally populated. Cost: the
+  threshold is our judgement; level 4 still mixes heavy maintenance with boluses.
+- **Option B: fixed clinical edges.** Choose edges that line up with the kinds, for example
+  0 to 25 (nothing or line open), 25 to 150 (maintenance), 150 to 500 (heavy maintenance or
+  small bolus), 500 to 1000 (standard bolus), over 1000 (large or repeated bolus); numbers to
+  be checked against the full-data rate table. The policy then chooses between the decisions
+  clinicians actually make. Cost: levels are unequally populated (bolus levels rarer, as in
+  practice), and the edges are ours rather than data-driven, so the grid no longer matches
+  AIC's.
+- **Either way.** The 5 x 5 grid, the schema, the continuous dose columns and the saved
+  edges file stay the same; the fit rule is a config change (`bins:` gains a `method` and
+  either a `min_fluid_ml` or an `edges` list).
+- **Note for the comparison.** Both arms (AI Clinician baseline and simulator-based planning)
+  consume the same tuple file, so this is one action space applied to both. Comparability
+  with the published grid only matters for the claim "same recipe as the paper"; it does not
+  affect the comparison between our two arms. Using different action spaces per arm would
+  confound the result with the action space itself.
+- **Recommendation.** B. Decide with workstream 2 before edges are frozen on full data.
+
+### C5. Open: fluid intake as a state feature
+- The excluded categories (nutrition, oral intake, drips) are not in the state either. AIC
+  carried total input and cumulative fluid balance as state features *(verify)*. Cheap to add
+  once the split and scaling plan are settled; listed here so it is not forgotten.
 
 ## D. Rewards and tuples
 
@@ -237,5 +324,5 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
 2. B4: keep vital indicators or drop them?
 3. B5: is the feature list sufficient for workstream 2 and compatible with what E2P predicts?
 4. B7: should the tuples stage impute?
-5. C2: which `inputevents` items count as fluid? Needs a clinician-minded look at `d_items`.
+5. C2: fluid categories and the blood-products toggle. C4: threshold for trivial hourly volumes. C5: fluid intake in the state?
 6. D1: do we want the per-step penalty in the first tuple file, or later?

@@ -30,6 +30,18 @@ states:
     coagulation: [inr, pt, ptt]
     bg: [ph, pco2, po2, lactate, baseexcess, pao2fio2ratio]   # arterial samples only
     enzyme: [bilirubin_total, ast, alt]
+actions:
+  # Vasopressor: max norepinephrine-equivalent rate (mcg/kg/min) overlapping the hour.
+  fluids:
+    # Resuscitation fluids by inputevents.ordercategoryname; amounts prorated over the hours
+    # a record overlaps. Per-category reasons: docs/data_choices.md C2.
+    order_categories: ["02-Fluids (Crystalloids)", "03-IV Fluid Bolus", "04-Fluids (Colloids)"]
+    exclude_items: [227529, 227522, 227523, 226089]   # ACD-A citrate, KCl bolus, Mg bolus, piggyback
+    include_blood_products: false                     # adds "07-Blood Products"; team decision, see C2
+  bins:
+    # Level 0 = zero dose; levels 1..n-1 = quantiles of the non-zero doses. Must match schema.py.
+    n_vaso: 5
+    n_fluid: 5
 split:
   # Decided 2026-10-28 (docs/decisions.md): EHR2Path's released split.
   source: ehr2path_released
