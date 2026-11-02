@@ -27,6 +27,7 @@ the only data any AI coding tool may touch.** Full data lives on the Mila cluste
 Read [`CLAUDE.md`](CLAUDE.md) "Data access rules" and [`data/README.md`](data/README.md) before
 touching anything under `data/`.
 New to MIMIC or sepsis? Start with [`docs/data_primer.md`](docs/data_primer.md).
+The data pipeline on one screen, with its open decisions: [`docs/pipeline.md`](docs/pipeline.md).
 
 ## Setup
 
