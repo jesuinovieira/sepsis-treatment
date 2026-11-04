@@ -50,6 +50,9 @@ split:
   # Decided 2026-10-28 (docs/decisions.md): EHR2Path's released split.
   source: ehr2path_released
   by: subject_id
-  released_lists: null   # path to the released subject_id,split file once workstream 3 adds EHR2Path
+  # Folder with train_paths.json / val_paths.json / test_paths.json from EHR2Path's
+  # precomputed_data.zip (data release; download in sepsis_mpc/ehr2path/README.md),
+  # relative to the repo root. null = every patient takes the fallback split.
+  released_lists: null   # e.g. outputs/ehr2path/release/precomputed_data
   # Fallback only for patients absent from the released lists (demo).
   fallback: {seed: 0, fractions: {train: 0.7, val: 0.15, test: 0.15}}

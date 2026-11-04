@@ -51,8 +51,8 @@ and `tuples.parquet` with `action_bins.json`, `impute_medians.json` and `tuples_
   Next state is the next row of the same stay unless `done` is set. `action_bins.json` and
   `impute_medians.json` sit next to it.
 - **To workstream 3 (Francisco):** the `stay_id` column of `cohort.parquet` restricts
-  EHR2Path's extraction. In return the pipeline needs the released split as a
-  `subject_id, split` file named by `split.released_lists` in the config.
+  EHR2Path's extraction. In return the pipeline needs EHR2Path's released split: the
+  `precomputed_data` folder (`train/val/test_paths.json`) named by `split.released_lists`.
 
 ## Open decisions
 
@@ -62,7 +62,7 @@ Each is a config change and a rerun unless marked **schema**, which needs all th
 |---|---|---|---|
 | 02 | A-section | 24 h onset tolerance and comfort-care exclusion against the AI Clinician recipe | `data_choices.md` A |
 | 03a | B4 | keep the near-constant vital indicators? | B4 |
-| 03a | B5, C5 | is the feature list right for the baselines and for what EHR2Path predicts; add cumulative fluid intake? | B5, C5 |
+| 03a | C5 | add cumulative fluid intake as a state feature? | C5 |
 | 03b | C2 | blood products in or out of the fluid action? | C2 |
 | 03b | C4 | fluid bins at hourly resolution: threshold then quartiles, or fixed clinical edges? | C4 |
 | 03c | D9 | in-hospital or 90-day mortality? | D9 |
@@ -70,7 +70,6 @@ Each is a config change and a rerun unless marked **schema**, which needs all th
 | 03d | D4 | decision step for the main comparison, and the primary evaluation metric | D4 |
 | 03d | D5 | state at step start or step mean when aggregating | D5 |
 | 03d | D6 | next state by row order or explicit columns? **schema** | D6 |
-| 03d | D2 | layout of the released split file | D2 |
 
 Items marked *(verify)* in `data_choices.md` are claims about the AI Clinician paper that
 nobody has checked against the supplement yet.
@@ -78,5 +77,5 @@ nobody has checked against the supplement yet.
 ## Not yet done
 
 - Cluster run list for the full data (humans only; see `data/README.md`).
-- EHR2Path submodule and the released split lists (workstream 3).
+- Download EHR2Path's `precomputed_data.zip` and point `split.released_lists` at it (format settled 2026-11-03, `docs/decisions.md`).
 - Resolution of the items above; most are a YAML edit and `python scripts/03_build_tuples.py`.

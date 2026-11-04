@@ -124,6 +124,8 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
 - **Change.** `_carry_forward` in `states.py`; a config list of groups to flag would be easy.
 
 ### B5. Feature list
+- Confirmed by workstream 3 on 2026-11-03 (PR #2 review): EHR2Path predicts every feature
+  below or something it can be computed from, mostly the same items under other names.
 - **Choice.** 46 features: 7 vitals, GCS, 10 chemistry, 4 blood count, 3 coagulation, 6
   arterial blood gas, 3 liver, SOFA total and 6 sub-scores, urine output, invasive
   ventilation flag, weight, age, sex. Config `states.features`.
@@ -316,11 +318,17 @@ Built 2026-11-01 in `sepsis_mpc/data/rewards.py` and `tuples.py`; keys under `tu
   penalty for out-of-range vitals is not implemented and is a schema-affecting change.
 
 ### D2. Split is EHR2Path's released split, with a stable seeded fallback
-- Confirmed, see `docs/decisions.md` 2026-10-28. `split.released_lists` names the released
-  file (expected columns `subject_id`, `split`; adapter to revisit when workstream 3 adds the
-  submodule). Subjects absent from it, and every demo subject today, get a per-subject hash
-  split with `split.fallback` (seed 0, 70/15/15). Hashing rather than shuffling means adding
-  or removing subjects never moves the others.
+- Confirmed, see `docs/decisions.md` 2026-10-28 and 2026-11-03. `split.released_lists` names
+  the unzipped `precomputed_data` folder of EHR2Path's `data` release: `train_paths.json`,
+  `val_paths.json`, `test_paths.json`, each a JSON list of `/stay_<subject_id>_<hadm_id>.json`
+  names. A patient's split is the list they are in; a patient in several lists counts as
+  train (the model has seen them). The `*_sample_timepoint_paths*` files there are not a
+  split (trained hours only, patients missing). Subjects absent from the lists, and every demo
+  subject today, get a per-subject hash split with `split.fallback` (seed 0, 70/15/15).
+  Hashing rather than shuffling means adding or removing subjects never moves the others.
+- **Open.** On full data the fallback must not place an unlisted patient in val or test
+  (decision 2026-10-28 drops them from evaluation); today it can. Fix when the lists are
+  wired in.
 - **Papers.** AIC: random 80/20 by patient *(verify)*.
 
 ### D3. Discount 0.99
@@ -398,7 +406,7 @@ Built 2026-11-01 in `sepsis_mpc/data/rewards.py` and `tuples.py`; keys under `tu
 
 1. A1, A2, A6, A7: confirm against the AIC paper and supplement; fill in the *(verify)* items.
 2. B4: keep vital indicators or drop them?
-3. B5: is the feature list sufficient for workstream 2 and compatible with what E2P predicts?
+3. B5: compatible with what E2P predicts (confirmed 2026-11-03); still to confirm for workstream 2.
 4. D7: imputation with the training-split median, keep or revert to NaN?
 5. C2: fluid categories and the blood-products toggle. C4: threshold for trivial hourly volumes. C5: fluid intake in the state?
 6. D1: do we want the per-step penalty in the first tuple file, or later?

@@ -48,10 +48,46 @@ def test_split_is_per_subject_and_stable(demo_tuples, demo_inputs):
     coh, _, _, cfg = demo_inputs
     assert df[schema.SPLIT].isin(tuples.SPLITS).all()
     assert (df.groupby(schema.SUBJECT_ID)[schema.SPLIT].nunique() == 1).all()
-    assert summary["split_sources"]["fallback"] == len(coh)   # no released lists in the repo yet
+    assert summary["split_sources"]["fallback"] == len(coh)   # demo config has released_lists: null
     a = tuples.fallback_split(coh["subject_id"], cfg["split"]["fallback"])
     b = tuples.fallback_split(coh["subject_id"].iloc[:10], cfg["split"]["fallback"])
     assert (a.iloc[:10].values == b.values).all()
+
+
+def _write_released_lists(folder, train, val, test):
+    import json
+    for split, ids in (("train", train), ("val", val), ("test", test)):
+        names = [f"/stay_{s}_{h}.json" for s, h in ids]
+        (folder / tuples.RELEASED_LIST_FILES[split]).write_text(json.dumps(names))
+
+
+def test_read_released_split_from_release_lists(tmp_path):
+    _write_released_lists(tmp_path, train=[(10, 100), (10, 101), (11, 110)], val=[(12, 120)],
+                          test=[(13, 130), (11, 111)])   # subject 11 is in train and test
+    lookup = tuples.read_released_split(tmp_path)
+    assert lookup.to_dict() == {10: "train", 11: "train", 12: "val", 13: "test"}
+    assert lookup.index.is_unique and lookup.index.dtype.kind == "i"
+
+
+def test_read_released_split_rejects_missing_or_malformed(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        tuples.read_released_split(tmp_path)
+    _write_released_lists(tmp_path, train=[(1, 1)], val=[], test=[])
+    (tmp_path / "val_paths.json").write_text('["/not_a_stay.json"]')
+    with pytest.raises(ValueError):
+        tuples.read_released_split(tmp_path)
+
+
+def test_assign_split_uses_released_lists_then_fallback(demo_inputs, tmp_path):
+    coh, _, _, cfg = demo_inputs
+    ids = coh["subject_id"].drop_duplicates().tolist()
+    _write_released_lists(tmp_path, train=[(ids[0], 1)], val=[(ids[1], 2)], test=[(ids[2], 3)])
+    cfg2 = copy.deepcopy(cfg)
+    cfg2["split"]["released_lists"] = str(tmp_path)
+    split, sources = tuples.assign_split(coh, cfg2)
+    by_subject = split.groupby(coh["subject_id"]).first()
+    assert (by_subject[ids[0]], by_subject[ids[1]], by_subject[ids[2]]) == ("train", "val", "test")
+    assert sources == {"released": 3, "fallback": len(coh) - 3}
 
 
 def test_rewards_and_done_on_last_row_only(demo_tuples):

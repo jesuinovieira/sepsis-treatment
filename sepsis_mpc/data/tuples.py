@@ -3,8 +3,9 @@
 Steps, in ``build_tuples``:
 
 1. Split by ``subject_id``: EHR2Path's released lists when ``split.released_lists``
-   names a file, else (and for subjects absent from the lists) a seeded hash split
-   with the fractions in ``split.fallback``.
+   names the unzipped ``precomputed_data`` folder of its ``data`` release, else (and
+   for subjects absent from the lists) a seeded hash split with the fractions in
+   ``split.fallback``.
 2. Aggregate the hourly states and continuous actions to the decision step
    (``tuples.decision_step_hours``): the state is the row at the step's first
    available hour, fluid is summed and vasopressor maxed over the step, a partial
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +37,8 @@ TUPLES_FILE = "tuples.parquet"
 SUMMARY_FILE = "tuples_summary.json"
 MEDIANS_FILE = "impute_medians.json"
 SPLITS = ("train", "val", "test")
+RELEASED_LIST_FILES = {s: f"{s}_paths.json" for s in SPLITS}
+_STAY_NAME = re.compile(r"stay_(\d+)_(\d+)\.json$")
 
 
 # --- split -----------------------------------------------------------------------------
@@ -53,15 +57,38 @@ def fallback_split(subject_ids: pd.Series, fallback: dict[str, Any]) -> pd.Serie
     return pd.Series(np.select([u < cuts[0], u < cuts[1]], ["train", "val"], "test"), index=subject_ids.index)
 
 
-def read_released_split(path: Path) -> pd.Series:
-    """``subject_id -> split`` from a released list. Expected: a CSV or parquet with
-    columns ``subject_id`` and ``split`` (train/val/test). Adapter to revisit once
-    workstream 3 adds the EHR2Path submodule and its actual file layout is known."""
-    df = pd.read_parquet(path) if path.suffix == ".parquet" else pd.read_csv(path)
-    bad = set(df["split"]) - set(SPLITS)
-    if bad:
-        raise ValueError(f"unexpected split labels in {path}: {sorted(bad)}")
-    return df.drop_duplicates("subject_id").set_index("subject_id")["split"]
+def read_released_split(folder: Path) -> pd.Series:
+    """``subject_id -> split`` from EHR2Path's released lists.
+
+    ``folder`` is the unzipped ``precomputed_data`` folder of the EHR2Path ``data``
+    release (``sepsis_mpc/ehr2path/README.md`` has the download). It holds
+    ``train_paths.json``, ``val_paths.json`` and ``test_paths.json``, each a JSON list
+    of stay names like ``/stay_<subject_id>_<hadm_id>.json``; a patient's split is the
+    list they are in and the subject id is the first number in the name. The
+    ``*_sample_timepoint_paths*`` files next to them list trained hours only and miss
+    patients, so they are not read.
+
+    A subject with admissions in several lists gets the most-seen one (train before
+    val before test): the released model has seen that patient, so they must not be
+    evaluated on.
+    """
+    folder = Path(folder)
+    rows: list[tuple[int, str]] = []
+    for split, name in RELEASED_LIST_FILES.items():
+        file = folder / name
+        if not file.is_file():
+            raise FileNotFoundError(f"released split list missing: {file}")
+        with open(file, encoding="utf-8") as f:
+            names = json.load(f)
+        for n in names:
+            m = _STAY_NAME.search(str(n))
+            if m is None:
+                raise ValueError(f"unexpected stay name in {file}: {n!r}")
+            rows.append((int(m.group(1)), split))
+    df = pd.DataFrame(rows, columns=["subject_id", "split"])
+    df["_rank"] = df["split"].map({s: i for i, s in enumerate(SPLITS)})
+    df = df.sort_values(["subject_id", "_rank"]).drop_duplicates("subject_id")
+    return df.set_index("subject_id")["split"]
 
 
 def assign_split(cohort: pd.DataFrame, cfg: dict[str, Any]) -> tuple[pd.Series, dict[str, int]]:
@@ -70,7 +97,7 @@ def assign_split(cohort: pd.DataFrame, cfg: dict[str, Any]) -> tuple[pd.Series, 
     released = sc.get("released_lists")
     split = pd.Series(pd.NA, index=cohort.index, dtype="object")
     if released:
-        lookup = read_released_split(Path(released))
+        lookup = read_released_split(paths.REPO_ROOT / released)   # absolute paths pass through
         split = cohort["subject_id"].map(lookup)
     missing = split.isna()
     split[missing] = fallback_split(cohort.loc[missing, "subject_id"], sc["fallback"])
