@@ -1,24 +1,25 @@
-"""Actions stage: vasopressor rate and IV fluid volume per stay-hour, binned 5 x 5.
+"""Hourly dose signals, and the bins a variant applies to its composed actions.
 
-Rows align one-to-one with the states grid (``states.KEY_COLUMNS``). Per hour:
+Rows align one-to-one with the trajectory rows of the states grid. Per hour:
 
 * ``vaso_dose``: the maximum norepinephrine-equivalent rate (mcg/kg/min) of any
   interval in mimic-code's ``norepinephrine_equivalent_dose`` overlapping the hour;
   0 when none.
-* ``fluid_volume``: millilitres of resuscitation fluid from ``inputevents``, selected
-  by order category and item exclusions from the config (``actions.fluids``). A
-  record's amount is spread over the hours it overlaps in proportion to the overlap,
-  so a one-minute bolus lands in one hour and an infusion over six hours is split.
+* one column per fluid signal in ``actions.fluids.signals``: millilitres from
+  ``inputevents`` with that ``ordercategoryname``, minus the excluded items. A record's
+  amount is spread over the hours it overlaps in proportion to the overlap, so a
+  one-minute bolus lands in one hour and an infusion over six hours is split.
 
-Bins: level 0 is a zero dose; levels 1..n-1 are quantile bins of the non-zero doses.
-``fit_bins`` computes the edges on the rows it is given (the training split once the
-split exists) and ``apply_bins`` adds ``vaso_bin``, ``fluid_bin`` and
-``action = vaso_bin * n_fluid + fluid_bin``. Edges are written next to the parquet so
-later runs reuse them unchanged. Rationale and alternatives: ``docs/data_choices.md`` C.
+Which signals compose an action is a variant choice (``variant.compose_actions``), so
+every category is extracted and stored separately. Bins: level 0 is a zero dose; levels
+1..n-1 are quantile bins of the non-zero doses. ``fit_bins`` computes the edges on the
+rows it is given (the training split) and ``apply_bins`` adds ``vaso_bin``, ``fluid_bin``
+and ``action = vaso_bin * n_fluid + fluid_bin``. Rationale: ``docs/data_choices.md`` C.
 """
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -31,8 +32,13 @@ from sepsis_mpc.data import build_db, schema, states
 
 ACTIONS_FILE = "actions.parquet"
 BIN_EDGES_FILE = "action_bins.json"
-BLOOD_PRODUCTS_CATEGORY = "07-Blood Products"
-DOSE_COLUMNS = [schema.VASO_RAW, schema.FLUID_RAW]
+DOSE_COLUMNS = [schema.VASO_RAW, schema.FLUID_RAW]   # the composed pair every variant ends with
+_SIGNAL_NAME = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def signal_columns(cfg: dict[str, Any]) -> list[str]:
+    """Dose columns in the hourly file: the vasopressor rate then each fluid signal."""
+    return [schema.VASO_RAW] + list(cfg["actions"]["fluids"]["signals"])
 
 
 def _vaso(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
@@ -47,17 +53,19 @@ def _vaso(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
 
 
 def _fluids(con: duckdb.DuckDBPyConnection, fcfg: dict[str, Any]) -> pd.DataFrame:
-    categories = list(fcfg["order_categories"])
-    if fcfg.get("include_blood_products", False):
-        categories.append(BLOOD_PRODUCTS_CATEGORY)
+    signals: dict[str, str] = dict(fcfg["signals"])
+    bad = [n for n in signals if not _SIGNAL_NAME.fullmatch(n)]
+    if bad:
+        raise ValueError(f"fluid signal names must be snake_case identifiers: {bad}")
     exclude = [int(i) for i in fcfg.get("exclude_items", [])] or [-1]
-    con.register("fluid_categories", pd.DataFrame({"ordercategoryname": categories}))
+    con.register("fluid_categories", pd.DataFrame({"ordercategoryname": list(signals.values())}))
     con.register("fluid_excluded", pd.DataFrame({"itemid": exclude}))
+    share = ("i.amount * epoch(least(i.endtime, g.hour_start + INTERVAL '1' HOUR) - greatest(i.starttime, g.hour_start))"
+             " / greatest(epoch(i.endtime - i.starttime), 1)")
+    cols = ", ".join(f"sum(CASE WHEN i.ordercategoryname = '{cat.replace(chr(39), chr(39) * 2)}' THEN {share} END) AS {name}"
+                     for name, cat in signals.items())
     return con.execute(f"""
-        SELECT g.stay_id, g.hour,
-               sum(i.amount * epoch(least(i.endtime, g.hour_start + INTERVAL '1' HOUR)
-                                    - greatest(i.starttime, g.hour_start))
-                            / greatest(epoch(i.endtime - i.starttime), 1)) AS {schema.FLUID_RAW}
+        SELECT g.stay_id, g.hour, {cols}
         FROM grid g
         JOIN mimiciv_icu.inputevents i
           ON i.stay_id = g.stay_id
@@ -70,8 +78,8 @@ def _fluids(con: duckdb.DuckDBPyConnection, fcfg: dict[str, Any]) -> pd.DataFram
 
 
 def build_actions(mode: paths.Mode, states_df: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
-    """Continuous doses per stay-hour, same rows and order as ``states_df``."""
-    grid = states_df[states.KEY_COLUMNS].copy()
+    """Hourly dose signals for the trajectory rows of ``states_df``, in the same order."""
+    grid = states_df.loc[states_df[states.IN_TRAJECTORY], states.KEY_COLUMNS].reset_index(drop=True)
     con = duckdb.connect(str(build_db.db_path(mode)), read_only=True)
     try:
         con.register("grid", grid)
@@ -80,14 +88,15 @@ def build_actions(mode: paths.Mode, states_df: pd.DataFrame, cfg: dict[str, Any]
     finally:
         con.close()
     df = grid.merge(vaso, on=["stay_id", "hour"], how="left").merge(fluids, on=["stay_id", "hour"], how="left")
-    df[DOSE_COLUMNS] = df[DOSE_COLUMNS].fillna(0.0).astype(float)
+    cols = signal_columns(cfg)
+    df[cols] = df[cols].fillna(0.0).astype(float)
     return df
 
 
-def fit_bins(df: pd.DataFrame, cfg: dict[str, Any]) -> dict[str, Any]:
-    """Quantile edges of the non-zero doses. ``df`` should be the training rows."""
-    bcfg = cfg["actions"]["bins"]
-    n_vaso, n_fluid = int(bcfg["n_vaso"]), int(bcfg["n_fluid"])
+def fit_bins(df: pd.DataFrame, vcfg: dict[str, Any]) -> dict[str, Any]:
+    """Quantile edges of the non-zero composed doses. ``df`` should be the training rows."""
+    n_vaso = int(vcfg["actions"]["vaso"]["bins"])
+    n_fluid = int(vcfg["actions"]["fluid"]["bins"])
     assert (n_vaso, n_fluid) == (schema.N_VASO_BINS, schema.N_FLUID_BINS), "bins must match schema.py"
     edges = {}
     for col, n in ((schema.VASO_RAW, n_vaso), (schema.FLUID_RAW, n_fluid)):
@@ -113,8 +122,8 @@ def apply_bins(df: pd.DataFrame, bins: dict[str, Any]) -> pd.DataFrame:
 
 
 def write_actions(mode: paths.Mode, df: pd.DataFrame) -> Path:
-    """Hourly continuous doses. Bins are fitted per decision step in the tuples stage,
-    which writes ``BIN_EDGES_FILE``."""
+    """Hourly dose signals. Bins are fitted per variant in the tuples stage, which writes
+    ``BIN_EDGES_FILE`` next to the variant's tuple file."""
     out = paths.processed_dir(mode) / ACTIONS_FILE
     df.to_parquet(out, index=False)
     return out
@@ -124,5 +133,5 @@ def read_actions(mode: paths.Mode) -> pd.DataFrame:
     return pd.read_parquet(paths.processed_dir(mode) / ACTIONS_FILE)
 
 
-def read_bins(mode: paths.Mode) -> dict[str, Any]:
-    return json.loads((paths.processed_dir(mode) / BIN_EDGES_FILE).read_text())
+def read_bins(mode: paths.Mode, variant: str = "default") -> dict[str, Any]:
+    return json.loads((paths.variant_dir(mode, variant) / BIN_EDGES_FILE).read_text())

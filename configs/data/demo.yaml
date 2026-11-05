@@ -1,4 +1,8 @@
 # Open MIMIC-IV Clinical Database Demo v2.2 (100 patients). Safe for AI tools.
+#
+# This file is the shared layer, built once per mode: cohort, hourly observations, hourly
+# dose signals, split. How those become states, actions and rewards is a variant, in
+# configs/variants/<name>.yaml, built on demand from the hourly files.
 mode: demo
 source: https://physionet.org/content/mimic-iv-demo/2.2/
 cohort:
@@ -10,18 +14,12 @@ cohort:
   clip_trajectory_start_to_icu: true # no vitals or infusions before ICU admission; start there
   exclude_early_withdrawal_of_care: true   # comfort-measures-only code status inside the window
 states:
-  # Carry the last value forward for at most this many hours (null = no limit).
-  locf_hours:
-    vitals: 6
-    gcs: 12
-    chemistry: 24
-    complete_blood_count: 24
-    coagulation: 24
-    bg: 12
-    enzyme: 48
-    sofa: 2
-    urine_output: 1
-  # Feature columns by mimic-code derived table. Names are the table's own columns.
+  # Hours kept before the trajectory start so a variant's carry-forward can seed its first
+  # rows. A variant cap above this is effectively cut to it.
+  lookback_hours: 48
+  # Observation columns by mimic-code derived table. Names are the table's own columns.
+  # Each is the mean of the hour's readings, NaN when there were none. A variant chooses
+  # which to use and how long to carry them forward.
   features:
     vitals: [heart_rate, sbp, dbp, mbp, resp_rate, temperature, spo2]
     gcs: [gcs]
@@ -33,21 +31,18 @@ states:
 actions:
   # Vasopressor: max norepinephrine-equivalent rate (mcg/kg/min) overlapping the hour.
   fluids:
-    # Resuscitation fluids by inputevents.ordercategoryname; amounts prorated over the hours
-    # a record overlaps. Per-category reasons: docs/data_choices.md C2.
-    order_categories: ["02-Fluids (Crystalloids)", "03-IV Fluid Bolus", "04-Fluids (Colloids)"]
+    # One hourly column per signal: mL from inputevents with that ordercategoryname,
+    # prorated over the hours a record overlaps. A variant picks which signals sum into
+    # its fluid action. Per-category reasons: docs/data_choices.md C2.
+    signals:
+      fluid_crystalloid: "02-Fluids (Crystalloids)"
+      fluid_bolus: "03-IV Fluid Bolus"
+      fluid_colloid: "04-Fluids (Colloids)"
+      fluid_blood: "07-Blood Products"
     exclude_items: [227529, 227522, 227523, 226089]   # ACD-A citrate, KCl bolus, Mg bolus, piggyback
-    include_blood_products: false                     # adds "07-Blood Products"; team decision, see C2
-  bins:
-    # Level 0 = zero dose; levels 1..n-1 = quantiles of the non-zero doses. Must match schema.py.
-    n_vaso: 5
-    n_fluid: 5
-tuples:
-  decision_step_hours: 1          # policy step; the model stays hourly (docs/data_choices.md D4)
-  outcome: died_in_hospital       # reward sign at the last step; D1 / D5 for 90-day mortality
-  impute: train_median            # fill NaN state features with the training-split median; "none" to leave NaN
 split:
-  # Decided 2026-10-28 (docs/decisions.md): EHR2Path's released split.
+  # Decided 2026-10-28 (docs/decisions.md): EHR2Path's released split. Shared by every
+  # variant so methods are always compared on the same held-out patients.
   source: ehr2path_released
   by: subject_id
   # Folder with train_paths.json / val_paths.json / test_paths.json from EHR2Path's

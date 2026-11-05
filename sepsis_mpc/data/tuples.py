@@ -1,23 +1,24 @@
-"""Tuples stage: the (s, a, r, s', done) file workstreams 2 and 3 consume.
+"""Tuples stage: the (s, a, r, s', done) file for one variant.
 
 Steps, in ``build_tuples``:
 
-1. Split by ``subject_id``: EHR2Path's released lists when ``split.released_lists``
-   names the unzipped ``precomputed_data`` folder of its ``data`` release, else (and
-   for subjects absent from the lists) a seeded hash split with the fractions in
-   ``split.fallback``.
-2. Aggregate the hourly states and continuous actions to the decision step
-   (``tuples.decision_step_hours``): the state is the row at the step's first
-   available hour, fluid is summed and vasopressor maxed over the step, a partial
-   last step is kept. Step 1 is the identity.
+1. Split by ``subject_id`` (shared layer, ``split:`` in the mode config): EHR2Path's
+   released lists when ``split.released_lists`` names the unzipped ``precomputed_data``
+   folder of its ``data`` release, else (and for subjects absent from the lists) a
+   seeded hash split with the fractions in ``split.fallback``.
+2. Variant choices (``variant.py``): carry observations forward, keep the chosen
+   features, compose the two doses from the hourly signals, aggregate to the decision
+   step (``step_hours``).
 3. Fit the action bin edges on training rows only, apply them to every row.
 4. Rewards and ``done`` on the last step of each stay.
 5. Optionally fill remaining NaN state features with the training-split median
-   (``tuples.impute``), keeping the ``_measured`` indicators.
+   (``state.impute``), keeping the ``_measured`` indicators.
 
 The next state is the next row of the same stay (rows are sorted by stay and step,
 with no gaps) unless ``done`` is set. Columns follow ``schema.py``; everything not
-listed there is a state feature. Choices and open points: ``docs/data_choices.md`` D.
+listed there is a state feature. Outputs go to ``processed/variants/<name>/`` with the
+resolved variant config and its hash, so a result always names the dataset it used.
+Choices and open points: ``docs/data_choices.md`` D.
 """
 from __future__ import annotations
 
@@ -29,13 +30,15 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import yaml
 
-from sepsis_mpc import paths
-from sepsis_mpc.data import actions, rewards, schema, states
+from sepsis_mpc import config, paths
+from sepsis_mpc.data import actions, rewards, schema, states, variant
 
 TUPLES_FILE = "tuples.parquet"
 SUMMARY_FILE = "tuples_summary.json"
 MEDIANS_FILE = "impute_medians.json"
+VARIANT_FILE = "variant.yaml"
 SPLITS = ("train", "val", "test")
 RELEASED_LIST_FILES = {s: f"{s}_paths.json" for s in SPLITS}
 _STAY_NAME = re.compile(r"stay_(\d+)_(\d+)\.json$")
@@ -104,23 +107,6 @@ def assign_split(cohort: pd.DataFrame, cfg: dict[str, Any]) -> tuple[pd.Series, 
     return split.astype(str), {"released": int((~missing).sum()), "fallback": int(missing.sum())}
 
 
-# --- aggregation ----------------------------------------------------------------------
-
-def aggregate_steps(st: pd.DataFrame, ac: pd.DataFrame, step_hours: int) -> pd.DataFrame:
-    """One row per stay-step. State from the step's first available hour; doses summed / maxed."""
-    df = st.merge(ac[states.KEY_COLUMNS + actions.DOSE_COLUMNS], on=states.KEY_COLUMNS, how="left")
-    assert len(df) == len(st) and df[actions.DOSE_COLUMNS].notna().all().all(), "actions must cover every state row"
-    df = df.sort_values([schema.STAY_ID, schema.HOUR]).reset_index(drop=True)
-    if step_hours == 1:
-        return df.drop(columns=["hour_start"])
-    df["_step"] = df[schema.HOUR] // step_hours
-    grp = df.groupby([schema.STAY_ID, "_step"], sort=True)
-    first = grp.head(1).set_index([schema.STAY_ID, "_step"])
-    doses = grp.agg({schema.FLUID_RAW: "sum", schema.VASO_RAW: "max"})
-    out = first.drop(columns=actions.DOSE_COLUMNS + ["hour_start"]).join(doses).reset_index().drop(columns="_step")
-    return out.sort_values([schema.STAY_ID, schema.HOUR]).reset_index(drop=True)
-
-
 # --- imputation -----------------------------------------------------------------------
 
 def fit_medians(df: pd.DataFrame, train: pd.Series) -> dict[str, float]:
@@ -136,33 +122,47 @@ def apply_medians(df: pd.DataFrame, medians: dict[str, float]) -> pd.DataFrame:
 
 # --- build ----------------------------------------------------------------------------
 
-def build_tuples(cohort: pd.DataFrame, st: pd.DataFrame, ac: pd.DataFrame, cfg: dict[str, Any]
+def build_tuples(cohort: pd.DataFrame, hourly_states: pd.DataFrame, hourly_actions: pd.DataFrame,
+                 cfg: dict[str, Any], vcfg: dict[str, Any]
                  ) -> tuple[pd.DataFrame, dict[str, Any], dict[str, float] | None, dict[str, Any]]:
-    """Returns (tuples, bins, medians or None, summary)."""
-    tc = cfg["tuples"]
-    step_hours = int(tc["decision_step_hours"])
+    """Returns (tuples, bins, medians or None, summary) for variant ``vcfg`` on the
+    shared layer ``cfg``. ``hourly_states`` and ``hourly_actions`` are the files the
+    states and actions stages wrote."""
+    scfg, acfg, rcfg = vcfg["state"], vcfg["actions"], vcfg["reward"]
+    step_hours = int(vcfg["step_hours"])
+    flags = bool(scfg.get("measured_flags", True))
+
     split, sources = assign_split(cohort, cfg)
     meta = cohort[[schema.STAY_ID, schema.DIED_IN_HOSPITAL]].assign(**{schema.SPLIT: split.values})
 
-    df = aggregate_steps(st, ac, step_hours).merge(meta, on=schema.STAY_ID, how="left")
+    st = variant.carry_forward(hourly_states, states.feature_groups(cfg), scfg["carry_forward_hours"], flags)
+    st = variant.select_features(st, scfg.get("features"), flags)
+    ac = variant.compose_actions(hourly_actions, acfg)
+    dose_rules = {k: acfg[k]["aggregate"] for k in ("vaso", "fluid")}
+    df = variant.aggregate_steps(st, ac, step_hours, scfg.get("aggregate", "first"), dose_rules)
+    df = df.merge(meta, on=schema.STAY_ID, how="left")
+
     train = df[schema.SPLIT] == "train"
-    bins = actions.fit_bins(df[train], cfg)
+    bins = actions.fit_bins(df[train], vcfg)
     bins.update({"fitted_on": "train", "decision_step_hours": step_hours})
     df = actions.apply_bins(df, bins)
-    df = rewards.add_rewards(df, cfg)
+    df = rewards.add_rewards(df, rcfg)
 
     medians = None
-    if tc.get("impute") == "train_median":
+    impute = scfg.get("impute")
+    if impute == "train_median":
         medians = fit_medians(df, train)
         df = apply_medians(df, medians)
-    elif tc.get("impute") not in (None, False, "none"):
-        raise ValueError(f"unknown tuples.impute {tc.get('impute')!r}")
+    elif impute not in (None, False, "none"):
+        raise ValueError(f"unknown state.impute {impute!r}")
 
     fixed = [schema.SUBJECT_ID, schema.STAY_ID, schema.HOUR, schema.ACTION, schema.VASO_BIN, schema.FLUID_BIN,
              schema.VASO_RAW, schema.FLUID_RAW, schema.REWARD, schema.DONE, schema.DIED_IN_HOSPITAL, schema.SPLIT]
     df = df[fixed + schema.state_columns(df.columns)].reset_index(drop=True)
     df[schema.DIED_IN_HOSPITAL] = df[schema.DIED_IN_HOSPITAL].astype(np.int8)
-    return df, bins, medians, _summary(df, sources, step_hours)
+    summary = {"variant": vcfg["name"], "variant_hash": config.variant_hash(vcfg)}
+    summary.update(_summary(df, sources, step_hours))
+    return df, bins, medians, summary
 
 
 def _summary(df: pd.DataFrame, sources: dict[str, int], step_hours: int) -> dict[str, Any]:
@@ -184,16 +184,19 @@ def _summary(df: pd.DataFrame, sources: dict[str, int], step_hours: int) -> dict
     }
 
 
-def write_tuples(mode: paths.Mode, df: pd.DataFrame, bins: dict[str, Any],
+def write_tuples(mode: paths.Mode, vcfg: dict[str, Any], df: pd.DataFrame, bins: dict[str, Any],
                  medians: dict[str, float] | None, summary: dict[str, Any]) -> Path:
-    out = paths.processed_dir(mode)
+    """Write the variant's folder: tuples, bins, medians, summary and the resolved config."""
+    out = paths.variant_dir(mode, vcfg["name"])
+    out.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out / TUPLES_FILE, index=False)
     (out / actions.BIN_EDGES_FILE).write_text(json.dumps(bins, indent=2) + "\n")
     (out / SUMMARY_FILE).write_text(json.dumps(summary, indent=2) + "\n")
+    (out / VARIANT_FILE).write_text(yaml.safe_dump(vcfg, sort_keys=False))
     if medians is not None:
         (out / MEDIANS_FILE).write_text(json.dumps(medians, indent=2) + "\n")
     return out / TUPLES_FILE
 
 
-def read_tuples(mode: paths.Mode) -> pd.DataFrame:
-    return pd.read_parquet(paths.processed_dir(mode) / TUPLES_FILE)
+def read_tuples(mode: paths.Mode, variant_name: str = "default") -> pd.DataFrame:
+    return pd.read_parquet(paths.variant_dir(mode, variant_name) / TUPLES_FILE)

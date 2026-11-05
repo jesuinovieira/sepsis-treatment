@@ -1,12 +1,13 @@
-"""Tuples stage: split, aggregation, rewards, bins and imputation on the demo."""
+"""Tuples stage: split, aggregation, rewards, bins, imputation and the variant folder on the demo."""
 import copy
+import json
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from sepsis_mpc import config
-from sepsis_mpc.data import actions, build_db, cohort, schema, states, tuples
+from sepsis_mpc import config, paths
+from sepsis_mpc.data import actions, build_db, cohort, schema, states, tuples, variant
 
 
 @pytest.fixture(scope="module")
@@ -14,16 +15,17 @@ def demo_inputs():
     if not build_db.db_path("demo").is_file():
         pytest.skip("demo database not built; run scripts/01_build_db.py --data demo")
     cfg = config.load_data_config("demo")
+    vcfg = config.load_variant("default")
     coh, _ = cohort.build_cohort("demo", cfg)
     st = states.build_states("demo", coh, cfg)
     ac = actions.build_actions("demo", st, cfg)
-    return coh, st, ac, cfg
+    return coh, st, ac, cfg, vcfg
 
 
 @pytest.fixture(scope="module")
 def demo_tuples(demo_inputs):
-    coh, st, ac, cfg = demo_inputs
-    return tuples.build_tuples(coh, st, ac, cfg)
+    coh, st, ac, cfg, vcfg = demo_inputs
+    return tuples.build_tuples(coh, st, ac, cfg, vcfg)
 
 
 def test_columns_follow_schema(demo_tuples):
@@ -31,21 +33,23 @@ def test_columns_follow_schema(demo_tuples):
     assert list(df.columns[:12]) == [
         schema.SUBJECT_ID, schema.STAY_ID, schema.HOUR, schema.ACTION, schema.VASO_BIN, schema.FLUID_BIN,
         schema.VASO_RAW, schema.FLUID_RAW, schema.REWARD, schema.DONE, schema.DIED_IN_HOSPITAL, schema.SPLIT]
-    assert "hour_start" not in df.columns
+    assert "hour_start" not in df.columns and states.IN_TRAJECTORY not in df.columns
     assert len(schema.state_columns(df.columns)) > 40
 
 
-def test_step_one_is_identity_with_states(demo_tuples, demo_inputs):
-    df, _, _, _ = demo_tuples
-    _, st, ac, _ = demo_inputs
-    assert len(df) == len(st)
-    merged = df.merge(ac, on=[schema.STAY_ID, schema.HOUR], suffixes=("", "_h"))
+def test_step_one_is_identity_with_hourly_rows(demo_tuples, demo_inputs):
+    df, _, _, summary = demo_tuples
+    _, st, ac, _, vcfg = demo_inputs
+    assert len(df) == int(st[states.IN_TRAJECTORY].sum())
+    composed = variant.compose_actions(ac, vcfg["actions"])
+    merged = df.merge(composed, on=[schema.STAY_ID, schema.HOUR], suffixes=("", "_h"))
     assert np.allclose(merged[schema.FLUID_RAW], merged[schema.FLUID_RAW + "_h"])
+    assert summary["variant"] == "default" and summary["variant_hash"] == config.variant_hash(vcfg)
 
 
 def test_split_is_per_subject_and_stable(demo_tuples, demo_inputs):
     df, _, _, summary = demo_tuples
-    coh, _, _, cfg = demo_inputs
+    coh, _, _, cfg, _ = demo_inputs
     assert df[schema.SPLIT].isin(tuples.SPLITS).all()
     assert (df.groupby(schema.SUBJECT_ID)[schema.SPLIT].nunique() == 1).all()
     assert summary["split_sources"]["fallback"] == len(coh)   # demo config has released_lists: null
@@ -55,7 +59,6 @@ def test_split_is_per_subject_and_stable(demo_tuples, demo_inputs):
 
 
 def _write_released_lists(folder, train, val, test):
-    import json
     for split, ids in (("train", train), ("val", val), ("test", test)):
         names = [f"/stay_{s}_{h}.json" for s, h in ids]
         (folder / tuples.RELEASED_LIST_FILES[split]).write_text(json.dumps(names))
@@ -79,7 +82,7 @@ def test_read_released_split_rejects_missing_or_malformed(tmp_path):
 
 
 def test_assign_split_uses_released_lists_then_fallback(demo_inputs, tmp_path):
-    coh, _, _, cfg = demo_inputs
+    coh, _, _, cfg, _ = demo_inputs
     ids = coh["subject_id"].drop_duplicates().tolist()
     _write_released_lists(tmp_path, train=[(ids[0], 1)], val=[(ids[1], 2)], test=[(ids[2], 3)])
     cfg2 = copy.deepcopy(cfg)
@@ -100,6 +103,15 @@ def test_rewards_and_done_on_last_row_only(demo_tuples):
         assert g[schema.REWARD].iloc[-1] == expected
 
 
+def test_reward_scale_is_a_variant_key(demo_inputs):
+    coh, st, ac, cfg, vcfg = demo_inputs
+    v = copy.deepcopy(vcfg)
+    v["reward"]["scale"] = 100
+    df, _, _, _ = tuples.build_tuples(coh, st, ac, cfg, v)
+    assert set(df.loc[df[schema.DONE] == 1, schema.REWARD]) <= {-100.0, 100.0}
+    assert (df.loc[df[schema.DONE] == 0, schema.REWARD] == 0).all()
+
+
 def test_bins_fitted_on_train_and_consistent(demo_tuples):
     df, bins, _, _ = demo_tuples
     assert bins["fitted_on"] == "train"
@@ -116,16 +128,42 @@ def test_imputation_fills_state_columns(demo_tuples):
     assert set(medians) <= set(schema.state_columns(df.columns))
 
 
+def test_feature_subset_variant(demo_inputs):
+    coh, st, ac, cfg, vcfg = demo_inputs
+    v = copy.deepcopy(vcfg)
+    v["state"]["features"] = ["heart_rate", "mbp", "lactate", "sofa_24hours", "age"]
+    df, _, _, summary = tuples.build_tuples(coh, st, ac, cfg, v)
+    assert set(schema.state_columns(df.columns)) == {"heart_rate", "mbp", "lactate", "sofa_24hours", "age",
+                                                     "heart_rate_measured", "mbp_measured", "lactate_measured",
+                                                     "sofa_24hours_measured"}
+    assert summary["variant_hash"] != config.variant_hash(vcfg)
+
+
 def test_four_hour_steps_aggregate(demo_inputs):
-    coh, st, ac, cfg = demo_inputs
-    cfg4 = copy.deepcopy(cfg)
-    cfg4["tuples"]["decision_step_hours"] = 4
-    df, bins, _, summary = tuples.build_tuples(coh, st, ac, cfg4)
-    assert bins["decision_step_hours"] == 4
-    expected = st.assign(step=st["hour"] // 4).groupby(["stay_id", "step"]).ngroups
+    coh, st, ac, cfg, vcfg = demo_inputs
+    v4 = copy.deepcopy(vcfg)
+    v4["step_hours"] = 4
+    df, bins, _, summary = tuples.build_tuples(coh, st, ac, cfg, v4)
+    assert bins["decision_step_hours"] == 4 and summary["decision_step_hours"] == 4
+    traj = st[st[states.IN_TRAJECTORY]]
+    expected = traj.assign(step=traj["hour"] // 4).groupby(["stay_id", "step"]).ngroups
     assert len(df) == expected
-    hourly = ac.assign(step=ac["hour"] // 4).groupby(["stay_id", "step"]).agg(
-        fluid=("fluid_volume", "sum"), vaso=("vaso_dose", "max")).reset_index()
+    composed = variant.compose_actions(ac, vcfg["actions"])
+    hourly = composed.assign(step=composed["hour"] // 4).groupby(["stay_id", "step"]).agg(
+        fluid=(schema.FLUID_RAW, "sum"), vaso=(schema.VASO_RAW, "max")).reset_index()
     got = df.assign(step=df["hour"] // 4).merge(hourly, on=["stay_id", "step"])
     assert np.allclose(got[schema.FLUID_RAW], got["fluid"]) and np.allclose(got[schema.VASO_RAW], got["vaso"])
     assert (df.groupby(schema.STAY_ID)[schema.DONE].sum() == 1).all()
+
+
+def test_write_and_read_variant_folder(demo_tuples, demo_inputs, tmp_path, monkeypatch):
+    df, bins, medians, summary = demo_tuples
+    _, _, _, _, vcfg = demo_inputs
+    monkeypatch.setattr(paths, "DATA_ROOT", tmp_path)
+    out = tuples.write_tuples("demo", vcfg, df, bins, medians, summary)
+    folder = paths.variant_dir("demo", "default")
+    assert out == folder / tuples.TUPLES_FILE
+    assert {p.name for p in folder.iterdir()} == {tuples.TUPLES_FILE, tuples.SUMMARY_FILE, tuples.MEDIANS_FILE,
+                                                   tuples.VARIANT_FILE, actions.BIN_EDGES_FILE}
+    pd.testing.assert_frame_equal(tuples.read_tuples("demo", "default"), df)
+    assert actions.read_bins("demo", "default") == bins

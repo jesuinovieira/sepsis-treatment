@@ -310,6 +310,10 @@ What the action space represents, and why only these two levers: `docs/data_prim
 
 ## D. Rewards and tuples
 
+Since 2026-11-05 the choices in this section are keys of a variant file,
+`configs/variants/<name>.yaml`; see `docs/pipeline.md`. Config paths below name the old
+`tuples:` keys where they have not been rewritten yet.
+
 Built 2026-11-01 in `sepsis_mpc/data/rewards.py` and `tuples.py`; keys under `tuples:` and
 `split:` in the configs. Demo: 2,080 rows, 47 stays, 88 state columns, split 28/8/11 stays.
 

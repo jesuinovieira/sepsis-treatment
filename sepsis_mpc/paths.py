@@ -70,8 +70,13 @@ def raw_dir(mode: Mode) -> Path:
 
 
 def processed_dir(mode: Mode) -> Path:
-    """Pipeline outputs: cohort table, hourly states, tuple file."""
+    """Shared pipeline outputs: database, cohort table, hourly observations and doses."""
     return data_dir(mode) / "processed"
+
+
+def variant_dir(mode: Mode, variant: str) -> Path:
+    """``processed/variants/<variant>``: one variant's tuple file and fitted artefacts."""
+    return processed_dir(mode) / "variants" / variant
 
 
 def outputs_dir(mode: Mode, *parts: str) -> Path:

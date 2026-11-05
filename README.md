@@ -43,7 +43,8 @@ Then, in pipeline order:
 python scripts/00_download_demo.py  --data demo   # open demo into data/demo/raw/
 python scripts/01_build_db.py       --data demo   # DuckDB + mimic-code concepts
 python scripts/02_extract_cohort.py --data demo
-python scripts/03_build_tuples.py   --data demo
+python scripts/03_build_hourly.py   --data demo
+python scripts/04_build_variant.py  --data demo --variant default
 pytest
 ```
 

@@ -1,0 +1,28 @@
+# The variant that reproduces the pipeline as it was before variants existed (2026-11-05):
+# hourly steps, every observation, the paper's 5 x 5 action grid, +1 / -1 reward.
+# Build: python scripts/04_build_variant.py --data demo --variant default
+name: default
+step_hours: 1                       # decision step; the hourly files are aggregated to it
+state:
+  features: null                    # null = every observation column in states.parquet, else a list
+  carry_forward_hours:              # last reading carried for at most this many hours, per group (null = no limit)
+    vitals: 6
+    gcs: 12
+    chemistry: 24
+    complete_blood_count: 24
+    coagulation: 24
+    bg: 12
+    enzyme: 48
+    sofa: 2
+    urine_output: 1
+  measured_flags: true              # <feature>_measured = 1 when measured anywhere in the step
+  aggregate: first                  # state of a step: first | mean | last of its hours
+  impute: train_median              # fill NaN left after carry-forward with the training-split median; "none" leaves NaN
+actions:
+  # Each action is the sum of the hourly signals in `source`, aggregated over the step,
+  # then binned: level 0 = zero dose, levels 1..bins-1 = quantiles of the non-zero doses.
+  vaso:  {source: [vaso_dose], aggregate: max, bins: 5}
+  fluid: {source: [fluid_crystalloid, fluid_bolus, fluid_colloid], aggregate: sum, bins: 5}
+reward:
+  outcome: died_in_hospital         # sign at the terminal step
+  scale: 1.0                        # magnitude; the AI Clinician used 100
