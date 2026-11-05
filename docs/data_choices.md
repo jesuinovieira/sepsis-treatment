@@ -266,7 +266,9 @@ What the action space represents, and why only these two levers: `docs/data_prim
 - **Alternative.** Fixed clinical thresholds (more interpretable, not comparable to AIC).
 - **Papers.** AIC: same scheme on 4 h steps *(verify)*.
 
-### C4. Open: hourly maintenance drips make the quantile fluid bins trivial
+### C4. Closed 2026-11-05: zero plus quartiles at a 4 h step, as the paper
+- Decided with workstream 2 (`docs/decisions.md`): keep the paper's bins and move the baseline
+  to 4 h steps (D4), where the problem below does not arise. Kept for the record.
 - **Observation.** On the demo, 86% of stay-hours have some fluid and the non-zero quartile
   edges are about 5, 10 and 100 mL per hour. Banding the selected records by rate shows three
   kinds, none labelled in the data: slow lines (under 20 mL/h, running about 20 h; a saline
@@ -335,6 +337,9 @@ Built 2026-11-01 in `sepsis_mpc/data/rewards.py` and `tuples.py`; keys under `tu
 - Proposal and AIC. Lives in `schema.py` as `GAMMA`.
 
 ### D4. Decision step is a knob, separate from the world model's hourly step
+- Decided 2026-11-05 (`docs/decisions.md`): 4 h for the baseline, hourly available for the
+  EHR2Path comparison. Becomes the default in the variant refactor, together with the fix
+  for measured flags at 4 h. The evaluation metric is still open.
 - **The question.** AIC decides every 4 h; the proposal's world model predicts hourly. At 1 h
   the fluid action space no longer matches the paper (C4); at 4 h the planner cannot use the
   model's granularity for its decisions.
@@ -376,8 +381,7 @@ Built 2026-11-01 in `sepsis_mpc/data/rewards.py` and `tuples.py`; keys under `tu
   row unless `done` is set. No `s'` columns.
 - **Why.** Explicit next-state columns would double the width (88 state columns). Every
   offline RL loader handles the implied form.
-- **Open.** Confirm with workstream 2 before they write their loader. Adding `s'` columns
-  later would be a schema change.
+- Confirmed by workstream 2 on 2026-11-05 (`docs/decisions.md`).
 
 ### D7. NaN state features are filled with the training-split median
 - **Choice.** Resolves B7. `tuples.impute: train_median` fills every remaining NaN with the
@@ -388,7 +392,10 @@ Built 2026-11-01 in `sepsis_mpc/data/rewards.py` and `tuples.py`; keys under `tu
   the statistics come only from training rows.
 - **Alternative.** Leave NaN; model-based imputation (AIC used kNN *(verify)*).
 
-### D8. Open: the 72 h window closing is treated as terminal
+### D8. Closed 2026-11-05: the trajectory end is terminal, as the paper
+- Decided with workstream 2 (`docs/decisions.md`): reward at the end of every trajectory,
+  no `truncated` column. Magnitude +100/-100 as the paper, added as a scale key in the
+  variant refactor. The concern below is kept for the record.
 - A trajectory ends three ways: death, ICU discharge, or hour 71 with the patient still in
   the ICU. The third is a time limit, not an outcome, yet it gets the terminal reward and
   `done`, as in AIC. A learner then credits the state at hour 71 with the eventual outcome.

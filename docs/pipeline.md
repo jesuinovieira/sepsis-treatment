@@ -64,12 +64,9 @@ Each is a config change and a rerun unless marked **schema**, which needs all th
 | 03a | B4 | keep the near-constant vital indicators? | B4 |
 | 03a | C5 | add cumulative fluid intake as a state feature? | C5 |
 | 03b | C2 | blood products in or out of the fluid action? | C2 |
-| 03b | C4 | fluid bins at hourly resolution: threshold then quartiles, or fixed clinical edges? | C4 |
 | 03c | D9 | in-hospital or 90-day mortality? | D9 |
-| 03c | D8 | window closing as terminal, or a `truncated` column? **schema** | D8 |
-| 03d | D4 | decision step for the main comparison, and the primary evaluation metric | D4 |
+| 03d | D4 | primary evaluation metric (step settled: 4 h) | D4 |
 | 03d | D5 | state at step start or step mean when aggregating | D5 |
-| 03d | D6 | next state by row order or explicit columns? **schema** | D6 |
 
 Items marked *(verify)* in `data_choices.md` are claims about the AI Clinician paper that
 nobody has checked against the supplement yet.
