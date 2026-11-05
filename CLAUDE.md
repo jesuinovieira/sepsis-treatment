@@ -75,3 +75,6 @@ ever present on the cluster and the demo is the only data on laptops.
 - Do not invent cohort statistics, metrics, or results. If a number is not in a file you were
   allowed to read, say you do not have it.
 - Keep `pyproject.toml` dependencies minimal and pinned to major versions.
+- **Explain for learning.** This is a course project and the humans are here to learn.
+  Keep explanations simple and brief, and aim them at what the reader should understand:
+  why a choice matters and what it trades off, not a narration of what was done.
