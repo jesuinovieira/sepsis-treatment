@@ -17,6 +17,8 @@ data/demo/*
 *.csv
 *.csv.gz
 *.parquet
+*.duckdb
+*.duckdb.wal
 
 # Experiment outputs
 outputs/*
@@ -26,6 +28,9 @@ runs/
 wandb/
 *.pt
 *.ckpt
+
+# Third-party code is pinned as git submodules under third_party/ (tracked as
+# commit pointers, so they must not be ignored). Never vendor copies.
 
 # Personal Claude Code overrides (project settings.json IS committed)
 .claude/settings.local.json

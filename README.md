@@ -8,6 +8,7 @@ to plan vasopressor and fluid dosing against, compared with learning a policy fr
 alone (the AI Clinician approach)?
 
 Full proposal: [`docs/proposal.md`](docs/proposal.md). Decision log: [`docs/decisions.md`](docs/decisions.md).
+Pipeline choices under review: [`docs/data_choices.md`](docs/data_choices.md).
 
 ## Current scope: three first steps
 
@@ -25,6 +26,8 @@ MIMIC-IV is credentialed (PhysioNet). **Only the open 100-patient demo lives on 
 the only data any AI coding tool may touch.** Full data lives on the Mila cluster only.
 Read [`CLAUDE.md`](CLAUDE.md) "Data access rules" and [`data/README.md`](data/README.md) before
 touching anything under `data/`.
+New to MIMIC or sepsis? Start with [`docs/data_primer.md`](docs/data_primer.md).
+The data pipeline on one screen, with its open decisions: [`docs/pipeline.md`](docs/pipeline.md).
 
 ## Setup
 
@@ -34,11 +37,13 @@ pip install -e ".[dev]"
 git submodule update --init                             # third_party/ (once added)
 ```
 
-Download the demo into `data/demo/raw/` (see `data/README.md`), then:
+Then, in pipeline order:
 
 ```bash
-python scripts/01_extract_cohort.py --data demo
-python scripts/02_build_tuples.py   --data demo
+python scripts/00_download_demo.py  --data demo   # open demo into data/demo/raw/
+python scripts/01_build_db.py       --data demo   # DuckDB + mimic-code concepts
+python scripts/02_extract_cohort.py --data demo
+python scripts/03_build_tuples.py   --data demo
 pytest
 ```
 
