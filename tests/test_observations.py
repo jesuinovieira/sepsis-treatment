@@ -45,7 +45,7 @@ def test_lookback_rows_precede_the_trajectory(demo_observations):
         assert (np.diff(g["hour"].to_numpy()) == 1).all()
 
 
-def test_observations_are_raw_and_the_agreed_features_present(demo_observations):
+def test_observations_are_raw_and_the_draft_features_present(demo_observations):
     df, _, _ = demo_observations
     assert not any(c.endswith(observations.MEASURED_SUFFIX) for c in df.columns)
     for c in config.load_variant("default")["state"]["features"]:
