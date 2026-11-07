@@ -154,8 +154,8 @@ and organ perfusion up:
 This is the choice the AI Clinician studied and the proposal mirrors. These two are frequent,
 continuous, and genuinely debated in practice (how much fluid, how early to start pressors),
 so there is a policy worth learning. Antibiotics are given to essentially every sepsis patient
-and have no hourly dose question, so they are not an action. Ventilation and dialysis appear
-in the state as context, not as things the policy chooses.
+and have no hourly dose question, so they are not an action; the hourly files still record
+whether one was running, as context. Ventilation and dialysis appear in the state the same way.
 
 Each lever is cut into five levels (zero plus quartiles of the non-zero doses), giving a
 5 x 5 grid of 25 discrete actions.
@@ -164,30 +164,39 @@ Each lever is cut into five levels (zero plus quartiles of the non-zero doses), 
 tube: resuscitation fluids, but also drug carriers, blood, feeds, drinks, and lump sums
 charted on arrival from the operating room. Only crystalloids, IV boluses and colloids count,
 selected by MIMIC's own order category with a few item exclusions. The full per-category
-table with reasons is in `docs/data_choices.md`, C2. Blood products are a config toggle
-pending team review.
+table with reasons is in `docs/data_choices.md`, C2. Each category is stored as its own
+hourly column, so whether blood products count is a variant choice (C2).
 
-## 6. The tuple file
+## 6. From hourly facts to the tuple file
 
-`scripts/03_build_tuples.py` runs the remaining stages in one go:
+Two scripts. The first writes the facts, once per dataset:
 
 ```
-cohort.parquet  --03-->  observations.parquet, one row per stay-hour, ~100 raw observations (NaN when unmeasured)
-                --03-->  doses.parquet, vasopressor rates, antibiotic flag, one fluid volume per category per hour
-                --04-->  variants/<name>/tuples.parquet, the variant's states, actions, rewards
-                --tuples-->  tuples.parquet, one row per stay-step, columns fixed by sepsis_mpc/data/schema.py
+cohort.parquet --> observations.parquet   one row per patient-hour, ~100 measurements, empty when nothing was measured
+               --> doses.parquet          one row per patient-hour: vasopressor rates, antibiotic flag, fluid per category
 ```
 
-In the tuple file each row is one decision step (hourly by default, `tuples.decision_step_hours`).
-The columns are the identifiers, the action (`action` 0..24, its two bins, the two continuous
+The second turns them into a learning problem, using the choices in `configs/variants/<name>.yaml`:
+
+```
+observations + doses --> variants/<name>/states.parquet    hourly; gaps filled, measured flags, the chosen features
+                     --> variants/<name>/actions.parquet   hourly; the two chosen doses
+                     --> variants/<name>/tuples.parquet    one row per decision step; columns fixed by schema.py
+```
+
+In the tuple file each row is one decision step (hourly in the `default` variant). The
+columns are the identifiers, the action (`action` 0..24, its two bins, the two continuous
 doses), `reward` (0, or +1 / -1 on the last row), `done`, `died_in_hospital`, `split`, then
 every state column. The next state is the next row of the same stay unless `done` is set.
-Missing state values are filled with the training-split median and the `_measured` flags
-say which values were observed. Alongside it: `action_bins.json` (bin edges, fitted on the
-training split), `impute_medians.json`, and `tuples_summary.json` (aggregates only).
+Missing state values are filled with the training-split median, and the `_measured` flags
+say which values were observed rather than carried. Alongside it: the bin edges, the medians,
+a summary with the variant's name and a hash of its config, and a copy of the config. The two
+hourly files next to it exist so you can see what the variant's choices did before anything
+is grouped or binned.
 
-Workstream 2 reads `tuples.parquet`. Workstream 3 reads the `stay_id` column of
-`cohort.parquet` to restrict EHR2Path's extraction. Demo: 2,080 rows, 47 stays.
+Workstream 2 reads a variant's `tuples.parquet` and records the variant name and hash with
+every result. Workstream 3 reads the `stay_id` column of `cohort.parquet` to restrict
+EHR2Path's extraction. Demo, `default` variant: 2,080 rows, 47 stays. More in `docs/pipeline.md`.
 
 ## 7. Reading further
 

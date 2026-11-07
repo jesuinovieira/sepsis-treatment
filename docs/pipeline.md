@@ -1,22 +1,29 @@
-# Data pipeline: stages, files, open decisions
+# Data pipeline
 
-Workstream 1. One screen on what runs, in what order, and what is still to be decided.
-Why each choice was made: `docs/data_choices.md`. What the data is: `docs/data_primer.md`.
-What was decided and when: `docs/decisions.md`. How to install and run: `README.md`.
+What runs, in what order, and what each step produces. Why each choice was made:
+`docs/data_choices.md`. What the data is: `docs/data_primer.md`. What was decided and
+when: `docs/decisions.md`. How to install: `README.md`.
 
-The pipeline has two layers. The **shared layer** (stages 00 to 03) is built once per mode:
-it holds facts, what was observed and what was given each hour, and the patient split. A
-**variant** (stage 04, `configs/variants/<name>.yaml`) turns those facts into one learning
-problem: which observations are state features, how long a reading stays valid, which doses
-form the actions, the decision step, the bins, the reward. Variants build in seconds, so trying
-one is a YAML file and a command, and every method in a comparison reads the same variant.
+## The idea
+
+The pipeline has two parts.
+
+The first part records **facts**: which patients are in the study, what was measured each
+hour, what was given each hour, and which patients are held out for testing. It is built
+once per dataset (demo or full) and shared by everyone.
+
+The second part turns the facts into a **learning problem**: which measurements are the
+state, how empty hours are filled, which doses are the actions, how long a decision step
+is, what the reward is. Every one of those choices lives in one small YAML file called a
+variant. Building a variant takes seconds, so trying other choices is a new file and one
+command, and every method in a comparison reads the same variant.
 
 ```mermaid
 flowchart LR
     raw[(raw CSVs)] -->|01| db[(mimic.duckdb)]
     db -->|02| cohort[cohort.parquet]
-    cohort -->|03| obs[observations.parquet<br/>hourly observations]
-    cohort -->|03| doses[doses.parquet<br/>hourly dose signals]
+    cohort -->|03| obs[observations.parquet<br/>what was measured]
+    cohort -->|03| doses[doses.parquet<br/>what was given]
     obs -->|04| tuples[variants/name/tuples.parquet]
     doses -->|04| tuples
     cohort -->|04 split| tuples
@@ -24,91 +31,120 @@ flowchart LR
     cohort --> ws3[workstream 3: EHR2Path]
 ```
 
-Every stage takes `--data demo|full`, reads and writes under `processed_dir(mode)`, and
-takes its thresholds from `configs/data/<mode>.yaml`. Run on the demo:
+## Run it on the demo
 
 ```
-python scripts/00_download_demo.py --data demo
-python scripts/01_build_db.py      --data demo
+python scripts/00_download_demo.py  --data demo
+python scripts/01_build_db.py       --data demo
 python scripts/02_extract_cohort.py --data demo
-python scripts/03_build_hourly.py  --data demo
-python scripts/04_build_variant.py --data demo --variant default
+python scripts/03_build_hourly.py   --data demo
+python scripts/04_build_variant.py  --data demo --variant default
 pytest
 ```
 
-## Stages
+Every script takes `--data demo|full`. Steps 00 to 03 read `configs/data/<mode>.yaml`.
+Step 04 also reads `configs/variants/<name>.yaml`.
 
-| # | Stage | One line | Code |
+## Steps
+
+| # | Step | What it does | Code |
 |---|---|---|---|
-| 00 | Download | Fetches the open demo and checks the needed tables are present. Full data is placed by a human on the cluster. | `scripts/00_download_demo.py` |
-| 01 | Database | Loads every CSV and runs the 65 mimic-code concepts so derived tables match published work. | `data/build_db.py` |
-| 02 | Cohort | Sepsis-3 adults, earliest qualifying ICU stay per patient, onset within 24 h before ICU admission, no comfort-care switch in the window. | `data/cohort.py` |
-| 03 | Hourly observations | One row per stay-hour; every clinically meaningful column of the mimic-code derived tables (100 on the demo), one hourly rule per group, readings outside plausible ranges dropped first, NaN when nothing valid was measured; lookback rows before the trajectory for seeding. | `data/observations.py` |
-| 03 | Hourly doses | Per hour: norepinephrine-equivalent rate, per-agent vasoactive rates, antibiotic flag, one fluid volume per order category (crystalloid, bolus, colloid, blood). | `data/doses.py` |
-| 04 | Variant | Carry forward, flags, feature subset, action composition, step aggregation; then split, bins on training rows, rewards, imputation; written in `schema.py` order. | `data/variant.py`, `data/tuples.py`, `data/rewards.py` |
+| 00 | Download | Gets the public demo and checks the tables we need are there. For the real data a human copies it to the cluster. | `scripts/00_download_demo.py` |
+| 01 | Database | Loads every CSV into one DuckDB file and runs the mimic-code recipes, the community's standard way of turning raw charting into clean tables. | `data/build_db.py` |
+| 02 | Cohort | Picks the patients: adults with Sepsis-3 sepsis, first ICU stay, a 72 h window starting 24 h before onset, no switch to comfort care inside it. | `data/cohort.py` |
+| 03 | Hourly facts | For every patient and hour, what was measured (`observations.parquet`, about 100 columns) and what was given (`doses.parquet`, 13 signals). Impossible readings are dropped first. Each measurement type has its own hourly rule: average for monitored vitals, latest value for labs, worst value for the coma score, total for urine. Empty cell = nothing measured. | `data/observations.py`, `data/doses.py` |
+| 04 | Variant | Turns the facts into one learning problem, see below. | `data/variant.py`, `data/tuples.py`, `data/rewards.py` |
 
-Shared outputs in `processed_dir(mode)`: `mimic.duckdb`, `cohort.parquet` with
-`cohort_summary.json`, `observations.parquet`, `doses.parquet`. Each variant writes its own folder
-`processed/variants/<name>/` with `tuples.parquet`, `action_bins.json`, `impute_medians.json`,
-`tuples_summary.json` and a copy of its config, `variant.yaml`. Next to them, `states.parquet` and
-`actions.parquet` are the variant's hourly inputs to the tuple file: states after carry-forward,
-flags and feature selection, actions after composition, both before the step aggregation and the
-bins. Open them to see what a variant's choices did. The summary carries the
-variant's name and a hash of its config, so a result can always name the dataset it used.
+Step 04, in order:
+
+1. Give each patient to train, validation or test. Same split for every variant.
+2. Carry each measurement forward into empty hours, for a limited time that depends on its type. Mark each value as measured or carried.
+3. Keep only the measurements this variant uses as state.
+4. Build the two actions by adding up the chosen dose columns.
+5. Group hours into decision steps if the step is longer than an hour.
+6. Sort each dose into bins, zero plus quantiles, with the cut points chosen on training patients only. Combine the two into one action number.
+7. Add the reward: zero every step, plus or minus one (or the chosen scale) at the end.
+8. Fill remaining empty state cells with the training median.
+9. Write everything to the variant's folder.
+
+## Files
+
+Shared, in `data/<mode>/processed/`:
+
+| File | What |
+|---|---|
+| `mimic.duckdb` | the database |
+| `cohort.parquet`, `cohort_summary.json` | one row per patient with window times and outcome |
+| `observations.parquet` | one row per patient-hour, what was measured; includes up to 48 hours before the window so step 04 can carry values forward into the first hours |
+| `doses.parquet` | one row per patient-hour, what was given |
+
+Per variant, in `data/<mode>/processed/variants/<name>/`:
+
+| File | What |
+|---|---|
+| `tuples.parquet` | one row per decision step; columns fixed by `sepsis_mpc/data/schema.py` |
+| `states.parquet` | hourly states after carry-forward, flags and feature selection, before steps and bins |
+| `actions.parquet` | hourly, the two composed doses before steps and bins |
+| `action_bins.json` | the bin cut points, fitted on training patients |
+| `impute_medians.json` | the medians used to fill gaps |
+| `tuples_summary.json` | counts, split sizes, the variant's name and a hash of its config |
+| `variant.yaml` | a copy of the config that built this folder |
+
+The hash is what lets a result say exactly which dataset it was trained on. Record it with
+every result. The two hourly files are there to look at: open them to see what the variant's
+choices did before anything is grouped or binned.
+
 Demo, `default` variant: 47 stays, 2,080 rows, 88 state columns.
 
-## What a variant controls
+## What a variant can change
 
-Everything in `configs/variants/<name>.yaml`; `default` reproduces the pipeline as it was
-before variants existed (hourly steps, every observation, 5 x 5 actions, +1 / -1 reward).
+Everything in `configs/variants/<name>.yaml`. The `default` variant uses the 46 draft
+features, hourly steps, the AI Clinician's 5 x 5 action grid and a +1 / -1 reward.
 
 | Key | Choice |
 |---|---|
-| `step_hours` | decision step; hours aggregate to it |
-| `state.features` | which observation columns are state (null = all) |
-| `state.carry_forward_hours` | per group, how long a reading stays valid |
-| `state.measured_flags` | keep `<feature>_measured`, 1 when measured anywhere in the step |
-| `state.aggregate` | state of a step: `first`, `mean` or `last` hour |
-| `state.impute` | `train_median` or `none` |
-| `actions.vaso`, `actions.fluid` | hourly signals summed into each dose, step aggregate (`sum`, `max`, `mean`), bin count |
-| `reward.outcome`, `reward.scale` | sign source and terminal magnitude |
+| `step_hours` | length of a decision step |
+| `state.features` | which measurements are state (null = all of them) |
+| `state.carry_forward_hours` | per measurement type, how long a value stays valid |
+| `state.measured_flags` | keep a measured / carried mark per feature |
+| `state.aggregate` | state of a multi-hour step: its first, mean or last hour |
+| `state.impute` | fill gaps with the training median, or leave them |
+| `actions.vaso`, `actions.fluid` | which dose columns add up to each action, how they aggregate over a step, how many bins |
+| `reward.outcome`, `reward.scale` | what decides the sign, and its size |
 
-Not variant, by design: the cohort, the hourly extraction rules, and the split. Changing those
-changes the population or the facts, and goes through `docs/decisions.md`.
+What a variant cannot change: the cohort, how the hourly facts are extracted, and the
+split. Those define the population and the facts, and a change goes through
+`docs/decisions.md`.
 
 ## Hand-offs
 
-- **To workstream 2 (Jesuino):** `processed/variants/<name>/tuples.parquet`, columns per
-  `sepsis_mpc/data/schema.py`. Next state is the next row of the same stay unless `done` is
-  set. `action_bins.json` and `impute_medians.json` sit next to it. Record the variant name
-  and hash from `tuples_summary.json` with every result.
-- **To workstream 3 (Francisco):** the `stay_id` column of `cohort.parquet` restricts
-  EHR2Path's extraction. In return the pipeline needs EHR2Path's released split: the
-  `precomputed_data` folder (`train/val/test_paths.json`) named by `split.released_lists`.
+- **Workstream 2 (Jesuino):** write a variant YAML with your choices, build it, read its
+  `tuples.parquet`. The next state is the next row of the same stay unless `done` is set.
+  Record the variant name and hash with every result.
+- **Workstream 3 (Francisco):** the `stay_id` column of `cohort.parquet` says which stays
+  to extract for EHR2Path. In return the pipeline needs EHR2Path's released split, the
+  `precomputed_data` folder, named by `split.released_lists` in the mode config.
 
-## Open decisions
+## Open questions
 
-Each is a config change and a rerun unless marked **schema**, which needs all three owners.
+Each is a YAML edit and a rebuild unless marked **schema**, which needs all three owners.
 
-| Stage | Item | Question | Where |
-|---|---|---|---|
-| 02 | A-section | 24 h onset tolerance and comfort-care exclusion against the AI Clinician recipe | `data_choices.md` A |
-| 03 | B4 | keep the near-constant vital indicators? | B4 |
-| 04 | C5 | add cumulative fluid intake as a state feature? | C5 |
-| 03 | C2 | blood products in or out of the fluid action? (now a variant choice: add `fluid_blood` to `actions.fluid.source`) | C2 |
-| 04 | D9 | in-hospital or 90-day mortality? | D9 |
-| 04 | D4 | primary evaluation metric (step settled: 4 h) | D4 |
-| 04 | D5 | state at step start or step mean when aggregating (now `state.aggregate`) | D5 |
+| Item | Question | Where |
+|---|---|---|
+| A | onset tolerance and comfort-care exclusion versus the AI Clinician recipe | `data_choices.md` A |
+| B4 | keep the near-constant vital flags? | B4 |
+| B8 | plausible ranges are a draft; need a clinical read | B8 |
+| C2 | blood products in or out of the fluid action? (a variant choice: add `fluid_blood`) | C2 |
+| C5 | add cumulative fluid as a state feature? | C5 |
+| D4 | the main evaluation metric (step settled: 4 h) | D4 |
+| D5 | state at step start or step mean? (a variant choice: `state.aggregate`) | D5 |
+| D9 | in-hospital or 90-day mortality? | D9 |
 
-Items marked *(verify)* in `data_choices.md` are claims about the AI Clinician paper that
-nobody has checked against the supplement yet.
+Claims about the AI Clinician paper marked *(verify)* in `data_choices.md` have not been
+checked against its supplement yet.
 
 ## Not yet done
 
-- Behaviour changes decided 2026-11-05 (`docs/decisions.md`): a 4 h, +/-100 variant as the
-  baseline's default; generic action components with `N_ACTIONS` derived from the bins
-  (**schema**); state scaling fitted on train; the step-to-hourly action expansion rule for the
-  simulator.
-- Cluster run list for the full data (humans only; see `data/README.md`).
-- Download EHR2Path's `precomputed_data.zip` and point `split.released_lists` at it (format settled 2026-11-03, `docs/decisions.md`).
-- Resolution of the items above; most are a YAML edit and `python scripts/04_build_variant.py`.
+- The decisions of 2026-11-05: a 4 h, +/-100 variant as the baseline default; state scaling fitted on train; action components with the action count read from the bins (**schema**); the rule for expanding a step action back into hourly doses for the simulator.
+- Download EHR2Path's `precomputed_data.zip` and point `split.released_lists` at it.
+- Cluster run list for the full data (humans only).

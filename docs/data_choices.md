@@ -13,8 +13,15 @@ memory of the paper and its supplement and are marked *(verify)* where a teammat
 check the exact wording before we cite it on the poster. SA and E2P specifics are to be read
 off their code once the submodules are added.
 
-Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
+Demo numbers below are from `cohort_summary.json` and the hourly files (47 stays,
 2,080 stay-hours). They show the pipeline works, not what the full cohort looks like.
+
+Since 2026-11-07 the choices live in two places. Facts (cohort, hourly extraction, plausible
+ranges, split) are keys in `configs/data/<mode>.yaml`, built once. Modelling choices (features,
+carry-forward, actions, decision step, bins, reward, imputation) are keys in
+`configs/variants/<name>.yaml`, one file per learning problem. The section letters below
+predate that split; where an entry names a config key, that is where it now lives. The short
+version is `docs/pipeline.md`.
 
 ---
 
