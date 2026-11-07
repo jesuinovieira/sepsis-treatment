@@ -46,20 +46,22 @@ def carry_forward(hourly: pd.DataFrame, groups: dict[str, list[str]], caps: dict
     if unknown:
         raise ValueError(f"carry_forward_hours names unknown groups: {sorted(unknown)}")
     df = hourly.sort_values(["stay_id", "hour"]).reset_index(drop=True)
+    carried = {g: [c for c in cols if c in df.columns] for g, cols in groups.items() if g in caps}
+    flag_cols = [c for cols in carried.values() for c in cols] if flags else []
+    flagged = df[flag_cols].notna().astype(np.int8).add_suffix(observations.MEASURED_SUFFIX)
+    by_stay = df.groupby("stay_id", sort=False)
+    for group, cols in carried.items():
+        limit = caps[group]
+        df[cols] = by_stay[cols].ffill(limit=None if limit is None else int(limit))
+    df = pd.concat([df, flagged], axis=1)
     ordered: list[str] = []
     for group, cols in groups.items():
         cols = [c for c in cols if c in df.columns]
         ordered += cols
-        if group not in caps:
-            continue
-        if flags:
-            for c in cols:
-                df[c + observations.MEASURED_SUFFIX] = df[c].notna().astype(np.int8)
+        if flags and group in carried:
             ordered += [c + observations.MEASURED_SUFFIX for c in cols]
-        limit = caps[group]
-        df[cols] = df.groupby("stay_id", sort=False)[cols].ffill(limit=None if limit is None else int(limit))
     df = df[df[observations.IN_TRAJECTORY]]
-    return df[observations.KEY_COLUMNS + ordered].reset_index(drop=True)
+    return df[observations.KEY_COLUMNS + ordered].reset_index(drop=True).copy()   # one block, not 200
 
 
 def select_features(df: pd.DataFrame, features: list[str] | None, flags: bool) -> pd.DataFrame:
@@ -69,10 +71,10 @@ def select_features(df: pd.DataFrame, features: list[str] | None, flags: bool) -
     missing = [f for f in features if f not in df.columns]
     if missing:
         raise ValueError(f"state.features not in the hourly file: {missing}")
-    cols = list(features)
+    keep = set(features)
     if flags:
-        cols += [f + observations.MEASURED_SUFFIX for f in features
-                 if f + observations.MEASURED_SUFFIX in df.columns]
+        keep |= {f + observations.MEASURED_SUFFIX for f in features}
+    cols = [c for c in df.columns if c in keep]   # file order, flags interleaved per group
     return df[observations.KEY_COLUMNS + cols]
 
 

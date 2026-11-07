@@ -17,19 +17,161 @@ observations:
   # Hours kept before the trajectory start so a variant's carry-forward can seed its first
   # rows. A variant cap above this is effectively cut to it.
   lookback_hours: 48
-  # Observation columns by mimic-code derived table. Names are the table's own columns.
-  # Each is the mean of the hour's readings, NaN when there were none. A variant chooses
-  # which to use and how long to carry them forward.
-  features:
-    vitals: [heart_rate, sbp, dbp, mbp, resp_rate, temperature, spo2]
-    gcs: [gcs]
-    chemistry: [sodium, potassium, chloride, bicarbonate, bun, creatinine, glucose, calcium, aniongap, albumin]
-    complete_blood_count: [hemoglobin, hematocrit, wbc, platelet]
-    coagulation: [inr, pt, ptt]
-    bg: [ph, pco2, po2, lactate, baseexcess, pao2fio2ratio]   # arterial samples only
-    enzyme: [bilirubin_total, ast, alt]
+  # The shared superset: every clinically meaningful column of the mimic-code derived
+  # tables (sepsis_mpc/data/observations.py POINT_SOURCES). Variants select from it.
+  # Per group: `source` (a POINT_SOURCES name; defaults to the group name), `rule` for
+  # turning the hour's readings into one value, `columns` as the table's own names or
+  # {output_name: source_column} when renamed, and optional `minima`, extra <col>_min
+  # columns with the hour's minimum. Readings outside plausible_ranges are dropped first.
+  # Rules: mean for monitored signals, last for labs and settings, min for the coma
+  # scale (worst in the hour), max for flags and stages. docs/data_choices.md B.
+  groups:
+    vitals:
+      source: vitalsign
+      rule: mean
+      columns: [heart_rate, sbp, dbp, mbp, sbp_ni, dbp_ni, mbp_ni, resp_rate, temperature, spo2,
+                {glucose_bedside: glucose}]
+      minima: [mbp, sbp, spo2]                   # hypotension and desaturation episodes the mean hides
+    gcs:
+      rule: min
+      columns: [gcs, gcs_motor, gcs_verbal, gcs_eyes]
+    chemistry:
+      rule: last
+      columns: [sodium, potassium, chloride, bicarbonate, bun, creatinine, glucose, calcium, aniongap, albumin,
+                globulin, total_protein]
+    complete_blood_count:
+      rule: last
+      columns: [hemoglobin, hematocrit, wbc, platelet, mch, mchc, mcv, rbc, rdw]
+    blood_differential:
+      rule: last
+      columns: [basophils_abs, eosinophils_abs, lymphocytes_abs, monocytes_abs, neutrophils_abs,
+                bands, immature_granulocytes]
+    coagulation:
+      rule: last
+      columns: [inr, pt, ptt, d_dimer, fibrinogen]
+    bg:                                           # arterial samples only (POINT_SOURCES)
+      rule: last
+      columns: [ph, pco2, po2, lactate, baseexcess, pao2fio2ratio, so2, fio2, aado2, totalco2,
+                carboxyhemoglobin, methemoglobin]
+    enzyme:
+      rule: last
+      columns: [bilirubin_total, ast, alt, alp, amylase, bilirubin_direct, ck_cpk, ck_mb, ggt, ld_ldh]
+    cardiac_marker:
+      rule: last
+      columns: [troponin_t, ntprobnp]
+    inflammation:
+      rule: last
+      columns: [crp]
+    ventilator_setting:
+      rule: last
+      columns: [respiratory_rate_set, tidal_volume_observed, minute_volume, plateau_pressure, peep,
+                {fio2_set: fio2}]
+    oxygen_delivery:
+      rule: last
+      columns: [o2_flow]
+    rrt:
+      rule: max
+      columns: [dialysis_active]
+    kdigo_stages:
+      rule: max
+      columns: [aki_stage]
+  # Built in code, not from groups: sofa (hourly SOFA total and six sub-scores, max in the
+  # hour), urine_output (mL summed over the hour), intervals (vent_invasive, vent_noninvasive,
+  # weight) and static (age, female, height, charlson).
+  #
+  # Plausible ranges, by output column, in the derived tables' units. A reading outside its
+  # range is a charting error and is dropped before the hourly rule. These are bounds on what
+  # is physically possible, not on what is unusual. Draft of 2026-11-07, for clinical review.
+  plausible_ranges:
+    heart_rate: [0, 300]
+    sbp: [0, 300]
+    dbp: [0, 200]
+    mbp: [0, 250]
+    sbp_ni: [0, 300]
+    dbp_ni: [0, 200]
+    mbp_ni: [0, 250]
+    resp_rate: [0, 80]
+    temperature: [25, 45]                        # Celsius
+    spo2: [0, 100]
+    glucose_bedside: [0, 1500]
+    gcs: [3, 15]
+    gcs_motor: [1, 6]
+    gcs_verbal: [1, 5]
+    gcs_eyes: [1, 4]
+    albumin: [0, 10]
+    globulin: [0, 10]
+    total_protein: [0, 20]
+    aniongap: [0, 60]
+    bicarbonate: [0, 60]
+    bun: [0, 300]
+    calcium: [0, 25]
+    chloride: [50, 170]
+    creatinine: [0, 40]
+    glucose: [0, 2000]
+    sodium: [90, 200]
+    potassium: [0, 15]
+    hematocrit: [0, 80]
+    hemoglobin: [0, 30]
+    mch: [0, 60]
+    mchc: [0, 60]
+    mcv: [0, 200]
+    platelet: [0, 2000]
+    rbc: [0, 15]
+    rdw: [0, 50]
+    wbc: [0, 500]
+    basophils_abs: [0, 100]
+    eosinophils_abs: [0, 100]
+    lymphocytes_abs: [0, 200]
+    monocytes_abs: [0, 100]
+    neutrophils_abs: [0, 200]
+    bands: [0, 100]
+    immature_granulocytes: [0, 100]
+    d_dimer: [0, 100000]
+    fibrinogen: [0, 2000]
+    inr: [0, 20]
+    pt: [0, 200]
+    ptt: [0, 300]
+    so2: [0, 100]
+    po2: [0, 800]
+    pco2: [0, 250]
+    fio2: [21, 100]
+    aado2: [0, 800]
+    pao2fio2ratio: [0, 1000]
+    ph: [6.5, 8.0]
+    baseexcess: [-50, 50]
+    totalco2: [0, 80]
+    lactate: [0, 40]
+    carboxyhemoglobin: [0, 100]
+    methemoglobin: [0, 100]
+    alt: [0, 20000]
+    alp: [0, 5000]
+    ast: [0, 20000]
+    amylase: [0, 10000]
+    bilirubin_total: [0, 80]
+    bilirubin_direct: [0, 60]
+    ck_cpk: [0, 200000]
+    ck_mb: [0, 2000]
+    ggt: [0, 5000]
+    ld_ldh: [0, 50000]
+    troponin_t: [0, 100]
+    ntprobnp: [0, 100000]
+    crp: [0, 1000]
+    respiratory_rate_set: [0, 60]
+    tidal_volume_observed: [0, 2000]
+    minute_volume: [0, 60]
+    plateau_pressure: [0, 80]
+    peep: [0, 40]
+    fio2_set: [21, 100]
+    o2_flow: [0, 100]
+    urine_output: [0, 5000]                       # mL in one hour
+    weight: [20, 400]                            # kg
+    height: [100, 250]                           # cm
 doses:
-  # Vasopressor: max norepinephrine-equivalent rate (mcg/kg/min) overlapping the hour.
+  # vaso_dose: max norepinephrine-equivalent rate (mcg/kg/min) overlapping the hour.
+  # vaso_<drug>: max rate of each agent overlapping the hour, in mimic-code's unit for
+  # that agent (vasopressin is units/min, the others mcg/kg/min).
+  vasoactive_agents: [norepinephrine, epinephrine, dopamine, phenylephrine, vasopressin, dobutamine, milrinone]
+  antibiotic_flag: true                         # antibiotic_active = 1 when an antibiotic order overlaps the hour
   fluids:
     # One hourly column per signal: mL from inputevents with that ordercategoryname,
     # prorated over the hours a record overlaps. A variant picks which signals sum into

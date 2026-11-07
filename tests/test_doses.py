@@ -36,6 +36,18 @@ def test_signals_nonnegative_and_present(demo_doses):
     assert dos[doses.signal_columns(cfg)[1:]].sum(axis=1).max() < 10_000   # mL in one hour
 
 
+def test_new_signals_present_and_sane(demo_doses):
+    _, dos, _, _, cfg = demo_doses
+    cols = doses.signal_columns(cfg)
+    assert list(dos.columns) == observations.KEY_COLUMNS + cols
+    assert cols[0] == schema.VASO_RAW and cols[-1] == doses.ANTIBIOTIC_COLUMN
+    assert dos[doses.ANTIBIOTIC_COLUMN].isin([0, 1]).all() and dos[doses.ANTIBIOTIC_COLUMN].mean() > 0.3
+    assert (dos["vaso_norepinephrine"] > 0).any() and (dos["vaso_vasopressin"] > 0).any()
+    # norepinephrine alone converts one-to-one, so the equivalent dose is at least its rate
+    only = dos[(dos["vaso_norepinephrine"] > 0) & (dos[[c for c in doses.vasoactive_columns(cfg) if c != "vaso_norepinephrine"]].sum(axis=1) == 0)]
+    assert len(only) > 0 and (only[schema.VASO_RAW] >= only["vaso_norepinephrine"] - 1e-3).all()   # equivalent dose is rounded to 4 decimals
+
+
 def test_bins_and_action_index(demo_doses):
     ac, _, _, bins, _ = demo_doses
     n_fluid = bins["n_bins"]["fluid"]

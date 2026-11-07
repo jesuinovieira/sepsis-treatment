@@ -1,4 +1,5 @@
 """Observations stage runs on the demo and produces a contiguous hourly grid of raw readings."""
+import duckdb
 import numpy as np
 import pandas as pd
 import pytest
@@ -44,12 +45,11 @@ def test_lookback_rows_precede_the_trajectory(demo_observations):
         assert (np.diff(g["hour"].to_numpy()) == 1).all()
 
 
-def test_observations_are_raw(demo_observations):
-    df, _, cfg = demo_observations
+def test_observations_are_raw_and_the_agreed_features_present(demo_observations):
+    df, _, _ = demo_observations
     assert not any(c.endswith(observations.MEASURED_SUFFIX) for c in df.columns)
-    for group, cols in cfg["observations"]["features"].items():
-        for c in cols:
-            assert df[c].notna().any(), f"{c} never measured on demo"
+    for c in config.load_variant("default")["state"]["features"]:
+        assert df[c].notna().any(), f"{c} never measured on demo"
     assert df["lactate"].isna().any()   # labs are sparse; nothing is carried forward here
 
 
@@ -58,7 +58,56 @@ def test_feature_groups_cover_every_observation_column(demo_observations):
     groups = observations.feature_groups(cfg)
     listed = [c for cols in groups.values() for c in cols]
     assert len(listed) == len(set(listed))
-    assert set(listed) == set(df.columns) - set(observations.KEY_COLUMNS) - {observations.IN_TRAJECTORY}
+    assert listed == [c for c in df.columns if c not in observations.KEY_COLUMNS + [observations.IN_TRAJECTORY]]
+    assert len(listed) > 90
+
+
+def test_renamed_columns_and_minima(demo_observations):
+    df, _, cfg = demo_observations
+    assert "glucose_bedside" in df.columns and "fio2_set" in df.columns and "fio2" in df.columns
+    for c in cfg["observations"]["groups"]["vitals"]["minima"]:
+        both = df[[c, c + observations.MIN_SUFFIX]].dropna()
+        assert len(both) > 0 and (both[c + observations.MIN_SUFFIX] <= both[c] + 1e-9).all(), c
+        assert (both[c + observations.MIN_SUFFIX] < both[c]).any(), f"{c}: minimum never below the mean"
+
+
+def test_plausible_ranges_hold(demo_observations):
+    df, _, cfg = demo_observations
+    ranges = cfg["observations"]["plausible_ranges"]
+    unknown = set(ranges) - set(df.columns)
+    assert not unknown, f"ranges for columns that do not exist: {sorted(unknown)}"
+    for c, (lo, hi) in ranges.items():
+        assert df[c].dropna().between(lo, hi).all(), c
+
+
+def test_hourly_rules_last_and_min(demo_observations):
+    """`last` keeps the hour's latest reading, `min` its lowest: checked against the database."""
+    df, coh, cfg = demo_observations
+    grid = df.merge(coh[["stay_id", "hadm_id"]], on="stay_id")[["stay_id", "hadm_id", "hour", "hour_start"]]
+    con = duckdb.connect(str(build_db.db_path("demo")), read_only=True)
+    try:
+        con.register("grid", grid)
+        lo, hi = cfg["observations"]["plausible_ranges"]["sodium"]
+        last = con.execute(f"""
+            WITH r AS (
+                SELECT g.stay_id, g.hour, t.charttime, t.sodium,
+                       max(t.charttime) OVER (PARTITION BY g.stay_id, g.hour) AS ct
+                FROM grid g JOIN mimiciv_derived.chemistry t
+                  ON t.hadm_id = g.hadm_id AND t.charttime >= g.hour_start AND t.charttime < g.hour_start + INTERVAL '1' HOUR
+                WHERE t.sodium BETWEEN {lo} AND {hi})
+            SELECT stay_id, hour, avg(sodium) FILTER (WHERE charttime = ct) AS v, count(sodium) AS n
+            FROM r GROUP BY stay_id, hour""").df()
+        gmin = con.execute("""
+            SELECT g.stay_id, g.hour, min(t.gcs) AS v, count(t.gcs) AS n
+            FROM grid g JOIN mimiciv_derived.gcs t
+              ON t.stay_id = g.stay_id AND t.charttime >= g.hour_start AND t.charttime < g.hour_start + INTERVAL '1' HOUR
+            GROUP BY g.stay_id, g.hour""").df()
+    finally:
+        con.close()
+    for expected, col in ((last, "sodium"), (gmin, "gcs")):
+        m = df.merge(expected, on=["stay_id", "hour"])
+        assert len(m) > 0 and np.allclose(m[col], m["v"])
+        assert (m["n"] > 1).any(), f"{col}: no hour with two readings on the demo, rule not exercised"
 
 
 def test_static_and_ranges(demo_observations):
@@ -66,7 +115,8 @@ def test_static_and_ranges(demo_observations):
     df = df[df[observations.IN_TRAJECTORY]]
     assert (df["age"] >= 18).all()
     assert df["female"].isin([0, 1]).all()
-    assert df["vent_invasive"].isin([0, 1]).all()
+    assert df["vent_invasive"].isin([0, 1]).all() and df["vent_noninvasive"].isin([0, 1]).all()
     assert df["heart_rate"].dropna().between(0, 300).all()
     assert df["sofa_24hours"].dropna().between(0, 24).all()
     assert df["weight"].notna().mean() > 0.9
+    assert df["charlson"].notna().all() and df["height"].notna().any()

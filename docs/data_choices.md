@@ -91,6 +91,7 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
   could be added but is not there now.
 
 ### B2. Within-hour aggregation is the mean
+- Superseded 2026-11-07 by B8: one rule per group, the mean only for monitored vitals.
 - **Choice.** All readings inside the hour are averaged. SOFA takes the row ending in the hour.
 - **Why.** Published default; keeps one column per feature.
 - **Alternatives.** Last reading in the hour (state at decision time); mean plus min/max of
@@ -200,6 +201,24 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
 - **Resolved** by D7: the tuples stage fills NaN with the training-split median and keeps
   the indicators.
 - **Papers.** AIC: z-scored and log-transformed skewed features, kNN imputation *(verify)*.
+
+### B8. Shared superset, one hourly rule per group, plausible ranges
+Built 2026-11-07 in `sepsis_mpc/data/observations.py`; keys under `observations:` in the mode configs.
+- **Choice.** The hourly file holds every clinically meaningful column of the mimic-code derived
+  tables (100 on the demo), not one paper's list; a variant selects (`state.features`). Rule per
+  group: mean for monitored vitals, `last` for labs and settings (the value at the hour's latest
+  reading, readings sharing that time averaged), min for the coma scale, max for flags and
+  stages, sum for urine. Extra hourly minima of `mbp`, `sbp`, `spo2`. A reading outside
+  `observations.plausible_ranges` is dropped before the rule runs.
+- **Why.** Facts are built once per mode and should not be reopened each time a variant wants a
+  column. The mean hides the worst-in-hour values clinicians act on and means nothing for an
+  ordinal score. One impossible reading must not poison the hour's value.
+- **Effect on `default` (demo).** Same 88 state columns in the same order; 33 of 205,920 state
+  cells changed: blood-gas hours with two samples now take the latest, and two urine entries above
+  5 L in an hour were dropped by the range. Action bins identical.
+- **Open.** The range list is a draft of physical bounds, for clinical review. `d_dimer`,
+  `methemoglobin` and `ggt` are never measured on the demo. Measurement counts per hour are not
+  stored; add them as extra columns if a variant wants them.
 
 ## C. Actions
 

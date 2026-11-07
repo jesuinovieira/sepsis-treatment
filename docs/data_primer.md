@@ -172,8 +172,8 @@ pending team review.
 `scripts/03_build_tuples.py` runs the remaining stages in one go:
 
 ```
-cohort.parquet  --03-->  observations.parquet, one row per stay-hour, 46 raw observations (NaN when unmeasured)
-                --03-->  doses.parquet, vasopressor rate and one fluid volume per category per hour
+cohort.parquet  --03-->  observations.parquet, one row per stay-hour, ~100 raw observations (NaN when unmeasured)
+                --03-->  doses.parquet, vasopressor rates, antibiotic flag, one fluid volume per category per hour
                 --04-->  variants/<name>/tuples.parquet, the variant's states, actions, rewards
                 --tuples-->  tuples.parquet, one row per stay-step, columns fixed by sepsis_mpc/data/schema.py
 ```

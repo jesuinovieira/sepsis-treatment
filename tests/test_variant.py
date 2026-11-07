@@ -30,12 +30,15 @@ def test_carry_forward_flags_and_caps(demo_hourly):
     df = _carried(demo_hourly)
     assert not df.duplicated(["stay_id", "hour"]).any() and df["hour"].between(0, 71).all()
     assert observations.IN_TRAJECTORY not in df.columns
-    for cols in cfg["observations"]["features"].values():
+    agreed = set(vcfg["state"]["features"])
+    for group, cols in observations.feature_groups(cfg).items():
+        if group not in vcfg["state"]["carry_forward_hours"]:
+            continue
         for c in cols:
             flag = df[c + observations.MEASURED_SUFFIX]
             assert flag.isin([0, 1]).all()
             assert df.loc[flag == 1, c].notna().all(), c
-            assert flag.sum() > 0, f"{c} never measured on demo"
+            assert flag.sum() > 0 or c not in agreed, f"{c} never measured on demo"
     limit = vcfg["state"]["carry_forward_hours"]["vitals"]
     for _, g in df.groupby("stay_id"):   # after `limit` unmeasured hours the value is NaN again
         run = 0
@@ -72,9 +75,9 @@ def test_unknown_group_in_caps_raises(demo_hourly):
 
 def test_select_features_subset_and_unknown(demo_hourly):
     df = _carried(demo_hourly)
-    sub = variant.select_features(df, ["heart_rate", "lactate", "age"], flags=True)
-    assert list(sub.columns) == observations.KEY_COLUMNS + ["heart_rate", "lactate", "age",
-                                                      "heart_rate_measured", "lactate_measured"]
+    sub = variant.select_features(df, ["lactate", "heart_rate", "age"], flags=True)
+    assert list(sub.columns) == observations.KEY_COLUMNS + ["heart_rate", "heart_rate_measured",   # file order
+                                                            "lactate", "lactate_measured", "age"]
     assert variant.select_features(df, None, True) is df
     with pytest.raises(ValueError):
         variant.select_features(df, ["heart_rate", "not_a_feature"], True)

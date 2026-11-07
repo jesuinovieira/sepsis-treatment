@@ -43,8 +43,8 @@ pytest
 | 00 | Download | Fetches the open demo and checks the needed tables are present. Full data is placed by a human on the cluster. | `scripts/00_download_demo.py` |
 | 01 | Database | Loads every CSV and runs the 65 mimic-code concepts so derived tables match published work. | `data/build_db.py` |
 | 02 | Cohort | Sepsis-3 adults, earliest qualifying ICU stay per patient, onset within 24 h before ICU admission, no comfort-care switch in the window. | `data/cohort.py` |
-| 03 | Hourly observations | One row per stay-hour, 46 raw observation columns, NaN when nothing was measured, plus lookback rows before the trajectory for seeding. | `data/observations.py` |
-| 03 | Hourly doses | Max vasopressor rate and one fluid volume per order category (crystalloid, bolus, colloid, blood) per hour. | `data/doses.py` |
+| 03 | Hourly observations | One row per stay-hour; every clinically meaningful column of the mimic-code derived tables (100 on the demo), one hourly rule per group, readings outside plausible ranges dropped first, NaN when nothing valid was measured; lookback rows before the trajectory for seeding. | `data/observations.py` |
+| 03 | Hourly doses | Per hour: norepinephrine-equivalent rate, per-agent vasoactive rates, antibiotic flag, one fluid volume per order category (crystalloid, bolus, colloid, blood). | `data/doses.py` |
 | 04 | Variant | Carry forward, flags, feature subset, action composition, step aggregation; then split, bins on training rows, rewards, imputation; written in `schema.py` order. | `data/variant.py`, `data/tuples.py`, `data/rewards.py` |
 
 Shared outputs in `processed_dir(mode)`: `mimic.duckdb`, `cohort.parquet` with

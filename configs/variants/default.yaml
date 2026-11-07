@@ -1,18 +1,36 @@
 # The variant that reproduces the pipeline as it was before variants existed (2026-11-05):
-# hourly steps, every observation, the paper's 5 x 5 action grid, +1 / -1 reward.
+# hourly steps, the agreed 46 features (docs/data_choices.md B5), the paper's 5 x 5 action
+# grid, +1 / -1 reward. The hourly files hold more than this; a variant selects.
 # Build: python scripts/04_build_variant.py --data demo --variant default
 name: default
 step_hours: 1                       # decision step; the hourly files are aggregated to it
 state:
-  features: null                    # null = every observation column in observations.parquet, else a list
+  # Observation columns used as state, in file order; null = every column. Flags follow.
+  features: [heart_rate, sbp, dbp, mbp, resp_rate, temperature, spo2,
+             gcs,
+             sodium, potassium, chloride, bicarbonate, bun, creatinine, glucose, calcium, aniongap, albumin,
+             hemoglobin, hematocrit, wbc, platelet,
+             inr, pt, ptt,
+             ph, pco2, po2, lactate, baseexcess, pao2fio2ratio,
+             bilirubin_total, ast, alt,
+             sofa_24hours, respiration_24hours, coagulation_24hours, liver_24hours,
+             cardiovascular_24hours, cns_24hours, renal_24hours,
+             urine_output, vent_invasive, weight, age, female]
   carry_forward_hours:              # last reading carried for at most this many hours, per group (null = no limit)
     vitals: 6
     gcs: 12
     chemistry: 24
     complete_blood_count: 24
+    blood_differential: 24
     coagulation: 24
     bg: 12
     enzyme: 48
+    cardiac_marker: 48
+    inflammation: 48
+    ventilator_setting: 6
+    oxygen_delivery: 6
+    rrt: 6
+    kdigo_stages: 6
     sofa: 2
     urine_output: 1
   measured_flags: true              # <feature>_measured = 1 when measured anywhere in the step
