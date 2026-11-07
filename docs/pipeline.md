@@ -50,7 +50,10 @@ pytest
 Shared outputs in `processed_dir(mode)`: `mimic.duckdb`, `cohort.parquet` with
 `cohort_summary.json`, `observations.parquet`, `doses.parquet`. Each variant writes its own folder
 `processed/variants/<name>/` with `tuples.parquet`, `action_bins.json`, `impute_medians.json`,
-`tuples_summary.json` and a copy of its config, `variant.yaml`. The summary carries the
+`tuples_summary.json` and a copy of its config, `variant.yaml`. Next to them, `states.parquet` and
+`actions.parquet` are the variant's hourly inputs to the tuple file: states after carry-forward,
+flags and feature selection, actions after composition, both before the step aggregation and the
+bins. Open them to see what a variant's choices did. The summary carries the
 variant's name and a hash of its config, so a result can always name the dataset it used.
 Demo, `default` variant: 47 stays, 2,080 rows, 88 state columns.
 

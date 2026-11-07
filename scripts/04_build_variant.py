@@ -20,8 +20,9 @@ def main() -> None:
     obs = observations.read_observations(args.data)
     dos = doses.read_doses(args.data)
 
-    tp, bins, medians, summary = tuples.build_tuples(coh, obs, dos, cfg, vcfg)
-    out = tuples.write_tuples(args.data, vcfg, tp, bins, medians, summary)
+    build = tuples.build_tuples(coh, obs, dos, cfg, vcfg)
+    out = tuples.write_tuples(args.data, vcfg, build)
+    summary = build.summary
     print(f"[04] variant {summary['variant']} ({summary['variant_hash']}): {summary['n_rows']} rows, "
           f"{summary['n_stays']} stays, step {summary['decision_step_hours']} h, "
           f"{summary['n_state_columns']} state columns, split {summary['stays_per_split']} -> {out}")

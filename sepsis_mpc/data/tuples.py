@@ -17,7 +17,9 @@ Steps, in ``build_tuples``:
 The next state is the next row of the same stay (rows are sorted by stay and step,
 with no gaps) unless ``done`` is set. Columns follow ``schema.py``; everything not
 listed there is a state feature. Outputs go to ``processed/variants/<name>/`` with the
-resolved variant config and its hash, so a result always names the dataset it used.
+resolved variant config and its hash, so a result always names the dataset it used,
+and with the hourly states and actions of step 2 so the variant's choices can be seen
+before the step aggregation and the bins.
 Choices and open points: ``docs/data_choices.md`` D.
 """
 from __future__ import annotations
@@ -26,7 +28,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -36,6 +38,8 @@ from sepsis_mpc import config, paths
 from sepsis_mpc.data import observations, rewards, schema, variant
 
 TUPLES_FILE = "tuples.parquet"
+STATES_FILE = "states.parquet"      # hourly, after carry-forward and selection, before steps
+ACTIONS_FILE = "actions.parquet"    # hourly, the two composed doses, before steps and bins
 SUMMARY_FILE = "tuples_summary.json"
 MEDIANS_FILE = "impute_medians.json"
 VARIANT_FILE = "variant.yaml"
@@ -122,12 +126,22 @@ def apply_medians(df: pd.DataFrame, medians: dict[str, float]) -> pd.DataFrame:
 
 # --- build ----------------------------------------------------------------------------
 
+class VariantBuild(NamedTuple):
+    """What one variant build produces. ``states`` and ``actions`` are the hourly
+    intermediates (after carry-forward, selection and composition, before the step
+    aggregation and the bins), kept so a variant's choices can be inspected."""
+    tuples: pd.DataFrame
+    bins: dict[str, Any]
+    medians: dict[str, float] | None
+    summary: dict[str, Any]
+    states: pd.DataFrame
+    actions: pd.DataFrame
+
+
 def build_tuples(cohort: pd.DataFrame, hourly_obs: pd.DataFrame, hourly_doses: pd.DataFrame,
-                 cfg: dict[str, Any], vcfg: dict[str, Any]
-                 ) -> tuple[pd.DataFrame, dict[str, Any], dict[str, float] | None, dict[str, Any]]:
-    """Returns (tuples, bins, medians or None, summary) for variant ``vcfg`` on the
-    shared layer ``cfg``. ``hourly_obs`` and ``hourly_doses`` are the files the
-    observations and doses stages wrote."""
+                 cfg: dict[str, Any], vcfg: dict[str, Any]) -> VariantBuild:
+    """Build variant ``vcfg`` on the shared layer ``cfg``. ``hourly_obs`` and
+    ``hourly_doses`` are the files the observations and doses stages wrote."""
     scfg, acfg, rcfg = vcfg["state"], vcfg["actions"], vcfg["reward"]
     step_hours = int(vcfg["step_hours"])
     flags = bool(scfg.get("measured_flags", True))
@@ -162,7 +176,7 @@ def build_tuples(cohort: pd.DataFrame, hourly_obs: pd.DataFrame, hourly_doses: p
     df[schema.DIED_IN_HOSPITAL] = df[schema.DIED_IN_HOSPITAL].astype(np.int8)
     summary = {"variant": vcfg["name"], "variant_hash": config.variant_hash(vcfg)}
     summary.update(_summary(df, sources, step_hours))
-    return df, bins, medians, summary
+    return VariantBuild(df, bins, medians, summary, st, ac)
 
 
 def _summary(df: pd.DataFrame, sources: dict[str, int], step_hours: int) -> dict[str, Any]:
@@ -184,19 +198,31 @@ def _summary(df: pd.DataFrame, sources: dict[str, int], step_hours: int) -> dict
     }
 
 
-def write_tuples(mode: paths.Mode, vcfg: dict[str, Any], df: pd.DataFrame, bins: dict[str, Any],
-                 medians: dict[str, float] | None, summary: dict[str, Any]) -> Path:
-    """Write the variant's folder: tuples, bins, medians, summary and the resolved config."""
+def write_tuples(mode: paths.Mode, vcfg: dict[str, Any], build: VariantBuild) -> Path:
+    """Write the variant's folder: tuples, the hourly states and actions it was built
+    from, bins, medians, summary and the resolved config."""
     out = paths.variant_dir(mode, vcfg["name"])
     out.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(out / TUPLES_FILE, index=False)
-    (out / variant.BIN_EDGES_FILE).write_text(json.dumps(bins, indent=2) + "\n")
-    (out / SUMMARY_FILE).write_text(json.dumps(summary, indent=2) + "\n")
+    build.tuples.to_parquet(out / TUPLES_FILE, index=False)
+    build.states.to_parquet(out / STATES_FILE, index=False)
+    build.actions.to_parquet(out / ACTIONS_FILE, index=False)
+    (out / variant.BIN_EDGES_FILE).write_text(json.dumps(build.bins, indent=2) + "\n")
+    (out / SUMMARY_FILE).write_text(json.dumps(build.summary, indent=2) + "\n")
     (out / VARIANT_FILE).write_text(yaml.safe_dump(vcfg, sort_keys=False))
-    if medians is not None:
-        (out / MEDIANS_FILE).write_text(json.dumps(medians, indent=2) + "\n")
+    if build.medians is not None:
+        (out / MEDIANS_FILE).write_text(json.dumps(build.medians, indent=2) + "\n")
     return out / TUPLES_FILE
 
 
 def read_tuples(mode: paths.Mode, variant_name: str = "default") -> pd.DataFrame:
     return pd.read_parquet(paths.variant_dir(mode, variant_name) / TUPLES_FILE)
+
+
+def read_states(mode: paths.Mode, variant_name: str = "default") -> pd.DataFrame:
+    """The variant's hourly states: carried forward, flagged, selected; not yet aggregated."""
+    return pd.read_parquet(paths.variant_dir(mode, variant_name) / STATES_FILE)
+
+
+def read_actions(mode: paths.Mode, variant_name: str = "default") -> pd.DataFrame:
+    """The variant's hourly composed doses; not yet aggregated or binned."""
+    return pd.read_parquet(paths.variant_dir(mode, variant_name) / ACTIONS_FILE)
