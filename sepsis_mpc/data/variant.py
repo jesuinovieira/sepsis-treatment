@@ -1,32 +1,40 @@
 """Variant stage: one learning problem from the shared hourly files.
 
-The hourly files hold facts: what was observed each hour (``states.parquet``) and what
-was given each hour (``actions.parquet``). A variant (``configs/variants/<name>.yaml``)
-decides how those become a decision problem:
+The hourly files hold facts: what was observed each hour (``observations.parquet``)
+and what was given each hour (``doses.parquet``). A variant
+(``configs/variants/<name>.yaml``) decides how those become a decision problem:
 
 * which observations are state features and how long a reading stays valid
   (``carry_forward``, ``select_features``);
 * which dose signals compose each action (``compose_actions``);
 * the decision step and how hours aggregate into it (``aggregate_steps``): the state
   from the step's first hour, its mean, or its last hour; a measured flag set when the
-  feature was measured anywhere in the step; doses summed or maxed per component.
+  feature was measured anywhere in the step; doses summed or maxed per component;
+* the action bins (``fit_bins``, ``apply_bins``): level 0 is a zero dose, levels
+  1..n-1 are quantile bins of the non-zero doses, fitted on training rows, and
+  ``action = vaso_bin * n_fluid + fluid_bin``.
 
-Bins, rewards, the split and imputation follow in ``tuples.py``. Everything here is
-cheap, so variants are built on demand; the hourly files are built once per mode.
+Rewards, the split and imputation follow in ``tuples.py``. Everything here is cheap,
+so variants are built on demand; the hourly files are built once per mode.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from sepsis_mpc.data import schema, states
-from sepsis_mpc.data.actions import DOSE_COLUMNS
+from sepsis_mpc import paths
+from sepsis_mpc.data import observations, schema
 
+DOSE_COLUMNS = [schema.VASO_RAW, schema.FLUID_RAW]   # the composed pair every variant ends with
+BIN_EDGES_FILE = "action_bins.json"
 STATE_AGGREGATES = ("first", "mean", "last")
 DOSE_AGGREGATES = ("sum", "max", "mean")
 
+
+# --- state --------------------------------------------------------------------------
 
 def carry_forward(hourly: pd.DataFrame, groups: dict[str, list[str]], caps: dict[str, int | None],
                   flags: bool) -> pd.DataFrame:
@@ -46,12 +54,12 @@ def carry_forward(hourly: pd.DataFrame, groups: dict[str, list[str]], caps: dict
             continue
         if flags:
             for c in cols:
-                df[c + states.MEASURED_SUFFIX] = df[c].notna().astype(np.int8)
-            ordered += [c + states.MEASURED_SUFFIX for c in cols]
+                df[c + observations.MEASURED_SUFFIX] = df[c].notna().astype(np.int8)
+            ordered += [c + observations.MEASURED_SUFFIX for c in cols]
         limit = caps[group]
         df[cols] = df.groupby("stay_id", sort=False)[cols].ffill(limit=None if limit is None else int(limit))
-    df = df[df[states.IN_TRAJECTORY]]
-    return df[states.KEY_COLUMNS + ordered].reset_index(drop=True)
+    df = df[df[observations.IN_TRAJECTORY]]
+    return df[observations.KEY_COLUMNS + ordered].reset_index(drop=True)
 
 
 def select_features(df: pd.DataFrame, features: list[str] | None, flags: bool) -> pd.DataFrame:
@@ -63,21 +71,58 @@ def select_features(df: pd.DataFrame, features: list[str] | None, flags: bool) -
         raise ValueError(f"state.features not in the hourly file: {missing}")
     cols = list(features)
     if flags:
-        cols += [f + states.MEASURED_SUFFIX for f in features if f + states.MEASURED_SUFFIX in df.columns]
-    return df[states.KEY_COLUMNS + cols]
+        cols += [f + observations.MEASURED_SUFFIX for f in features
+                 if f + observations.MEASURED_SUFFIX in df.columns]
+    return df[observations.KEY_COLUMNS + cols]
 
 
-def compose_actions(hourly_actions: pd.DataFrame, acfg: dict[str, Any]) -> pd.DataFrame:
+# --- actions ------------------------------------------------------------------------
+
+def compose_actions(hourly_doses: pd.DataFrame, acfg: dict[str, Any]) -> pd.DataFrame:
     """The variant's two continuous doses, each the sum of the hourly signals it names."""
-    out = hourly_actions[states.KEY_COLUMNS].copy()
+    out = hourly_doses[observations.KEY_COLUMNS].copy()
     for name, col in (("vaso", schema.VASO_RAW), ("fluid", schema.FLUID_RAW)):
         sources = list(acfg[name]["source"])
-        missing = [s for s in sources if s not in hourly_actions.columns]
+        missing = [s for s in sources if s not in hourly_doses.columns]
         if missing:
             raise ValueError(f"actions.{name}.source not in the hourly file: {missing}")
-        out[col] = hourly_actions[sources].sum(axis=1).astype(float)
+        out[col] = hourly_doses[sources].sum(axis=1).astype(float)
     return out
 
+
+def fit_bins(df: pd.DataFrame, vcfg: dict[str, Any]) -> dict[str, Any]:
+    """Quantile edges of the non-zero composed doses. ``df`` should be the training rows."""
+    n_vaso = int(vcfg["actions"]["vaso"]["bins"])
+    n_fluid = int(vcfg["actions"]["fluid"]["bins"])
+    assert (n_vaso, n_fluid) == (schema.N_VASO_BINS, schema.N_FLUID_BINS), "bins must match schema.py"
+    edges = {}
+    for col, n in ((schema.VASO_RAW, n_vaso), (schema.FLUID_RAW, n_fluid)):
+        nonzero = df.loc[df[col] > 0, col].to_numpy()
+        qs = np.arange(1, n - 1) / (n - 1)
+        edges[col] = np.quantile(nonzero, qs).tolist() if len(nonzero) else []
+    return {"edges": edges, "n_rows": int(len(df)), "n_bins": {"vaso": n_vaso, "fluid": n_fluid}}
+
+
+def _bin(values: pd.Series, edges: list[float]) -> np.ndarray:
+    x = values.to_numpy(dtype=float)
+    out = 1 + np.digitize(x, edges, right=True)   # 1 for (0, e1], ..., n-1 for > e_last
+    return np.where(x > 0, out, 0).astype(np.int8)
+
+
+def apply_bins(df: pd.DataFrame, bins: dict[str, Any]) -> pd.DataFrame:
+    df = df.copy()
+    df[schema.VASO_BIN] = _bin(df[schema.VASO_RAW], bins["edges"][schema.VASO_RAW])
+    df[schema.FLUID_BIN] = _bin(df[schema.FLUID_RAW], bins["edges"][schema.FLUID_RAW])
+    df[schema.ACTION] = (df[schema.VASO_BIN].astype(np.int16) * bins["n_bins"]["fluid"]
+                         + df[schema.FLUID_BIN]).astype(np.int8)
+    return df
+
+
+def read_bins(mode: paths.Mode, variant_name: str = "default") -> dict[str, Any]:
+    return json.loads((paths.variant_dir(mode, variant_name) / BIN_EDGES_FILE).read_text())
+
+
+# --- step ---------------------------------------------------------------------------
 
 def aggregate_steps(st: pd.DataFrame, ac: pd.DataFrame, step_hours: int, state_rule: str,
                     dose_rules: dict[str, str]) -> pd.DataFrame:
@@ -89,24 +134,25 @@ def aggregate_steps(st: pd.DataFrame, ac: pd.DataFrame, step_hours: int, state_r
     bad = {k: v for k, v in dose_rules.items() if v not in DOSE_AGGREGATES}
     if bad:
         raise ValueError(f"action aggregate must be one of {DOSE_AGGREGATES}, got {bad}")
-    df = st.merge(ac[states.KEY_COLUMNS + DOSE_COLUMNS], on=states.KEY_COLUMNS, how="left")
-    assert len(df) == len(st) and df[DOSE_COLUMNS].notna().all().all(), "actions must cover every state row"
+    keys = observations.KEY_COLUMNS
+    df = st.merge(ac[keys + DOSE_COLUMNS], on=keys, how="left")
+    assert len(df) == len(st) and df[DOSE_COLUMNS].notna().all().all(), "doses must cover every state row"
     df = df.sort_values([schema.STAY_ID, schema.HOUR]).reset_index(drop=True)
     if step_hours == 1:
         return df.drop(columns=["hour_start"])
 
     df["_step"] = df[schema.HOUR] // step_hours
-    keys = [schema.STAY_ID, "_step"]
-    grp = df.groupby(keys, sort=True)
-    state_cols = [c for c in st.columns if c not in states.KEY_COLUMNS]
-    flag_cols = [c for c in state_cols if c.endswith(states.MEASURED_SUFFIX)]
+    gkeys = [schema.STAY_ID, "_step"]
+    grp = df.groupby(gkeys, sort=True)
+    state_cols = [c for c in st.columns if c not in keys]
+    flag_cols = [c for c in state_cols if c.endswith(observations.MEASURED_SUFFIX)]
     value_cols = [c for c in state_cols if c not in flag_cols]
 
-    parts = [grp.head(1).set_index(keys)[[schema.SUBJECT_ID, schema.HOUR]]]
+    parts = [grp.head(1).set_index(gkeys)[[schema.SUBJECT_ID, schema.HOUR]]]
     if state_rule == "first":
-        parts.append(grp.head(1).set_index(keys)[value_cols])
+        parts.append(grp.head(1).set_index(gkeys)[value_cols])
     elif state_rule == "last":
-        parts.append(grp.tail(1).set_index(keys)[value_cols])
+        parts.append(grp.tail(1).set_index(gkeys)[value_cols])
     else:
         parts.append(grp[value_cols].mean())
     if flag_cols:

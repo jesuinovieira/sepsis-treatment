@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from sepsis_mpc import config
-from sepsis_mpc.data import actions, build_db, cohort, schema, states, variant
+from sepsis_mpc.data import build_db, cohort, doses, observations, schema, variant
 
 
 @pytest.fixture(scope="module")
@@ -15,24 +15,24 @@ def demo_hourly():
     cfg = config.load_data_config("demo")
     vcfg = config.load_variant("default")
     coh, _ = cohort.build_cohort("demo", cfg)
-    st = states.build_states("demo", coh, cfg)
-    ac = actions.build_actions("demo", st, cfg)
+    st = observations.build_observations("demo", coh, cfg)
+    ac = doses.build_doses("demo", st, cfg)
     return st, ac, cfg, vcfg
 
 
 def _carried(demo_hourly, flags=True):
     st, _, cfg, vcfg = demo_hourly
-    return variant.carry_forward(st, states.feature_groups(cfg), vcfg["state"]["carry_forward_hours"], flags)
+    return variant.carry_forward(st, observations.feature_groups(cfg), vcfg["state"]["carry_forward_hours"], flags)
 
 
 def test_carry_forward_flags_and_caps(demo_hourly):
     st, _, cfg, vcfg = demo_hourly
     df = _carried(demo_hourly)
     assert not df.duplicated(["stay_id", "hour"]).any() and df["hour"].between(0, 71).all()
-    assert states.IN_TRAJECTORY not in df.columns
-    for cols in cfg["states"]["features"].values():
+    assert observations.IN_TRAJECTORY not in df.columns
+    for cols in cfg["observations"]["features"].values():
         for c in cols:
-            flag = df[c + states.MEASURED_SUFFIX]
+            flag = df[c + observations.MEASURED_SUFFIX]
             assert flag.isin([0, 1]).all()
             assert df.loc[flag == 1, c].notna().all(), c
             assert flag.sum() > 0, f"{c} never measured on demo"
@@ -43,23 +43,23 @@ def test_carry_forward_flags_and_caps(demo_hourly):
             run = 0 if measured else run + 1
             if run > limit:
                 assert np.isnan(value)
-    assert df["heart_rate"].notna().sum() > st.loc[st[states.IN_TRAJECTORY], "heart_rate"].notna().sum()
+    assert df["heart_rate"].notna().sum() > st.loc[st[observations.IN_TRAJECTORY], "heart_rate"].notna().sum()
 
 
 def test_lookback_rows_seed_the_first_hours(demo_hourly):
     st, _, cfg, vcfg = demo_hourly
     caps = vcfg["state"]["carry_forward_hours"]
-    groups = states.feature_groups(cfg)
+    groups = observations.feature_groups(cfg)
     with_lookback = variant.carry_forward(st, groups, caps, True)
-    without = variant.carry_forward(st[st[states.IN_TRAJECTORY]], groups, caps, True)
-    cols = [c for c in with_lookback.columns if c not in states.KEY_COLUMNS and not c.endswith(states.MEASURED_SUFFIX)]
+    without = variant.carry_forward(st[st[observations.IN_TRAJECTORY]], groups, caps, True)
+    cols = [c for c in with_lookback.columns if c not in observations.KEY_COLUMNS and not c.endswith(observations.MEASURED_SUFFIX)]
     assert with_lookback[cols].notna().sum().sum() > without[cols].notna().sum().sum()
     assert with_lookback[["stay_id", "hour"]].equals(without[["stay_id", "hour"]])
 
 
 def test_no_flags_option_and_static_columns_untouched(demo_hourly):
     df = _carried(demo_hourly, flags=False)
-    assert not any(c.endswith(states.MEASURED_SUFFIX) for c in df.columns)
+    assert not any(c.endswith(observations.MEASURED_SUFFIX) for c in df.columns)
     assert df[["age", "female", "vent_invasive"]].notna().all().all()
 
 
@@ -67,13 +67,13 @@ def test_unknown_group_in_caps_raises(demo_hourly):
     st, _, cfg, vcfg = demo_hourly
     caps = dict(vcfg["state"]["carry_forward_hours"], nope=3)
     with pytest.raises(ValueError):
-        variant.carry_forward(st, states.feature_groups(cfg), caps, True)
+        variant.carry_forward(st, observations.feature_groups(cfg), caps, True)
 
 
 def test_select_features_subset_and_unknown(demo_hourly):
     df = _carried(demo_hourly)
     sub = variant.select_features(df, ["heart_rate", "lactate", "age"], flags=True)
-    assert list(sub.columns) == states.KEY_COLUMNS + ["heart_rate", "lactate", "age",
+    assert list(sub.columns) == observations.KEY_COLUMNS + ["heart_rate", "lactate", "age",
                                                       "heart_rate_measured", "lactate_measured"]
     assert variant.select_features(df, None, True) is df
     with pytest.raises(ValueError):
@@ -83,7 +83,7 @@ def test_select_features_subset_and_unknown(demo_hourly):
 def test_compose_actions_sums_sources(demo_hourly):
     _, ac, _, vcfg = demo_hourly
     out = variant.compose_actions(ac, vcfg["actions"])
-    assert list(out.columns) == states.KEY_COLUMNS + actions.DOSE_COLUMNS
+    assert list(out.columns) == observations.KEY_COLUMNS + variant.DOSE_COLUMNS
     assert np.allclose(out[schema.VASO_RAW], ac["vaso_dose"])
     assert np.allclose(out[schema.FLUID_RAW], ac[["fluid_crystalloid", "fluid_bolus", "fluid_colloid"]].sum(axis=1))
     with_blood = copy.deepcopy(vcfg["actions"])

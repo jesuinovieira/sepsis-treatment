@@ -96,7 +96,7 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
 - **Alternatives.** Last reading in the hour (state at decision time); mean plus min/max of
   selected vitals (useful for the phase 2 counterfactual check on MAP; adds columns).
 - **Papers.** AIC averaged or summed within each 4 h block *(verify)*.
-- **Change.** `_hourly_means` in `states.py`; min/max would be additional columns.
+- **Change.** `_hourly_means` in `observations.py`; min/max would be additional columns.
 
 ### B3. Carry-forward with a cap per feature group
 - **Choice.** Config `states.locf_hours`: vitals 6, GCS 12, blood gas 12, chemistry /
@@ -121,7 +121,7 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
   13 columns at little cost.
 - **Alternatives.** No indicators; indicators for labs only; hours-since-measured.
 - **Papers.** AIC: none *(verify)*. SA, E2P: to check.
-- **Change.** `_carry_forward` in `states.py`; a config list of groups to flag would be easy.
+- **Change.** `variant.carry_forward`; since 2026-11-07 the flags and caps are variant keys.
 
 ### B5. Feature list
 - Confirmed by workstream 3 on 2026-11-03 (PR #2 review): EHR2Path predicts every feature
@@ -203,7 +203,8 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
 
 ## C. Actions
 
-Built 2026-11-01 in `sepsis_mpc/data/actions.py`; keys under `actions:` in the configs.
+Built 2026-11-01 in what is now `sepsis_mpc/data/doses.py` (hourly signals; keys under `doses:` in the
+mode configs) and `variant.py` (composition and bins; keys under `actions:` in the variant).
 What the action space represents, and why only these two levers: `docs/data_primer.md` section 5.
 
 ### C1. Vasopressor = max norepinephrine-equivalent rate in the hour

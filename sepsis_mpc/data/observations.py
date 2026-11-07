@@ -1,7 +1,7 @@
 """Hourly observations: one row per stay-hour with what was measured in that hour.
 
 For each cohort stay, hour ``h`` covers ``[window_start + h, window_start + h + 1)``.
-Rows run from ``states.lookback_hours`` before the trajectory start to the last hour
+Rows run from ``observations.lookback_hours`` before the trajectory start to the last hour
 starting before ``min(window_end, icu_outtime)``. ``in_trajectory`` marks the rows that
 belong to the trajectory; the earlier rows exist only so a variant's carry-forward can
 seed its first rows. Hour numbering counts from ``window_start`` so ``h`` means the same
@@ -11,7 +11,7 @@ Per feature: readings inside the hour are averaged, NaN when there was none. Not
 carried forward here and there are no measured flags. How long a reading stays valid is a
 modelling choice, so it lives in the variant stage (``variant.py``). Values stay in
 clinical units. Weight is the one exception, filled across the stay because it is
-quasi-static. Fluid balance is not here; it is derived from infusions in the actions stage.
+quasi-static. Fluid balance is not here; it is derived from infusions in the doses stage.
 """
 from __future__ import annotations
 
@@ -25,13 +25,13 @@ import pandas as pd
 from sepsis_mpc import paths
 from sepsis_mpc.data import build_db
 
-STATES_FILE = "states.parquet"
+OBSERVATIONS_FILE = "observations.parquet"
 KEY_COLUMNS = ["subject_id", "stay_id", "hour", "hour_start"]
 IN_TRAJECTORY = "in_trajectory"
 MEASURED_SUFFIX = "_measured"   # added by the variant stage; defined here so both sides agree
 
 # Point-in-time sources: group -> (derived table, join key, extra WHERE clause).
-# Features in each group are listed in the config under states.features.<group>.
+# Features in each group are listed in the config under observations.features.<group>.
 POINT_SOURCES: dict[str, tuple[str, str, str]] = {
     "vitals": ("vitalsign", "stay_id", ""),
     "gcs": ("gcs", "stay_id", ""),
@@ -50,7 +50,7 @@ STATIC_COLUMNS = ["age", "female"]
 def feature_groups(cfg: dict[str, Any]) -> dict[str, list[str]]:
     """Observation columns by group, in file order. A variant names the groups it carries
     forward; ``intervals`` and ``static`` are complete every hour and never carried."""
-    groups = {g: list(cols) for g, cols in cfg["states"]["features"].items()}
+    groups = {g: list(cols) for g, cols in cfg["observations"]["features"].items()}
     groups["sofa"] = list(SOFA_COLUMNS)
     groups["urine_output"] = ["urine_output"]
     groups["intervals"] = list(INTERVAL_COLUMNS)
@@ -132,9 +132,9 @@ def _intervals(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     """).df()
 
 
-def build_states(mode: paths.Mode, cohort: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
+def build_observations(mode: paths.Mode, cohort: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
     """Hourly observations for every cohort stay, lookback rows included."""
-    sc = cfg["states"]
+    sc = cfg["observations"]
     grid = hourly_grid(cohort, int(sc["lookback_hours"]))
 
     con = duckdb.connect(str(build_db.db_path(mode)), read_only=True)
@@ -165,11 +165,11 @@ def build_states(mode: paths.Mode, cohort: pd.DataFrame, cfg: dict[str, Any]) ->
     return df[KEY_COLUMNS + [IN_TRAJECTORY] + feature_cols]
 
 
-def write_states(mode: paths.Mode, df: pd.DataFrame) -> Path:
-    out = paths.processed_dir(mode) / STATES_FILE
+def write_observations(mode: paths.Mode, df: pd.DataFrame) -> Path:
+    out = paths.processed_dir(mode) / OBSERVATIONS_FILE
     df.to_parquet(out, index=False)
     return out
 
 
-def read_states(mode: paths.Mode) -> pd.DataFrame:
-    return pd.read_parquet(paths.processed_dir(mode) / STATES_FILE)
+def read_observations(mode: paths.Mode) -> pd.DataFrame:
+    return pd.read_parquet(paths.processed_dir(mode) / OBSERVATIONS_FILE)

@@ -31,7 +31,7 @@ N_FLUID_BINS = 5
 WINDOW_HOURS = 72
 GAMMA = 0.99
 
-# State feature columns are defined by states.py at build time and stored as
+# State feature columns are chosen by the variant stage at build time and stored as
 # every column not listed here. Keep this list exhaustive for non-state columns.
 NON_STATE_COLUMNS = frozenset({
     SUBJECT_ID, STAY_ID, HOUR, ACTION, VASO_BIN, FLUID_BIN, VASO_RAW, FLUID_RAW,

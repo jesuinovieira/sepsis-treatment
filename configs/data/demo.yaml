@@ -13,7 +13,7 @@ cohort:
   onset_max_hours_before_icu: 24     # onset often precedes ICU admission (ED antibiotics)
   clip_trajectory_start_to_icu: true # no vitals or infusions before ICU admission; start there
   exclude_early_withdrawal_of_care: true   # comfort-measures-only code status inside the window
-states:
+observations:
   # Hours kept before the trajectory start so a variant's carry-forward can seed its first
   # rows. A variant cap above this is effectively cut to it.
   lookback_hours: 48
@@ -28,7 +28,7 @@ states:
     coagulation: [inr, pt, ptt]
     bg: [ph, pco2, po2, lactate, baseexcess, pao2fio2ratio]   # arterial samples only
     enzyme: [bilirubin_total, ast, alt]
-actions:
+doses:
   # Vasopressor: max norepinephrine-equivalent rate (mcg/kg/min) overlapping the hour.
   fluids:
     # One hourly column per signal: mL from inputevents with that ordercategoryname,

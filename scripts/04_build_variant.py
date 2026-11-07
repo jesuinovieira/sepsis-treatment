@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 
 from sepsis_mpc import config
-from sepsis_mpc.data import actions, cohort, states, tuples
+from sepsis_mpc.data import cohort, doses, observations, tuples
 
 
 def main() -> None:
@@ -17,10 +17,10 @@ def main() -> None:
     cfg = config.load_data_config(args.data)   # refuses credentialed mode inside an AI session
     vcfg = config.load_variant(args.variant)
     coh = cohort.read_cohort(args.data)
-    st = states.read_states(args.data)
-    ac = actions.read_actions(args.data)
+    obs = observations.read_observations(args.data)
+    dos = doses.read_doses(args.data)
 
-    tp, bins, medians, summary = tuples.build_tuples(coh, st, ac, cfg, vcfg)
+    tp, bins, medians, summary = tuples.build_tuples(coh, obs, dos, cfg, vcfg)
     out = tuples.write_tuples(args.data, vcfg, tp, bins, medians, summary)
     print(f"[04] variant {summary['variant']} ({summary['variant_hash']}): {summary['n_rows']} rows, "
           f"{summary['n_stays']} stays, step {summary['decision_step_hours']} h, "

@@ -4,7 +4,7 @@
 name: default
 step_hours: 1                       # decision step; the hourly files are aggregated to it
 state:
-  features: null                    # null = every observation column in states.parquet, else a list
+  features: null                    # null = every observation column in observations.parquet, else a list
   carry_forward_hours:              # last reading carried for at most this many hours, per group (null = no limit)
     vitals: 6
     gcs: 12

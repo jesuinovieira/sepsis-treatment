@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from sepsis_mpc import config, paths
-from sepsis_mpc.data import actions, build_db, cohort, schema, states, tuples, variant
+from sepsis_mpc.data import build_db, cohort, doses, observations, schema, tuples, variant
 
 
 @pytest.fixture(scope="module")
@@ -17,8 +17,8 @@ def demo_inputs():
     cfg = config.load_data_config("demo")
     vcfg = config.load_variant("default")
     coh, _ = cohort.build_cohort("demo", cfg)
-    st = states.build_states("demo", coh, cfg)
-    ac = actions.build_actions("demo", st, cfg)
+    st = observations.build_observations("demo", coh, cfg)
+    ac = doses.build_doses("demo", st, cfg)
     return coh, st, ac, cfg, vcfg
 
 
@@ -33,14 +33,14 @@ def test_columns_follow_schema(demo_tuples):
     assert list(df.columns[:12]) == [
         schema.SUBJECT_ID, schema.STAY_ID, schema.HOUR, schema.ACTION, schema.VASO_BIN, schema.FLUID_BIN,
         schema.VASO_RAW, schema.FLUID_RAW, schema.REWARD, schema.DONE, schema.DIED_IN_HOSPITAL, schema.SPLIT]
-    assert "hour_start" not in df.columns and states.IN_TRAJECTORY not in df.columns
+    assert "hour_start" not in df.columns and observations.IN_TRAJECTORY not in df.columns
     assert len(schema.state_columns(df.columns)) > 40
 
 
 def test_step_one_is_identity_with_hourly_rows(demo_tuples, demo_inputs):
     df, _, _, summary = demo_tuples
     _, st, ac, _, vcfg = demo_inputs
-    assert len(df) == int(st[states.IN_TRAJECTORY].sum())
+    assert len(df) == int(st[observations.IN_TRAJECTORY].sum())
     composed = variant.compose_actions(ac, vcfg["actions"])
     merged = df.merge(composed, on=[schema.STAY_ID, schema.HOUR], suffixes=("", "_h"))
     assert np.allclose(merged[schema.FLUID_RAW], merged[schema.FLUID_RAW + "_h"])
@@ -116,7 +116,7 @@ def test_bins_fitted_on_train_and_consistent(demo_tuples):
     df, bins, _, _ = demo_tuples
     assert bins["fitted_on"] == "train"
     assert bins["n_rows"] == (df[schema.SPLIT] == "train").sum()
-    again = actions.apply_bins(df, bins)
+    again = variant.apply_bins(df, bins)
     assert (again[schema.ACTION] == df[schema.ACTION]).all()
     assert df[schema.ACTION].between(0, schema.N_ACTIONS - 1).all()
 
@@ -145,7 +145,7 @@ def test_four_hour_steps_aggregate(demo_inputs):
     v4["step_hours"] = 4
     df, bins, _, summary = tuples.build_tuples(coh, st, ac, cfg, v4)
     assert bins["decision_step_hours"] == 4 and summary["decision_step_hours"] == 4
-    traj = st[st[states.IN_TRAJECTORY]]
+    traj = st[st[observations.IN_TRAJECTORY]]
     expected = traj.assign(step=traj["hour"] // 4).groupby(["stay_id", "step"]).ngroups
     assert len(df) == expected
     composed = variant.compose_actions(ac, vcfg["actions"])
@@ -164,6 +164,6 @@ def test_write_and_read_variant_folder(demo_tuples, demo_inputs, tmp_path, monke
     folder = paths.variant_dir("demo", "default")
     assert out == folder / tuples.TUPLES_FILE
     assert {p.name for p in folder.iterdir()} == {tuples.TUPLES_FILE, tuples.SUMMARY_FILE, tuples.MEDIANS_FILE,
-                                                   tuples.VARIANT_FILE, actions.BIN_EDGES_FILE}
+                                                   tuples.VARIANT_FILE, variant.BIN_EDGES_FILE}
     pd.testing.assert_frame_equal(tuples.read_tuples("demo", "default"), df)
-    assert actions.read_bins("demo", "default") == bins
+    assert variant.read_bins("demo", "default") == bins

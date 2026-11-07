@@ -15,10 +15,10 @@ one is a YAML file and a command, and every method in a comparison reads the sam
 flowchart LR
     raw[(raw CSVs)] -->|01| db[(mimic.duckdb)]
     db -->|02| cohort[cohort.parquet]
-    cohort -->|03| states[states.parquet<br/>hourly observations]
-    cohort -->|03| actions[actions.parquet<br/>hourly dose signals]
-    states -->|04| tuples[variants/name/tuples.parquet]
-    actions -->|04| tuples
+    cohort -->|03| obs[observations.parquet<br/>hourly observations]
+    cohort -->|03| doses[doses.parquet<br/>hourly dose signals]
+    obs -->|04| tuples[variants/name/tuples.parquet]
+    doses -->|04| tuples
     cohort -->|04 split| tuples
     tuples --> ws2[workstream 2: baselines]
     cohort --> ws3[workstream 3: EHR2Path]
@@ -43,12 +43,12 @@ pytest
 | 00 | Download | Fetches the open demo and checks the needed tables are present. Full data is placed by a human on the cluster. | `scripts/00_download_demo.py` |
 | 01 | Database | Loads every CSV and runs the 65 mimic-code concepts so derived tables match published work. | `data/build_db.py` |
 | 02 | Cohort | Sepsis-3 adults, earliest qualifying ICU stay per patient, onset within 24 h before ICU admission, no comfort-care switch in the window. | `data/cohort.py` |
-| 03 | Hourly observations | One row per stay-hour, 46 raw observation columns, NaN when nothing was measured, plus lookback rows before the trajectory for seeding. | `data/states.py` |
-| 03 | Hourly doses | Max vasopressor rate and one fluid volume per order category (crystalloid, bolus, colloid, blood) per hour. | `data/actions.py` |
+| 03 | Hourly observations | One row per stay-hour, 46 raw observation columns, NaN when nothing was measured, plus lookback rows before the trajectory for seeding. | `data/observations.py` |
+| 03 | Hourly doses | Max vasopressor rate and one fluid volume per order category (crystalloid, bolus, colloid, blood) per hour. | `data/doses.py` |
 | 04 | Variant | Carry forward, flags, feature subset, action composition, step aggregation; then split, bins on training rows, rewards, imputation; written in `schema.py` order. | `data/variant.py`, `data/tuples.py`, `data/rewards.py` |
 
 Shared outputs in `processed_dir(mode)`: `mimic.duckdb`, `cohort.parquet` with
-`cohort_summary.json`, `states.parquet`, `actions.parquet`. Each variant writes its own folder
+`cohort_summary.json`, `observations.parquet`, `doses.parquet`. Each variant writes its own folder
 `processed/variants/<name>/` with `tuples.parquet`, `action_bins.json`, `impute_medians.json`,
 `tuples_summary.json` and a copy of its config, `variant.yaml`. The summary carries the
 variant's name and a hash of its config, so a result can always name the dataset it used.

@@ -33,7 +33,7 @@ import pandas as pd
 import yaml
 
 from sepsis_mpc import config, paths
-from sepsis_mpc.data import actions, rewards, schema, states, variant
+from sepsis_mpc.data import observations, rewards, schema, variant
 
 TUPLES_FILE = "tuples.parquet"
 SUMMARY_FILE = "tuples_summary.json"
@@ -122,12 +122,12 @@ def apply_medians(df: pd.DataFrame, medians: dict[str, float]) -> pd.DataFrame:
 
 # --- build ----------------------------------------------------------------------------
 
-def build_tuples(cohort: pd.DataFrame, hourly_states: pd.DataFrame, hourly_actions: pd.DataFrame,
+def build_tuples(cohort: pd.DataFrame, hourly_obs: pd.DataFrame, hourly_doses: pd.DataFrame,
                  cfg: dict[str, Any], vcfg: dict[str, Any]
                  ) -> tuple[pd.DataFrame, dict[str, Any], dict[str, float] | None, dict[str, Any]]:
     """Returns (tuples, bins, medians or None, summary) for variant ``vcfg`` on the
-    shared layer ``cfg``. ``hourly_states`` and ``hourly_actions`` are the files the
-    states and actions stages wrote."""
+    shared layer ``cfg``. ``hourly_obs`` and ``hourly_doses`` are the files the
+    observations and doses stages wrote."""
     scfg, acfg, rcfg = vcfg["state"], vcfg["actions"], vcfg["reward"]
     step_hours = int(vcfg["step_hours"])
     flags = bool(scfg.get("measured_flags", True))
@@ -135,17 +135,17 @@ def build_tuples(cohort: pd.DataFrame, hourly_states: pd.DataFrame, hourly_actio
     split, sources = assign_split(cohort, cfg)
     meta = cohort[[schema.STAY_ID, schema.DIED_IN_HOSPITAL]].assign(**{schema.SPLIT: split.values})
 
-    st = variant.carry_forward(hourly_states, states.feature_groups(cfg), scfg["carry_forward_hours"], flags)
+    st = variant.carry_forward(hourly_obs, observations.feature_groups(cfg), scfg["carry_forward_hours"], flags)
     st = variant.select_features(st, scfg.get("features"), flags)
-    ac = variant.compose_actions(hourly_actions, acfg)
+    ac = variant.compose_actions(hourly_doses, acfg)
     dose_rules = {k: acfg[k]["aggregate"] for k in ("vaso", "fluid")}
     df = variant.aggregate_steps(st, ac, step_hours, scfg.get("aggregate", "first"), dose_rules)
     df = df.merge(meta, on=schema.STAY_ID, how="left")
 
     train = df[schema.SPLIT] == "train"
-    bins = actions.fit_bins(df[train], vcfg)
+    bins = variant.fit_bins(df[train], vcfg)
     bins.update({"fitted_on": "train", "decision_step_hours": step_hours})
-    df = actions.apply_bins(df, bins)
+    df = variant.apply_bins(df, bins)
     df = rewards.add_rewards(df, rcfg)
 
     medians = None
@@ -190,7 +190,7 @@ def write_tuples(mode: paths.Mode, vcfg: dict[str, Any], df: pd.DataFrame, bins:
     out = paths.variant_dir(mode, vcfg["name"])
     out.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out / TUPLES_FILE, index=False)
-    (out / actions.BIN_EDGES_FILE).write_text(json.dumps(bins, indent=2) + "\n")
+    (out / variant.BIN_EDGES_FILE).write_text(json.dumps(bins, indent=2) + "\n")
     (out / SUMMARY_FILE).write_text(json.dumps(summary, indent=2) + "\n")
     (out / VARIANT_FILE).write_text(yaml.safe_dump(vcfg, sort_keys=False))
     if medians is not None:
