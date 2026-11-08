@@ -10,6 +10,7 @@ Two data modes:
 Every script resolves paths through this module so the guard below applies
 everywhere. Never build a path under ``data/`` by hand.
 """
+
 from __future__ import annotations
 
 import os
@@ -25,11 +26,11 @@ OUTPUTS_ROOT = REPO_ROOT / "outputs"
 # Environment variables that AI coding tools set in the processes they spawn.
 # If any is present we are inside an AI session and full data is off limits.
 _AI_SESSION_ENV_VARS = (
-    "CLAUDECODE",          # Claude Code
+    "CLAUDECODE",  # Claude Code
     "CLAUDE_CODE",
-    "CURSOR_TRACE_ID",     # Cursor
-    "CODEX_SANDBOX",       # OpenAI Codex CLI
-    "AI_CODING_SESSION",   # set this manually in any other tool's launcher
+    "CURSOR_TRACE_ID",  # Cursor
+    "CODEX_SANDBOX",  # OpenAI Codex CLI
+    "AI_CODING_SESSION",  # set this manually in any other tool's launcher
 )
 
 

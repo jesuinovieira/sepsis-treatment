@@ -6,6 +6,7 @@ discharge, or the 72 h window closing); it is terminal, as in the AI Clinician
 in the variant (``reward.outcome``), the magnitude from ``reward.scale`` (the paper
 used 100). See ``docs/data_choices.md`` D1.
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -22,7 +23,9 @@ def add_rewards(df: pd.DataFrame, rcfg: dict[str, Any]) -> pd.DataFrame:
     """``df`` must hold one row per stay-step, sorted by stay and step, with the outcome column."""
     outcome = rcfg["outcome"]
     if outcome not in OUTCOMES:
-        raise ValueError(f"unsupported outcome {outcome!r}; implemented: {sorted(OUTCOMES)}")
+        raise ValueError(
+            f"unsupported outcome {outcome!r}; implemented: {sorted(OUTCOMES)}"
+        )
     scale = float(rcfg.get("scale", 1.0))
     df = df.copy()
     last = df.groupby(schema.STAY_ID, sort=False).cumcount(ascending=False) == 0

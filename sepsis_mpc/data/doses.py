@@ -15,6 +15,7 @@ grid, trajectory rows only. Per hour and signal:
 Which signals compose an action, and how they are binned, is a variant choice
 (``variant.py``), so every signal is kept separately. Rationale: ``docs/data_choices.md`` C.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -43,10 +44,14 @@ def signal_columns(cfg: dict[str, Any]) -> list[str]:
     return cols
 
 
-def build_doses(obs: pd.DataFrame, intervals: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
+def build_doses(
+    obs: pd.DataFrame, intervals: pd.DataFrame, cfg: dict[str, Any]
+) -> pd.DataFrame:
     """Hourly dose signals for the trajectory rows of ``obs``, in the same order."""
     cols = signal_columns(cfg)
-    grid = obs.loc[obs[observations.IN_TRAJECTORY], observations.KEY_COLUMNS].reset_index(drop=True)
+    grid = obs.loc[
+        obs[observations.IN_TRAJECTORY], observations.KEY_COLUMNS
+    ].reset_index(drop=True)
     con = duckdb.connect()
     try:
         con.register("grid", grid)
@@ -68,7 +73,9 @@ def build_doses(obs: pd.DataFrame, intervals: pd.DataFrame, cfg: dict[str, Any])
         """).df()
     finally:
         con.close()
-    wide = long.pivot(index=["stay_id", "hour"], columns="signal", values="value").reset_index()
+    wide = long.pivot(
+        index=["stay_id", "hour"], columns="signal", values="value"
+    ).reset_index()
     df = grid.merge(wide, on=["stay_id", "hour"], how="left")
     for c in cols:
         if c not in df.columns:

@@ -1,11 +1,12 @@
 """Observations stage runs on the demo and produces a contiguous hourly grid of raw readings."""
+
 import duckdb
 import numpy as np
 import pandas as pd
 import pytest
 
 from sepsis_mpc import config
-from sepsis_mpc.data import build_db, cohort, observations
+from sepsis_mpc.data import build_db, observations
 
 
 @pytest.fixture(scope="module")
@@ -18,7 +19,8 @@ def test_one_row_per_stay_hour(demo_observations):
     assert not df.duplicated(["stay_id", "hour"]).any()
     assert set(df["stay_id"]) <= set(coh["stay_id"])
     hours = df.loc[df[observations.IN_TRAJECTORY], "hour"]
-    assert hours.min() < 0 and hours.max() > 48   # sepsis can start after admission; stays run past the old window
+    # sepsis can start after admission; stays run past the old window
+    assert hours.min() < 0 and hours.max() > 48
 
 
 def test_hours_contiguous_and_within_trajectory(demo_observations):
@@ -30,7 +32,9 @@ def test_hours_contiguous_and_within_trajectory(demo_observations):
         assert (np.diff(h) == 1).all()
         assert g["hour_start"].min() >= bounds.loc[stay, "icu_intime"] - hour
         assert g["hour_start"].max() < bounds.loc[stay, "icu_outtime"]
-        assert ((g["hour_start"] - bounds.loc[stay, "onset_time"]) / hour == g["hour"]).all()
+        assert (
+            (g["hour_start"] - bounds.loc[stay, "onset_time"]) / hour == g["hour"]
+        ).all()
 
 
 def test_lookback_rows_precede_the_trajectory(demo_observations):
@@ -48,7 +52,8 @@ def test_observations_are_raw_and_the_draft_features_present(demo_observations):
     assert not any(c.endswith(observations.MEASURED_SUFFIX) for c in df.columns)
     for c in config.load_variant("default")["state"]["features"]:
         assert df[c].notna().any(), f"{c} never measured on demo"
-    assert df["lactate"].isna().any()   # labs are sparse; nothing is carried forward here
+    # labs are sparse; nothing is carried forward here
+    assert df["lactate"].isna().any()
 
 
 def test_feature_groups_cover_every_observation_column(demo_observations):
@@ -56,18 +61,32 @@ def test_feature_groups_cover_every_observation_column(demo_observations):
     groups = observations.feature_groups(cfg)
     listed = [c for cols in groups.values() for c in cols]
     assert len(listed) == len(set(listed))
-    assert listed == [c for c in df.columns if c not in observations.KEY_COLUMNS + [observations.IN_TRAJECTORY]]
+    assert listed == [
+        c
+        for c in df.columns
+        if c not in observations.KEY_COLUMNS + [observations.IN_TRAJECTORY]
+    ]
     assert len(listed) > 90
-    assert df[observations.IN_TRAJECTORY].sum() > 2 * 2080   # whole stays, not the 72 h window
+    # whole stays, not the 72 h window
+    assert df[observations.IN_TRAJECTORY].sum() > 2 * 2080
 
 
 def test_renamed_columns_and_minima(demo_observations):
     df, _, cfg = demo_observations
-    assert "glucose_bedside" in df.columns and "fio2_set" in df.columns and "fio2" in df.columns
+    assert (
+        "glucose_bedside" in df.columns
+        and "fio2_set" in df.columns
+        and "fio2" in df.columns
+    )
     for c in cfg["observations"]["groups"]["vitals"]["minima"]:
         both = df[[c, c + observations.MIN_SUFFIX]].dropna()
-        assert len(both) > 0 and (both[c + observations.MIN_SUFFIX] <= both[c] + 1e-9).all(), c
-        assert (both[c + observations.MIN_SUFFIX] < both[c]).any(), f"{c}: minimum never below the mean"
+        assert (
+            len(both) > 0
+            and (both[c + observations.MIN_SUFFIX] <= both[c] + 1e-9).all()
+        ), c
+        assert (both[c + observations.MIN_SUFFIX] < both[c]).any(), (
+            f"{c}: minimum never below the mean"
+        )
 
 
 def test_plausible_ranges_hold(demo_observations):
@@ -82,7 +101,9 @@ def test_plausible_ranges_hold(demo_observations):
 def test_hourly_rules_last_and_min(demo_observations):
     """`last` keeps the hour's latest reading, `min` its lowest: checked against the database."""
     df, coh, cfg = demo_observations
-    grid = df.merge(coh[["stay_id", "hadm_id"]], on="stay_id")[["stay_id", "hadm_id", "hour", "hour_start"]]
+    grid = df.merge(coh[["stay_id", "hadm_id"]], on="stay_id")[
+        ["stay_id", "hadm_id", "hour", "hour_start"]
+    ]
     con = duckdb.connect(str(build_db.db_path("demo")), read_only=True)
     try:
         con.register("grid", grid)
@@ -106,7 +127,9 @@ def test_hourly_rules_last_and_min(demo_observations):
     for expected, col in ((last, "sodium"), (gmin, "gcs")):
         m = df.merge(expected, on=["stay_id", "hour"])
         assert len(m) > 0 and np.allclose(m[col], m["v"])
-        assert (m["n"] > 1).any(), f"{col}: no hour with two readings on the demo, rule not exercised"
+        assert (m["n"] > 1).any(), (
+            f"{col}: no hour with two readings on the demo, rule not exercised"
+        )
 
 
 def test_static_and_ranges(demo_observations):
@@ -114,7 +137,10 @@ def test_static_and_ranges(demo_observations):
     df = df[df[observations.IN_TRAJECTORY]]
     assert (df["age"] >= 18).all()
     assert df["female"].isin([0, 1]).all()
-    assert df["vent_invasive"].isin([0, 1]).all() and df["vent_noninvasive"].isin([0, 1]).all()
+    assert (
+        df["vent_invasive"].isin([0, 1]).all()
+        and df["vent_noninvasive"].isin([0, 1]).all()
+    )
     assert df["heart_rate"].dropna().between(0, 300).all()
     assert df["sofa_24hours"].dropna().between(0, 24).all()
     assert df["weight"].notna().mean() > 0.9

@@ -28,6 +28,7 @@ Steps before the window (``lookback``) are built too, so the carry-forward can s
 the first rows; they are dropped afterwards. Rewards, the split and imputation follow
 in ``tuples.py``. Everything here is cheap, so variants are built on demand.
 """
+
 from __future__ import annotations
 
 import json
@@ -40,34 +41,56 @@ import pandas as pd
 from sepsis_mpc import paths
 from sepsis_mpc.data import facts, observations, schema
 
-DOSE_COLUMNS = [schema.VASO_RAW, schema.FLUID_RAW]   # the composed pair every variant ends with
+# the composed pair every variant ends with
+DOSE_COLUMNS = [schema.VASO_RAW, schema.FLUID_RAW]
 BIN_EDGES_FILE = "action_bins.json"
-BIN_DECIMALS = 9   # doses and edges are rounded to this before binning, so summation order cannot flip a bin
+# doses and edges are rounded to this before binning, so summation order cannot flip a bin
+BIN_DECIMALS = 9
 STATE_AGGREGATES = ("first", "mean", "last")
 DOSE_AGGREGATES = ("sum", "max", "mean")
 COMFORT_CARE = ("exclude", "truncate", "keep")
 STEP_KINDS = ("fixed", "event")
 AGE_SUFFIX = "_age_hours"
 STEP_COLUMNS = ["stay_id", "k", "t_start", "t_end", "in_window"]
-_RULES = {"mean": "avg(value)", "min": "min(value)", "max": "max(value)", "sum": "sum(value)",
-          "last": "avg(value) FILTER (WHERE t_hours = ct)"}
+_RULES = {
+    "mean": "avg(value)",
+    "min": "min(value)",
+    "max": "max(value)",
+    "sum": "sum(value)",
+    "last": "avg(value) FILTER (WHERE t_hours = ct)",
+}
 
 
 # --- window ---------------------------------------------------------------------------
+
 
 def stay_windows(cohort: pd.DataFrame, wcfg: dict[str, Any]) -> pd.DataFrame:
     """Per stay, the part of it a variant uses: ``t0`` and ``t1`` in hours since onset.
     Stays the comfort-care rule excludes are left out."""
     rule = wcfg.get("comfort_care", "exclude")
     if rule not in COMFORT_CARE:
-        raise ValueError(f"window.comfort_care must be one of {COMFORT_CARE}, got {rule!r}")
-    h = lambda col: (cohort[col] - cohort["onset_time"]).dt.total_seconds() / 3600.0   # noqa: E731
+        raise ValueError(
+            f"window.comfort_care must be one of {COMFORT_CARE}, got {rule!r}"
+        )
+
+    def h(col: str) -> pd.Series:
+        return (cohort[col] - cohort["onset_time"]).dt.total_seconds() / 3600.0
+
     icu_in, icu_out, cmo = h("icu_intime"), h("icu_outtime"), h("cmo_time")
-    icu_first = np.ceil(icu_in)   # first whole hour since onset at or after ICU admission
-    t0 = icu_first if wcfg.get("start_hours") is None else pd.Series(float(wcfg["start_hours"]), index=cohort.index)
+    # first whole hour since onset at or after ICU admission
+    icu_first = np.ceil(icu_in)
+    t0 = (
+        icu_first
+        if wcfg.get("start_hours") is None
+        else pd.Series(float(wcfg["start_hours"]), index=cohort.index)
+    )
     if wcfg.get("start_at_icu", True):
         t0 = np.maximum(t0, icu_first)
-    t1 = icu_out if wcfg.get("end_hours") is None else np.minimum(icu_out, float(wcfg["end_hours"]))
+    t1 = (
+        icu_out
+        if wcfg.get("end_hours") is None
+        else np.minimum(icu_out, float(wcfg["end_hours"]))
+    )
     win = pd.DataFrame({"stay_id": cohort["stay_id"], "t0": t0, "t1": t1, "cmo": cmo})
     inside = win["cmo"].notna() & (win["cmo"] < win["t1"])
     if rule == "exclude":
@@ -80,9 +103,15 @@ def stay_windows(cohort: pd.DataFrame, wcfg: dict[str, Any]) -> pd.DataFrame:
 
 # --- clock ----------------------------------------------------------------------------
 
-def make_steps(windows: pd.DataFrame, scfg: dict[str, Any], lookback_hours: int,
-               readings: pd.DataFrame | None = None, intervals: pd.DataFrame | None = None,
-               groups: dict[str, list[str]] | None = None) -> pd.DataFrame:
+
+def make_steps(
+    windows: pd.DataFrame,
+    scfg: dict[str, Any],
+    lookback_hours: int,
+    readings: pd.DataFrame | None = None,
+    intervals: pd.DataFrame | None = None,
+    groups: dict[str, list[str]] | None = None,
+) -> pd.DataFrame:
     """One row per step: ``stay_id``, ``k``, ``t_start``, ``t_end``, ``in_window``. Steps
     before ``t0`` (``k < 0``) are hourly and exist only to seed the carry-forward.
 
@@ -95,13 +124,19 @@ def make_steps(windows: pd.DataFrame, scfg: dict[str, Any], lookback_hours: int,
         raise ValueError(f"step.kind must be one of {STEP_KINDS}, got {kind!r}")
     if kind == "event":
         if readings is None or intervals is None or groups is None:
-            raise ValueError("event steps need the readings, the intervals and the feature groups")
+            raise ValueError(
+                "event steps need the readings, the intervals and the feature groups"
+            )
         starts = _event_times(windows, scfg, readings, intervals, groups)
     frames = []
     for row in windows.itertuples(index=False):
         if kind == "fixed":
             hours = float(scfg["hours"])
-            grid0 = np.floor(row.t0 / hours) * hours if scfg.get("align_to_onset", True) else row.t0
+            grid0 = (
+                np.floor(row.t0 / hours) * hours
+                if scfg.get("align_to_onset", True)
+                else row.t0
+            )
             idx = np.arange(0, int(np.ceil((row.t1 - grid0) / hours)))
             s = grid0 + hours * idx
             e = s + hours
@@ -111,20 +146,37 @@ def make_steps(windows: pd.DataFrame, scfg: dict[str, Any], lookback_hours: int,
         else:
             s = starts.get(row.stay_id, np.array([row.t0]))
             e = np.append(s[1:], row.t1)
-        back = row.t0 - np.arange(lookback_hours, 0, -1, dtype=float)   # hourly lookback steps
-        frames.append(pd.DataFrame({
-            "stay_id": row.stay_id,
-            "t_start": np.concatenate([back, s]), "t_end": np.concatenate([back + 1.0, e]),
-            "in_window": np.concatenate([np.zeros(len(back), bool), np.ones(len(s), bool)]),
-        }))
-    df = pd.concat(frames, ignore_index=True).sort_values(["stay_id", "t_start"], kind="stable").reset_index(drop=True)
+        # hourly lookback steps
+        back = row.t0 - np.arange(lookback_hours, 0, -1, dtype=float)
+        frames.append(
+            pd.DataFrame(
+                {
+                    "stay_id": row.stay_id,
+                    "t_start": np.concatenate([back, s]),
+                    "t_end": np.concatenate([back + 1.0, e]),
+                    "in_window": np.concatenate(
+                        [np.zeros(len(back), bool), np.ones(len(s), bool)]
+                    ),
+                }
+            )
+        )
+    df = (
+        pd.concat(frames, ignore_index=True)
+        .sort_values(["stay_id", "t_start"], kind="stable")
+        .reset_index(drop=True)
+    )
     n_lookback = df.groupby("stay_id")["in_window"].transform(lambda x: int((~x).sum()))
     df["k"] = df.groupby("stay_id").cumcount() - n_lookback
     return df[STEP_COLUMNS]
 
 
-def _event_times(windows: pd.DataFrame, scfg: dict[str, Any], readings: pd.DataFrame,
-                 intervals: pd.DataFrame, groups: dict[str, list[str]]) -> dict[int, np.ndarray]:
+def _event_times(
+    windows: pd.DataFrame,
+    scfg: dict[str, Any],
+    readings: pd.DataFrame,
+    intervals: pd.DataFrame,
+    groups: dict[str, list[str]],
+) -> dict[int, np.ndarray]:
     """Per stay, the sorted step start times of an event clock inside ``[t0, t1)``."""
     trig = scfg.get("triggers") or {}
     min_gap = float(scfg.get("min_gap_hours", 0.0))
@@ -144,7 +196,9 @@ def _event_times(windows: pd.DataFrame, scfg: dict[str, Any], readings: pd.DataF
         out = pd.Series(False, index=r.index)
         for f, (lo, hi) in bands.items():
             v = r["feature"] == f
-            out |= v & ((r["value"] < lo) if lo is not None else False) | v & ((r["value"] > hi) if hi is not None else False)
+            out |= v & ((r["value"] < lo) if lo is not None else False) | v & (
+                (r["value"] > hi) if hi is not None else False
+            )
         r = r[r["feature"].isin(names) | out]
     cand.append(r[["stay_id", "t_hours"]].rename(columns={"t_hours": "t"}))
     if trig.get("dose_change", False):
@@ -153,7 +207,9 @@ def _event_times(windows: pd.DataFrame, scfg: dict[str, Any], readings: pd.DataF
         cand.append(d[["stay_id", "end_hours"]].rename(columns={"end_hours": "t"}))
     c = pd.concat(cand, ignore_index=True)
     c = c[c["stay_id"].isin(win.index)]
-    c = c[(c["t"] >= c["stay_id"].map(win["t0"])) & (c["t"] < c["stay_id"].map(win["t1"]))]
+    c = c[
+        (c["t"] >= c["stay_id"].map(win["t0"])) & (c["t"] < c["stay_id"].map(win["t1"]))
+    ]
 
     out: dict[int, np.ndarray] = {}
     for stay, g in c.groupby("stay_id"):
@@ -167,7 +223,8 @@ def _event_times(windows: pd.DataFrame, scfg: dict[str, Any], readings: pd.DataF
             for t in kept[1:] + [float(win.loc[stay, "t1"])]:
                 while t - filled[-1] > float(max_gap):
                     nxt = filled[-1] + float(max_gap)
-                    if t - nxt < min_gap:   # do not create a step shorter than the minimum gap
+                    # do not create a step shorter than the minimum gap
+                    if t - nxt < min_gap:
                         break
                     filled.append(nxt)
                 if t < win.loc[stay, "t1"]:
@@ -179,10 +236,13 @@ def _event_times(windows: pd.DataFrame, scfg: dict[str, Any], readings: pd.DataF
 
 # --- state ----------------------------------------------------------------------------
 
+
 def _state_spans(steps: pd.DataFrame, aggregate: str) -> pd.DataFrame:
     """The part of each step the state is read from."""
     if aggregate not in STATE_AGGREGATES:
-        raise ValueError(f"state.aggregate must be one of {STATE_AGGREGATES}, got {aggregate!r}")
+        raise ValueError(
+            f"state.aggregate must be one of {STATE_AGGREGATES}, got {aggregate!r}"
+        )
     s = steps.copy()
     if aggregate == "first":
         s["w0"], s["w1"] = s["t_start"], np.minimum(s["t_end"], s["t_start"] + 1.0)
@@ -193,14 +253,23 @@ def _state_spans(steps: pd.DataFrame, aggregate: str) -> pd.DataFrame:
     return s
 
 
-def _summaries(con: duckdb.DuckDBPyConnection, names: list[str], rule: str, minima: list[str],
-               right_closed: bool, span: tuple[str, str]) -> pd.DataFrame:
+def _summaries(
+    con: duckdb.DuckDBPyConnection,
+    names: list[str],
+    rule: str,
+    minima: list[str],
+    right_closed: bool,
+    span: tuple[str, str],
+) -> pd.DataFrame:
     """Per step and feature, the rule over the readings in ``span``; wide, plus ``_min`` extras."""
     if rule not in _RULES:
         raise ValueError(f"summary rule must be one of {sorted(_RULES)}, got {rule!r}")
     lo, hi = span
-    cond = (f"x.t_hours > s.{lo} AND x.t_hours <= s.{hi}" if right_closed
-            else f"x.t_hours >= s.{lo} AND x.t_hours < s.{hi}")
+    cond = (
+        f"x.t_hours > s.{lo} AND x.t_hours <= s.{hi}"
+        if right_closed
+        else f"x.t_hours >= s.{lo} AND x.t_hours < s.{hi}"
+    )
     con.register("wanted", pd.DataFrame({"feature": names}))
     long = con.execute(f"""
         WITH r AS (
@@ -219,7 +288,9 @@ def _summaries(con: duckdb.DuckDBPyConnection, names: list[str], rule: str, mini
         return pd.DataFrame(columns=["stay_id", "k"] + cols)
     wide = long.pivot(index=["stay_id", "k"], columns="feature", values="value")
     for c in minima:
-        wide[c + observations.MIN_SUFFIX] = long[long["feature"] == c].set_index(["stay_id", "k"])["vmin"]
+        wide[c + observations.MIN_SUFFIX] = long[long["feature"] == c].set_index(
+            ["stay_id", "k"]
+        )["vmin"]
     for c in cols:
         if c not in wide.columns:
             wide[c] = np.nan
@@ -238,8 +309,12 @@ def _carry(df: pd.DataFrame, cols: list[str], cap: float | None) -> pd.DataFrame
     return df
 
 
-def summarise_state(readings: pd.DataFrame, steps: pd.DataFrame, cfg: dict[str, Any], vcfg: dict[str, Any]
-                    ) -> pd.DataFrame:
+def summarise_state(
+    readings: pd.DataFrame,
+    steps: pd.DataFrame,
+    cfg: dict[str, Any],
+    vcfg: dict[str, Any],
+) -> pd.DataFrame:
     """Per in-window step: the chosen features summarised, carried forward and flagged."""
     scfg = vcfg["state"]
     flags = bool(scfg.get("measured_flags", True))
@@ -259,18 +334,62 @@ def summarise_state(readings: pd.DataFrame, steps: pd.DataFrame, cfg: dict[str, 
         values, measured = [], []
         for group, spec in cfg["observations"]["groups"].items():
             names = [n for n, _ in facts.columns(spec["columns"])]
-            rule, minima = overrides.get(group, spec["rule"]), list(spec.get("minima", []))
+            rule, minima = (
+                overrides.get(group, spec["rule"]),
+                list(spec.get("minima", [])),
+            )
             values.append(_summaries(con, names, rule, minima, False, ("w0", "w1")))
-            measured.append(_summaries(con, names, "max", [], False, ("t_start", "t_end")))
-        values.append(_summaries(con, observations.SOFA_COLUMNS, overrides.get("sofa", "max"), [], True, ("w0", "w1")))
-        measured.append(_summaries(con, observations.SOFA_COLUMNS, "max", [], True, ("t_start", "t_end")))
-        values.append(_summaries(con, observations.URINE_COLUMNS, overrides.get("urine_output", "sum"), [], False, ("w0", "w1")))
-        measured.append(_summaries(con, observations.URINE_COLUMNS, "sum", [], False, ("t_start", "t_end")))
+            measured.append(
+                _summaries(con, names, "max", [], False, ("t_start", "t_end"))
+            )
+        values.append(
+            _summaries(
+                con,
+                observations.SOFA_COLUMNS,
+                overrides.get("sofa", "max"),
+                [],
+                True,
+                ("w0", "w1"),
+            )
+        )
+        measured.append(
+            _summaries(
+                con, observations.SOFA_COLUMNS, "max", [], True, ("t_start", "t_end")
+            )
+        )
+        values.append(
+            _summaries(
+                con,
+                observations.URINE_COLUMNS,
+                overrides.get("urine_output", "sum"),
+                [],
+                False,
+                ("w0", "w1"),
+            )
+        )
+        measured.append(
+            _summaries(
+                con, observations.URINE_COLUMNS, "sum", [], False, ("t_start", "t_end")
+            )
+        )
     finally:
         con.close()
 
-    ages = _last_reading_times(readings, spans, [c for g, cols in groups.items() if g in caps
-                                                for c in cols if not c.endswith(observations.MIN_SUFFIX)]) if recency else None
+    ages = (
+        _last_reading_times(
+            readings,
+            spans,
+            [
+                c
+                for g, cols in groups.items()
+                if g in caps
+                for c in cols
+                if not c.endswith(observations.MIN_SUFFIX)
+            ],
+        )
+        if recency
+        else None
+    )
     df = steps[STEP_COLUMNS].copy()
     for piece in values:
         df = df.merge(piece, on=["stay_id", "k"], how="left")
@@ -281,12 +400,15 @@ def summarise_state(readings: pd.DataFrame, steps: pd.DataFrame, cfg: dict[str, 
     flag_frame = steps[["stay_id", "k"]].copy()
     for piece in measured:
         flag_frame = flag_frame.merge(piece, on=["stay_id", "k"], how="left")
-    for c in observations.URINE_COLUMNS:   # a total outside its range counts as not measured
+    # a total outside its range counts as not measured
+    for c in observations.URINE_COLUMNS:
         if c in ranges:
             flag_frame[c] = flag_frame[c].where(flag_frame[c].between(*ranges[c]))
 
     df = df.sort_values(["stay_id", "t_start"]).reset_index(drop=True)
-    flag_frame = flag_frame.set_index(["stay_id", "k"]).reindex(pd.MultiIndex.from_frame(df[["stay_id", "k"]]))
+    flag_frame = flag_frame.set_index(["stay_id", "k"]).reindex(
+        pd.MultiIndex.from_frame(df[["stay_id", "k"]])
+    )
     ordered: list[str] = []
     new_flags: dict[str, np.ndarray] = {}
     for group, cols in groups.items():
@@ -298,18 +420,26 @@ def summarise_state(readings: pd.DataFrame, steps: pd.DataFrame, cfg: dict[str, 
         ordered += cols
         if flags and group in caps:
             for c in [c for c in cols if not c.endswith(observations.MIN_SUFFIX)]:
-                new_flags[c + observations.MEASURED_SUFFIX] = flag_frame[c].notna().to_numpy().astype(np.int8)
+                new_flags[c + observations.MEASURED_SUFFIX] = (
+                    flag_frame[c].notna().to_numpy().astype(np.int8)
+                )
                 ordered.append(c + observations.MEASURED_SUFFIX)
         if recency and group in caps:
             for c in [c for c in cols if not c.endswith(observations.MIN_SUFFIX)]:
-                new_flags[c + AGE_SUFFIX] = ages[c].to_numpy() if c in ages.columns else np.full(len(df), np.nan)
+                new_flags[c + AGE_SUFFIX] = (
+                    ages[c].to_numpy()
+                    if c in ages.columns
+                    else np.full(len(df), np.nan)
+                )
                 ordered.append(c + AGE_SUFFIX)
     df = pd.concat([df, pd.DataFrame(new_flags, index=df.index)], axis=1)
     df = df[df["in_window"]].reset_index(drop=True)
     return df[["stay_id", "k", "t_start", "t_end"] + ordered].copy()
 
 
-def _last_reading_times(readings: pd.DataFrame, spans: pd.DataFrame, names: list[str]) -> pd.DataFrame:
+def _last_reading_times(
+    readings: pd.DataFrame, spans: pd.DataFrame, names: list[str]
+) -> pd.DataFrame:
     """Per step and feature, hours since the latest reading known by the end of the state
     window (0 when read inside it; NaN when never read), indexed like ``spans``."""
     con = duckdb.connect()
@@ -325,19 +455,31 @@ def _last_reading_times(readings: pd.DataFrame, spans: pd.DataFrame, names: list
         """).df()
     finally:
         con.close()
-    idx = pd.MultiIndex.from_frame(spans.sort_values(["stay_id", "t_start"])[["stay_id", "k"]])
+    idx = pd.MultiIndex.from_frame(
+        spans.sort_values(["stay_id", "t_start"])[["stay_id", "k"]]
+    )
     if long.empty:
         return pd.DataFrame(index=idx)
-    return long.pivot(index=["stay_id", "k"], columns="feature", values="age").reindex(idx)
+    return long.pivot(index=["stay_id", "k"], columns="feature", values="age").reindex(
+        idx
+    )
 
 
-def context_and_static(intervals: pd.DataFrame, cohort: pd.DataFrame, state: pd.DataFrame) -> pd.DataFrame:
+def context_and_static(
+    intervals: pd.DataFrame, cohort: pd.DataFrame, state: pd.DataFrame
+) -> pd.DataFrame:
     """Ventilation flags and weight over each step, and the per-stay constants."""
     con = duckdb.connect()
     try:
         con.register("steps", state[["stay_id", "k", "t_start", "t_end"]])
-        con.register("intervals", intervals[["stay_id", "signal", "start_hours", "end_hours", "value"]])
-        exprs = ", ".join(f"max(CASE WHEN i.signal = '{s}' THEN i.value END) AS {s}" for s in observations.INTERVAL_COLUMNS)
+        con.register(
+            "intervals",
+            intervals[["stay_id", "signal", "start_hours", "end_hours", "value"]],
+        )
+        exprs = ", ".join(
+            f"max(CASE WHEN i.signal = '{s}' THEN i.value END) AS {s}"
+            for s in observations.INTERVAL_COLUMNS
+        )
         ctx = con.execute(f"""
             SELECT s.stay_id, s.k, {exprs}
             FROM steps s JOIN intervals i
@@ -349,13 +491,20 @@ def context_and_static(intervals: pd.DataFrame, cohort: pd.DataFrame, state: pd.
     df = state.merge(ctx, on=["stay_id", "k"], how="left")
     for s in facts.VENT_SIGNALS:
         df[s] = df[s].fillna(0).astype(np.int8)
-    df["weight"] = df.groupby("stay_id", sort=False)["weight"].transform(lambda s: s.ffill().bfill())
+    df["weight"] = df.groupby("stay_id", sort=False)["weight"].transform(
+        lambda s: s.ffill().bfill()
+    )
     static = cohort[["stay_id", "age", "gender", "height", "charlson"]].assign(
-        female=lambda d: (d["gender"] == "F").astype(np.int8))
-    return df.merge(static[["stay_id"] + observations.STATIC_COLUMNS], on="stay_id", how="left")
+        female=lambda d: (d["gender"] == "F").astype(np.int8)
+    )
+    return df.merge(
+        static[["stay_id"] + observations.STATIC_COLUMNS], on="stay_id", how="left"
+    )
 
 
-def select_features(df: pd.DataFrame, features: list[str] | None, flags: bool) -> pd.DataFrame:
+def select_features(
+    df: pd.DataFrame, features: list[str] | None, flags: bool
+) -> pd.DataFrame:
     """Keep the listed features (and their flags when present) in file order. ``None`` keeps all."""
     keys = ["stay_id", "k", "t_start", "t_end"]
     if features is None:
@@ -363,19 +512,28 @@ def select_features(df: pd.DataFrame, features: list[str] | None, flags: bool) -
     missing = [f for f in features if f not in df.columns]
     if missing:
         raise ValueError(f"state.features not in the facts: {missing}")
-    keep = set(features) | {f + observations.MEASURED_SUFFIX for f in features} | {f + AGE_SUFFIX for f in features}
+    keep = (
+        set(features)
+        | {f + observations.MEASURED_SUFFIX for f in features}
+        | {f + AGE_SUFFIX for f in features}
+    )
     return df[keys + [c for c in df.columns if c in keep]]
 
 
 # --- actions --------------------------------------------------------------------------
 
-def summarise_actions(intervals: pd.DataFrame, steps: pd.DataFrame, acfg: dict[str, Any]) -> pd.DataFrame:
+
+def summarise_actions(
+    intervals: pd.DataFrame, steps: pd.DataFrame, acfg: dict[str, Any]
+) -> pd.DataFrame:
     """Per step: the two composed doses. Each source signal is aggregated over the step
     by its kind (rates by the component's rule, amounts prorated), then sources are summed."""
     rules = {k: acfg[k]["aggregate"] for k in ("vaso", "fluid")}
     bad = {k: v for k, v in rules.items() if v not in DOSE_AGGREGATES}
     if bad:
-        raise ValueError(f"action aggregate must be one of {DOSE_AGGREGATES}, got {bad}")
+        raise ValueError(
+            f"action aggregate must be one of {DOSE_AGGREGATES}, got {bad}"
+        )
     wanted = {s for k in ("vaso", "fluid") for s in acfg[k]["source"]}
     missing = wanted - set(intervals["signal"])
     if missing:
@@ -383,9 +541,18 @@ def summarise_actions(intervals: pd.DataFrame, steps: pd.DataFrame, acfg: dict[s
     con = duckdb.connect()
     try:
         con.register("steps", steps[["stay_id", "k", "t_start", "t_end"]])
-        con.register("intervals", intervals[["stay_id", "signal", "kind", "start_hours", "end_hours", "value"]])
+        con.register(
+            "intervals",
+            intervals[
+                ["stay_id", "signal", "kind", "start_hours", "end_hours", "value"]
+            ],
+        )
         con.register("wanted", pd.DataFrame({"signal": sorted(wanted)}))
-        rate_rule = {"max": "max(i.value)", "mean": "avg(i.value)", "sum": "sum(i.value)"}
+        rate_rule = {
+            "max": "max(i.value)",
+            "mean": "avg(i.value)",
+            "sum": "sum(i.value)",
+        }
         long = con.execute(f"""
             SELECT s.stay_id, s.k, i.signal,
                    CASE WHEN i.kind = 'amount'
@@ -399,9 +566,18 @@ def summarise_actions(intervals: pd.DataFrame, steps: pd.DataFrame, acfg: dict[s
         """).df()
     finally:
         con.close()
-    wide = long.pivot(index=["stay_id", "k"], columns="signal", values="value") if not long.empty else pd.DataFrame()
-    out = steps[["stay_id", "k", "t_start", "t_end"]].merge(wide.reset_index(), on=["stay_id", "k"], how="left") \
-        if not long.empty else steps[["stay_id", "k", "t_start", "t_end"]].copy()
+    wide = (
+        long.pivot(index=["stay_id", "k"], columns="signal", values="value")
+        if not long.empty
+        else pd.DataFrame()
+    )
+    out = (
+        steps[["stay_id", "k", "t_start", "t_end"]].merge(
+            wide.reset_index(), on=["stay_id", "k"], how="left"
+        )
+        if not long.empty
+        else steps[["stay_id", "k", "t_start", "t_end"]].copy()
+    )
     for name, col in (("vaso", schema.VASO_RAW), ("fluid", schema.FLUID_RAW)):
         srcs = [s for s in acfg[name]["source"] if s in out.columns]
         out[col] = out[srcs].sum(axis=1).fillna(0.0).astype(float) if srcs else 0.0
@@ -410,22 +586,34 @@ def summarise_actions(intervals: pd.DataFrame, steps: pd.DataFrame, acfg: dict[s
 
 # --- bins -----------------------------------------------------------------------------
 
+
 def fit_bins(df: pd.DataFrame, vcfg: dict[str, Any]) -> dict[str, Any]:
     """Quantile edges of the non-zero composed doses. ``df`` should be the training rows."""
     n_vaso = int(vcfg["actions"]["vaso"]["bins"])
     n_fluid = int(vcfg["actions"]["fluid"]["bins"])
-    assert (n_vaso, n_fluid) == (schema.N_VASO_BINS, schema.N_FLUID_BINS), "bins must match schema.py"
+    assert (n_vaso, n_fluid) == (schema.N_VASO_BINS, schema.N_FLUID_BINS), (
+        "bins must match schema.py"
+    )
     edges = {}
     for col, n in ((schema.VASO_RAW, n_vaso), (schema.FLUID_RAW, n_fluid)):
         nonzero = df.loc[df[col] > 0, col].to_numpy()
         qs = np.arange(1, n - 1) / (n - 1)
-        edges[col] = np.round(np.quantile(nonzero, qs), BIN_DECIMALS).tolist() if len(nonzero) else []
-    return {"edges": edges, "n_rows": int(len(df)), "n_bins": {"vaso": n_vaso, "fluid": n_fluid}}
+        edges[col] = (
+            np.round(np.quantile(nonzero, qs), BIN_DECIMALS).tolist()
+            if len(nonzero)
+            else []
+        )
+    return {
+        "edges": edges,
+        "n_rows": int(len(df)),
+        "n_bins": {"vaso": n_vaso, "fluid": n_fluid},
+    }
 
 
 def _bin(values: pd.Series, edges: list[float]) -> np.ndarray:
     x = np.round(values.to_numpy(dtype=float), BIN_DECIMALS)
-    out = 1 + np.digitize(x, np.round(edges, BIN_DECIMALS), right=True)   # 1 for (0, e1], ..., n-1 for > e_last
+    # 1 for (0, e1], ..., n-1 for > e_last
+    out = 1 + np.digitize(x, np.round(edges, BIN_DECIMALS), right=True)
     return np.where(x > 0, out, 0).astype(np.int8)
 
 
@@ -433,10 +621,14 @@ def apply_bins(df: pd.DataFrame, bins: dict[str, Any]) -> pd.DataFrame:
     df = df.copy()
     df[schema.VASO_BIN] = _bin(df[schema.VASO_RAW], bins["edges"][schema.VASO_RAW])
     df[schema.FLUID_BIN] = _bin(df[schema.FLUID_RAW], bins["edges"][schema.FLUID_RAW])
-    df[schema.ACTION] = (df[schema.VASO_BIN].astype(np.int16) * bins["n_bins"]["fluid"]
-                         + df[schema.FLUID_BIN]).astype(np.int8)
+    df[schema.ACTION] = (
+        df[schema.VASO_BIN].astype(np.int16) * bins["n_bins"]["fluid"]
+        + df[schema.FLUID_BIN]
+    ).astype(np.int8)
     return df
 
 
 def read_bins(mode: paths.Mode, variant_name: str = "default") -> dict[str, Any]:
-    return json.loads((paths.variant_dir(mode, variant_name) / BIN_EDGES_FILE).read_text())
+    return json.loads(
+        (paths.variant_dir(mode, variant_name) / BIN_EDGES_FILE).read_text()
+    )

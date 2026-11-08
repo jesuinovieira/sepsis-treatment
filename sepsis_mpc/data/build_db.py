@@ -11,6 +11,7 @@ Output: ``processed_dir(mode) / "mimic.duckdb"`` with schemas ``mimiciv_hosp``,
 ``mimiciv_icu`` and ``mimiciv_derived`` (sepsis3, sofa, vasoactive_agent,
 norepinephrine_equivalent_dose, vitalsign, ...).
 """
+
 from __future__ import annotations
 
 import re
@@ -50,18 +51,28 @@ def _patched_create_sql() -> str:
 
 
 def _table_exists(con: duckdb.DuckDBPyConnection, schema: str, table: str) -> bool:
-    return con.execute(
-        "SELECT count(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = ?",
-        [schema, table],
-    ).fetchone()[0] > 0
+    return (
+        con.execute(
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = ?",
+            [schema, table],
+        ).fetchone()[0]
+        > 0
+    )
 
 
 def _step_done(con: duckdb.DuckDBPyConnection, step: str) -> bool:
-    return con.execute(f"SELECT count(*) FROM {PROGRESS_TABLE} WHERE step = ?", [step]).fetchone()[0] > 0
+    return (
+        con.execute(
+            f"SELECT count(*) FROM {PROGRESS_TABLE} WHERE step = ?", [step]
+        ).fetchone()[0]
+        > 0
+    )
 
 
 def _mark_done(con: duckdb.DuckDBPyConnection, step: str) -> None:
-    con.execute(f"INSERT INTO {PROGRESS_TABLE} (step) VALUES (?) ON CONFLICT DO NOTHING", [step])
+    con.execute(
+        f"INSERT INTO {PROGRESS_TABLE} (step) VALUES (?) ON CONFLICT DO NOTHING", [step]
+    )
 
 
 def create_schema(con: duckdb.DuckDBPyConnection) -> None:
@@ -70,7 +81,9 @@ def create_schema(con: duckdb.DuckDBPyConnection) -> None:
 
 def load_data(con: duckdb.DuckDBPyConnection, raw: Path) -> None:
     files = sorted(
-        p for module in ("hosp", "icu") for p in (raw / module).iterdir()
+        p
+        for module in ("hosp", "icu")
+        for p in (raw / module).iterdir()
         if p.name.endswith((".csv", ".csv.gz"))
     )
     for f in files:
@@ -79,7 +92,9 @@ def load_data(con: duckdb.DuckDBPyConnection, raw: Path) -> None:
         if not _table_exists(con, schema, table):
             print(f"   {schema}.{table}: not in the schema, skipping {f.name}")
             continue
-        if con.execute(f"SELECT count(*) FROM (SELECT 1 FROM {schema}.{table} LIMIT 1)").fetchone()[0]:
+        if con.execute(
+            f"SELECT count(*) FROM (SELECT 1 FROM {schema}.{table} LIMIT 1)"
+        ).fetchone()[0]:
             print(f"   {schema}.{table}: already loaded, skipping")
             continue
         print(f"   {schema}.{table}: loading")
@@ -91,7 +106,9 @@ def load_data(con: duckdb.DuckDBPyConnection, raw: Path) -> None:
 def concept_files() -> list[Path]:
     """The concept SQL files in the order duckdb.sql reads them."""
     driver = (CONCEPTS_DIR / "duckdb.sql").read_text()
-    return [CONCEPTS_DIR / m.group(1) for m in re.finditer(r"^\.read\s+(\S+)", driver, re.M)]
+    return [
+        CONCEPTS_DIR / m.group(1) for m in re.finditer(r"^\.read\s+(\S+)", driver, re.M)
+    ]
 
 
 def make_concepts(con: duckdb.DuckDBPyConnection) -> None:
@@ -109,7 +126,10 @@ def validate(con: duckdb.DuckDBPyConnection) -> None:
     for r in rows:
         print("   ", *r)
     if failed:
-        print(f"WARNING: {len(failed)} tables do not have the expected number of rows.", file=sys.stderr)
+        print(
+            f"WARNING: {len(failed)} tables do not have the expected number of rows.",
+            file=sys.stderr,
+        )
 
 
 def build(mode: paths.Mode) -> Path:

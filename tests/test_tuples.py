@@ -1,4 +1,5 @@
 """Tuples stage: split, aggregation, rewards, bins, imputation and the variant folder on the demo."""
+
 import copy
 import json
 
@@ -7,7 +8,12 @@ import pandas as pd
 import pytest
 
 from sepsis_mpc import config, paths
-from sepsis_mpc.data import build_db, cohort, doses, observations, schema, tuples, variant
+from sepsis_mpc.data import (
+    observations,
+    schema,
+    tuples,
+    variant,
+)
 
 
 @pytest.fixture(scope="module")
@@ -24,11 +30,28 @@ def demo_tuples(demo_inputs):
 def test_columns_follow_schema(demo_tuples):
     df = demo_tuples.tuples
     assert list(df.columns[:13]) == [
-        schema.SUBJECT_ID, schema.STAY_ID, schema.HOUR, schema.DT_HOURS, schema.ACTION, schema.VASO_BIN,
-        schema.FLUID_BIN, schema.VASO_RAW, schema.FLUID_RAW, schema.REWARD, schema.DONE,
-        schema.DIED_IN_HOSPITAL, schema.SPLIT]
+        schema.SUBJECT_ID,
+        schema.STAY_ID,
+        schema.HOUR,
+        schema.DT_HOURS,
+        schema.ACTION,
+        schema.VASO_BIN,
+        schema.FLUID_BIN,
+        schema.VASO_RAW,
+        schema.FLUID_RAW,
+        schema.REWARD,
+        schema.DONE,
+        schema.DIED_IN_HOSPITAL,
+        schema.SPLIT,
+    ]
     assert (df[schema.DT_HOURS] == 1).all()
-    assert not {"hour_start", "t_start", "t_end", "k", observations.IN_TRAJECTORY} & set(df.columns)
+    assert not {
+        "hour_start",
+        "t_start",
+        "t_end",
+        "k",
+        observations.IN_TRAJECTORY,
+    } & set(df.columns)
     assert len(schema.state_columns(df.columns)) > 40
 
 
@@ -36,15 +59,22 @@ def test_default_is_the_72h_window_on_an_hourly_clock(demo_tuples, demo_inputs, 
     df, summary = demo_tuples.tuples, demo_tuples.summary
     coh, _, _, _, vcfg = demo_inputs
     assert df[schema.HOUR].between(-24, 47).all() and df[schema.HOUR].dtype.kind == "i"
-    for stay, g in df.groupby(schema.STAY_ID):
+    for _, g in df.groupby(schema.STAY_ID):
         assert (np.diff(g[schema.HOUR].to_numpy()) == 1).all()
     # the hourly doses view and the variant's 1 h actions agree on the shared hours
     merged = df.merge(demo.doses, on=[schema.STAY_ID, schema.HOUR], suffixes=("", "_h"))
     assert len(merged) == len(df)
     fluid = demo.doses[vcfg["actions"]["fluid"]["source"]].sum(axis=1)
-    assert np.allclose(merged[schema.FLUID_RAW], demo.doses.assign(f=fluid).merge(df[[schema.STAY_ID, schema.HOUR]], on=[schema.STAY_ID, schema.HOUR])["f"])
+    assert np.allclose(
+        merged[schema.FLUID_RAW],
+        demo.doses.assign(f=fluid).merge(
+            df[[schema.STAY_ID, schema.HOUR]], on=[schema.STAY_ID, schema.HOUR]
+        )["f"],
+    )
     assert np.allclose(merged[schema.VASO_RAW], merged[schema.VASO_RAW + "_h"])
-    assert summary["variant"] == "default" and summary["variant_hash"] == config.variant_hash(vcfg)
+    assert summary["variant"] == "default" and summary[
+        "variant_hash"
+    ] == config.variant_hash(vcfg)
 
 
 def test_split_is_per_subject_and_stable(demo_tuples, demo_inputs):
@@ -52,7 +82,8 @@ def test_split_is_per_subject_and_stable(demo_tuples, demo_inputs):
     coh, _, _, cfg, _ = demo_inputs
     assert df[schema.SPLIT].isin(tuples.SPLITS).all()
     assert (df.groupby(schema.SUBJECT_ID)[schema.SPLIT].nunique() == 1).all()
-    assert summary["split_sources"]["fallback"] == len(coh)   # demo config has released_lists: null
+    # demo config has released_lists: null
+    assert summary["split_sources"]["fallback"] == len(coh)
     a = tuples.fallback_split(coh["subject_id"], cfg["split"]["fallback"])
     b = tuples.fallback_split(coh["subject_id"].iloc[:10], cfg["split"]["fallback"])
     assert (a.iloc[:10].values == b.values).all()
@@ -65,8 +96,13 @@ def _write_released_lists(folder, train, val, test):
 
 
 def test_read_released_split_from_release_lists(tmp_path):
-    _write_released_lists(tmp_path, train=[(10, 100), (10, 101), (11, 110)], val=[(12, 120)],
-                          test=[(13, 130), (11, 111)])   # subject 11 is in train and test
+    _write_released_lists(
+        tmp_path,
+        train=[(10, 100), (10, 101), (11, 110)],
+        val=[(12, 120)],
+        # subject 11 is in train and test
+        test=[(13, 130), (11, 111)],
+    )
     lookup = tuples.read_released_split(tmp_path)
     assert lookup.to_dict() == {10: "train", 11: "train", 12: "val", 13: "test"}
     assert lookup.index.is_unique and lookup.index.dtype.kind == "i"
@@ -84,12 +120,18 @@ def test_read_released_split_rejects_missing_or_malformed(tmp_path):
 def test_assign_split_uses_released_lists_then_fallback(demo_inputs, tmp_path):
     coh, _, _, cfg, _ = demo_inputs
     ids = coh["subject_id"].drop_duplicates().tolist()
-    _write_released_lists(tmp_path, train=[(ids[0], 1)], val=[(ids[1], 2)], test=[(ids[2], 3)])
+    _write_released_lists(
+        tmp_path, train=[(ids[0], 1)], val=[(ids[1], 2)], test=[(ids[2], 3)]
+    )
     cfg2 = copy.deepcopy(cfg)
     cfg2["split"]["released_lists"] = str(tmp_path)
     split, sources = tuples.assign_split(coh, cfg2)
     by_subject = split.groupby(coh["subject_id"]).first()
-    assert (by_subject[ids[0]], by_subject[ids[1]], by_subject[ids[2]]) == ("train", "val", "test")
+    assert (by_subject[ids[0]], by_subject[ids[1]], by_subject[ids[2]]) == (
+        "train",
+        "val",
+        "test",
+    )
     assert sources == {"released": 3, "fallback": len(coh) - 3}
 
 
@@ -134,9 +176,17 @@ def test_feature_subset_variant(demo_inputs):
     v["state"]["features"] = ["heart_rate", "mbp", "lactate", "sofa_24hours", "age"]
     b = tuples.build_tuples(coh, st, ac, cfg, v)
     df, summary = b.tuples, b.summary
-    assert set(schema.state_columns(df.columns)) == {"heart_rate", "mbp", "lactate", "sofa_24hours", "age",
-                                                     "heart_rate_measured", "mbp_measured", "lactate_measured",
-                                                     "sofa_24hours_measured"}
+    assert set(schema.state_columns(df.columns)) == {
+        "heart_rate",
+        "mbp",
+        "lactate",
+        "sofa_24hours",
+        "age",
+        "heart_rate_measured",
+        "mbp_measured",
+        "lactate_measured",
+        "sofa_24hours_measured",
+    }
     assert summary["variant_hash"] != config.variant_hash(vcfg)
 
 
@@ -151,10 +201,16 @@ def test_four_hour_steps_aggregate(demo_inputs, demo_tuples):
     # aligned to onset: a 4 h step groups the hourly rows by hour // 4
     groups = hourly.assign(step=hourly["hour"] // 4).groupby(["stay_id", "step"])
     assert len(df) == groups.ngroups
-    agg = groups.agg(fluid=(schema.FLUID_RAW, "sum"), vaso=(schema.VASO_RAW, "max"), first=("hour", "min")).reset_index()
+    agg = groups.agg(
+        fluid=(schema.FLUID_RAW, "sum"),
+        vaso=(schema.VASO_RAW, "max"),
+        first=("hour", "min"),
+    ).reset_index()
     got = df.assign(step=df["hour"] // 4).merge(agg, on=["stay_id", "step"])
     assert (got["hour"] == got["first"]).all()
-    assert np.allclose(got[schema.FLUID_RAW], got["fluid"]) and np.allclose(got[schema.VASO_RAW], got["vaso"])
+    assert np.allclose(got[schema.FLUID_RAW], got["fluid"]) and np.allclose(
+        got[schema.VASO_RAW], got["vaso"]
+    )
     assert (df.groupby(schema.STAY_ID)[schema.DONE].sum() == 1).all()
 
 
@@ -164,12 +220,24 @@ def test_write_and_read_variant_folder(demo_tuples, demo_inputs, tmp_path, monke
     out = tuples.write_tuples("demo", vcfg, demo_tuples)
     folder = paths.variant_dir("demo", "default")
     assert out == folder / tuples.TUPLES_FILE
-    assert {p.name for p in folder.iterdir()} == {tuples.TUPLES_FILE, tuples.STATES_FILE, tuples.ACTIONS_FILE,
-                                                   tuples.SUMMARY_FILE, tuples.MEDIANS_FILE,
-                                                   tuples.VARIANT_FILE, variant.BIN_EDGES_FILE}
-    pd.testing.assert_frame_equal(tuples.read_tuples("demo", "default"), demo_tuples.tuples)
-    pd.testing.assert_frame_equal(tuples.read_states("demo", "default"), demo_tuples.states)
-    pd.testing.assert_frame_equal(tuples.read_actions("demo", "default"), demo_tuples.actions)
+    assert {p.name for p in folder.iterdir()} == {
+        tuples.TUPLES_FILE,
+        tuples.STATES_FILE,
+        tuples.ACTIONS_FILE,
+        tuples.SUMMARY_FILE,
+        tuples.MEDIANS_FILE,
+        tuples.VARIANT_FILE,
+        variant.BIN_EDGES_FILE,
+    }
+    pd.testing.assert_frame_equal(
+        tuples.read_tuples("demo", "default"), demo_tuples.tuples
+    )
+    pd.testing.assert_frame_equal(
+        tuples.read_states("demo", "default"), demo_tuples.states
+    )
+    pd.testing.assert_frame_equal(
+        tuples.read_actions("demo", "default"), demo_tuples.actions
+    )
     assert variant.read_bins("demo", "default") == demo_tuples.bins
 
 
@@ -179,11 +247,22 @@ def test_hourly_intermediates_match_the_tuples(demo_tuples):
     st, ac, df = demo_tuples.states, demo_tuples.actions, demo_tuples.tuples
     assert len(st) == len(ac) == len(df)
     assert states_cols_match(st, df)
-    merged = df.merge(ac.rename(columns={"t_start": schema.HOUR}), on=[schema.STAY_ID, schema.HOUR], suffixes=("", "_h"))
-    assert len(merged) == len(df) and np.allclose(merged[schema.VASO_RAW], merged[schema.VASO_RAW + "_h"])
+    merged = df.merge(
+        ac.rename(columns={"t_start": schema.HOUR}),
+        on=[schema.STAY_ID, schema.HOUR],
+        suffixes=("", "_h"),
+    )
+    assert len(merged) == len(df) and np.allclose(
+        merged[schema.VASO_RAW], merged[schema.VASO_RAW + "_h"]
+    )
     measured = st["lactate_measured"] == 1
     assert np.allclose(st.loc[measured, "lactate"], df.loc[measured, "lactate"])
 
 
 def states_cols_match(st, df):
-    return set(schema.state_columns(df.columns)) == set(st.columns) - {"stay_id", "k", "t_start", "t_end"}
+    return set(schema.state_columns(df.columns)) == set(st.columns) - {
+        "stay_id",
+        "k",
+        "t_start",
+        "t_end",
+    }

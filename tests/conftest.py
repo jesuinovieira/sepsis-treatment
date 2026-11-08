@@ -1,4 +1,5 @@
 """Shared fixtures: the demo pipeline built once per test session, in memory."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -19,5 +20,13 @@ def demo():
     intervals = facts.build_intervals("demo", coh, cfg)
     obs = observations.build_observations(coh, readings, intervals, cfg)
     dos = doses.build_doses(obs, intervals, cfg)
-    return SimpleNamespace(cfg=cfg, vcfg=vcfg, cohort=coh, cohort_summary=cohort_summary,
-                           readings=readings, intervals=intervals, obs=obs, doses=dos)
+    return SimpleNamespace(
+        cfg=cfg,
+        vcfg=vcfg,
+        cohort=coh,
+        cohort_summary=cohort_summary,
+        readings=readings,
+        intervals=intervals,
+        obs=obs,
+        doses=dos,
+    )

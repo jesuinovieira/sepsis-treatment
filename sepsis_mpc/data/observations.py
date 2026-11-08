@@ -18,6 +18,7 @@ NaN means nothing valid was measured.
 Nothing is carried forward here and there are no measured flags.
 Weight is the one exception, filled across the stay because it is quasi-static.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -33,17 +34,27 @@ from sepsis_mpc.data import facts
 OBSERVATIONS_FILE = "observations.parquet"
 KEY_COLUMNS = ["subject_id", "stay_id", "hour", "hour_start"]
 IN_TRAJECTORY = "in_trajectory"
-MEASURED_SUFFIX = "_measured"   # added by the variant stage; defined here so both sides agree
+# added by the variant stage; defined here so both sides agree
+MEASURED_SUFFIX = "_measured"
 MIN_SUFFIX = "_min"
 
-RULES = {"mean": "avg(value)", "min": "min(value)", "max": "max(value)", "sum": "sum(value)",
-         "last": "avg(value) FILTER (WHERE charttime = ct)"}
+RULES = {
+    "mean": "avg(value)",
+    "min": "min(value)",
+    "max": "max(value)",
+    "sum": "sum(value)",
+    "last": "avg(value) FILTER (WHERE charttime = ct)",
+}
 SOFA_COLUMNS = facts.SOFA_COLUMNS
 URINE_COLUMNS = [facts.URINE_COLUMN]
 INTERVAL_COLUMNS = list(facts.VENT_SIGNALS) + [facts.WEIGHT_SIGNAL]
 STATIC_COLUMNS = ["age", "female", "height", "charlson"]
-BUILTIN_GROUPS = {"sofa": SOFA_COLUMNS, "urine_output": URINE_COLUMNS,
-                  "intervals": INTERVAL_COLUMNS, "static": STATIC_COLUMNS}
+BUILTIN_GROUPS = {
+    "sofa": SOFA_COLUMNS,
+    "urine_output": URINE_COLUMNS,
+    "intervals": INTERVAL_COLUMNS,
+    "static": STATIC_COLUMNS,
+}
 # SOFA rows are timed at the end of their hour, so they match the hour that ends there.
 _RIGHT_CLOSED_GROUPS = {"sofa"}
 
@@ -69,22 +80,38 @@ def hourly_grid(cohort: pd.DataFrame, lookback_hours: int) -> pd.DataFrame:
     carry-forward can seed the first rows; ``in_trajectory`` marks the in-stay rows."""
     hour = pd.Timedelta(hours=1)
     h_first = np.ceil((cohort["icu_intime"] - cohort["onset_time"]) / hour).astype(int)
-    h_last = np.ceil((cohort["icu_outtime"] - cohort["onset_time"]) / hour).astype(int) - 1
+    h_last = (
+        np.ceil((cohort["icu_outtime"] - cohort["onset_time"]) / hour).astype(int) - 1
+    )
     frames = []
-    for row, hf, hl in zip(cohort.itertuples(index=False), h_first, h_last):
+    for row, hf, hl in zip(
+        cohort.itertuples(index=False), h_first, h_last, strict=True
+    ):
         if hl < hf:
             continue
         hours = np.arange(hf - lookback_hours, hl + 1)
-        frames.append(pd.DataFrame({
-            "subject_id": row.subject_id, "hadm_id": row.hadm_id, "stay_id": row.stay_id,
-            "hour": hours, "hour_start": row.onset_time + hours * hour,
-            IN_TRAJECTORY: hours >= hf,
-        }))
+        frames.append(
+            pd.DataFrame(
+                {
+                    "subject_id": row.subject_id,
+                    "hadm_id": row.hadm_id,
+                    "stay_id": row.stay_id,
+                    "hour": hours,
+                    "hour_start": row.onset_time + hours * hour,
+                    IN_TRAJECTORY: hours >= hf,
+                }
+            )
+        )
     return pd.concat(frames, ignore_index=True)
 
 
-def _hourly_group(con: duckdb.DuckDBPyConnection, names: list[str], rule: str, minima: list[str],
-                  right_closed: bool) -> pd.DataFrame:
+def _hourly_group(
+    con: duckdb.DuckDBPyConnection,
+    names: list[str],
+    rule: str,
+    minima: list[str],
+    right_closed: bool,
+) -> pd.DataFrame:
     """One hourly value per feature of a group, by its rule, plus ``_min`` extras; wide."""
     if rule not in RULES:
         raise ValueError(f"rule must be one of {sorted(RULES)}, got {rule!r}")
@@ -92,8 +119,11 @@ def _hourly_group(con: duckdb.DuckDBPyConnection, names: list[str], rule: str, m
     if bad:
         raise ValueError(f"minima columns not in the group: {bad}")
     con.register("wanted", pd.DataFrame({"feature": names}))
-    cond = ("x.charttime > g.hour_start AND x.charttime <= g.hour_start + INTERVAL '1' HOUR" if right_closed
-            else "x.charttime >= g.hour_start AND x.charttime < g.hour_start + INTERVAL '1' HOUR")
+    cond = (
+        "x.charttime > g.hour_start AND x.charttime <= g.hour_start + INTERVAL '1' HOUR"
+        if right_closed
+        else "x.charttime >= g.hour_start AND x.charttime < g.hour_start + INTERVAL '1' HOUR"
+    )
     long = con.execute(f"""
         WITH r AS (
             SELECT g.stay_id, g.hour, x.feature, x.charttime, x.value
@@ -108,10 +138,14 @@ def _hourly_group(con: duckdb.DuckDBPyConnection, names: list[str], rule: str, m
         GROUP BY stay_id, hour, feature
     """).df()
     if long.empty:
-        return pd.DataFrame(columns=["stay_id", "hour"] + names + [c + MIN_SUFFIX for c in minima])
+        return pd.DataFrame(
+            columns=["stay_id", "hour"] + names + [c + MIN_SUFFIX for c in minima]
+        )
     wide = long.pivot(index=["stay_id", "hour"], columns="feature", values="value")
     for c in minima:
-        wide[c + MIN_SUFFIX] = long[long["feature"] == c].set_index(["stay_id", "hour"])["vmin"]
+        wide[c + MIN_SUFFIX] = long[long["feature"] == c].set_index(
+            ["stay_id", "hour"]
+        )["vmin"]
     for c in names:
         if c not in wide.columns:
             wide[c] = np.nan
@@ -120,7 +154,10 @@ def _hourly_group(con: duckdb.DuckDBPyConnection, names: list[str], rule: str, m
 
 def _hourly_intervals(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     """Ventilation flags and weight for hours overlapping an interval record."""
-    exprs = ", ".join(f"max(CASE WHEN i.signal = '{s}' THEN i.value END) AS {s}" for s in INTERVAL_COLUMNS)
+    exprs = ", ".join(
+        f"max(CASE WHEN i.signal = '{s}' THEN i.value END) AS {s}"
+        for s in INTERVAL_COLUMNS
+    )
     con.register("wanted_signals", pd.DataFrame({"signal": INTERVAL_COLUMNS}))
     return con.execute(f"""
         SELECT g.stay_id, g.hour, {exprs}
@@ -133,7 +170,9 @@ def _hourly_intervals(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     """).df()
 
 
-def _apply_ranges(df: pd.DataFrame, cols: list[str], ranges: dict[str, list[float]]) -> pd.DataFrame:
+def _apply_ranges(
+    df: pd.DataFrame, cols: list[str], ranges: dict[str, list[float]]
+) -> pd.DataFrame:
     """Range check on hourly values for the built-in groups (readings were checked per row)."""
     for c in cols:
         if c in ranges and c in df.columns:
@@ -142,8 +181,12 @@ def _apply_ranges(df: pd.DataFrame, cols: list[str], ranges: dict[str, list[floa
     return df
 
 
-def build_observations(cohort: pd.DataFrame, readings: pd.DataFrame, intervals: pd.DataFrame,
-                       cfg: dict[str, Any]) -> pd.DataFrame:
+def build_observations(
+    cohort: pd.DataFrame,
+    readings: pd.DataFrame,
+    intervals: pd.DataFrame,
+    cfg: dict[str, Any],
+) -> pd.DataFrame:
     """Hourly observations for every cohort stay, lookback rows included, from the facts."""
     oc = cfg["observations"]
     ranges = {k: list(v) for k, v in (oc.get("plausible_ranges") or {}).items()}
@@ -155,9 +198,13 @@ def build_observations(cohort: pd.DataFrame, readings: pd.DataFrame, intervals: 
         con.register("readings", readings)
         con.register("intervals", intervals)
         pieces = []
-        for group, spec in oc["groups"].items():
+        for spec in oc["groups"].values():
             names = [name for name, _ in facts.columns(spec["columns"])]
-            pieces.append(_hourly_group(con, names, spec["rule"], list(spec.get("minima", [])), False))
+            pieces.append(
+                _hourly_group(
+                    con, names, spec["rule"], list(spec.get("minima", [])), False
+                )
+            )
         pieces.append(_hourly_group(con, SOFA_COLUMNS, "max", [], True))
         pieces.append(_hourly_group(con, URINE_COLUMNS, "sum", [], False))
         pieces.append(_hourly_intervals(con))
@@ -170,12 +217,19 @@ def build_observations(cohort: pd.DataFrame, readings: pd.DataFrame, intervals: 
     df = _apply_ranges(df, URINE_COLUMNS + [facts.WEIGHT_SIGNAL], ranges)
     for s in facts.VENT_SIGNALS:
         df[s] = df[s].fillna(0).astype(np.int8)
-    df["weight"] = df.groupby("stay_id", sort=False)["weight"].transform(lambda s: s.ffill().bfill())
+    df["weight"] = df.groupby("stay_id", sort=False)["weight"].transform(
+        lambda s: s.ffill().bfill()
+    )
 
     static = cohort[["stay_id", "age", "gender", "height", "charlson"]].assign(
-        female=lambda d: (d["gender"] == "F").astype(np.int8))
+        female=lambda d: (d["gender"] == "F").astype(np.int8)
+    )
     static["height"] = static["height"].astype(float)
-    df = df.merge(_apply_ranges(static[["stay_id"] + STATIC_COLUMNS], ["height"], ranges), on="stay_id", how="left")
+    df = df.merge(
+        _apply_ranges(static[["stay_id"] + STATIC_COLUMNS], ["height"], ranges),
+        on="stay_id",
+        how="left",
+    )
 
     df = df.drop(columns=["hadm_id"]).reset_index(drop=True)
     ordered = [c for cols in feature_groups(cfg).values() for c in cols]

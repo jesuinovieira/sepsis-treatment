@@ -1,4 +1,5 @@
 """Facts stage: every valid reading and every interval record, at native resolution."""
+
 import numpy as np
 import pandas as pd
 
@@ -9,31 +10,40 @@ def test_readings_shape_and_coverage(demo):
     rd, cfg, coh = demo.readings, demo.cfg, demo.cohort
     assert list(rd.columns) == facts.READING_COLUMNS
     assert rd["value"].notna().all()
-    expected = {name for cols in observations.feature_groups(cfg).values() for name in cols
-                if not name.endswith(observations.MIN_SUFFIX)}
+    expected = {
+        name
+        for cols in observations.feature_groups(cfg).values()
+        for name in cols
+        if not name.endswith(observations.MIN_SUFFIX)
+    }
     expected -= set(observations.INTERVAL_COLUMNS) | set(observations.STATIC_COLUMNS)
     assert set(rd["feature"]) <= expected
-    assert len(expected - set(rd["feature"])) <= 3   # d_dimer, methemoglobin, ggt never on the demo
+    # d_dimer, methemoglobin, ggt never on the demo
+    assert len(expected - set(rd["feature"])) <= 3
     assert set(rd["stay_id"]) <= set(coh["stay_id"])
-    assert len(rd) > 10 * len(demo.obs)   # many readings per stay-hour across ~100 features
+    # many readings per stay-hour across ~100 features
+    assert len(rd) > 10 * len(demo.obs)
 
 
 def test_readings_span_and_time_since_onset(demo):
     rd, cfg, coh = demo.readings, demo.cfg, demo.cohort
     lookback = pd.Timedelta(hours=cfg["observations"]["lookback_hours"])
-    m = rd.merge(coh[["stay_id", "onset_time", "icu_intime", "icu_outtime"]], on="stay_id")
+    m = rd.merge(
+        coh[["stay_id", "onset_time", "icu_intime", "icu_outtime"]], on="stay_id"
+    )
     assert (m["charttime"] >= m["icu_intime"] - lookback).all()
     assert (m["charttime"] <= m["icu_outtime"] + pd.Timedelta(hours=1)).all()
     expected = (m["charttime"] - m["onset_time"]).dt.total_seconds() / 3600
     assert np.allclose(m["t_hours"], expected)
-    assert (rd["t_hours"] < 0).any() and (rd["t_hours"] > 48).any()   # before onset, and beyond the old window
+    # before onset, and beyond the old window
+    assert (rd["t_hours"] < 0).any() and (rd["t_hours"] > 48).any()
 
 
 def test_readings_respect_plausible_ranges(demo):
     rd, ranges = demo.readings, demo.cfg["observations"]["plausible_ranges"]
     for feature, (lo, hi) in ranges.items():
         if feature in (facts.URINE_COLUMN, facts.WEIGHT_SIGNAL, "height"):
-            continue   # checked on the hourly value, not per reading
+            continue  # checked on the hourly value, not per reading
         v = rd.loc[rd["feature"] == feature, "value"]
         assert v.between(lo, hi).all(), feature
 
@@ -44,22 +54,41 @@ def test_intervals_shape_and_signals(demo):
     assert (iv["endtime"] >= iv["starttime"]).all()
     assert iv["value"].notna().all()
     assert set(iv["kind"]) == {"rate", "amount", "flag", "value"}
-    expected = {"vaso_dose", *(f"vaso_{a}" for a in cfg["doses"]["vasoactive_agents"]),
-                *cfg["doses"]["fluids"]["signals"], facts.ANTIBIOTIC_SIGNAL, *facts.VENT_SIGNALS, facts.WEIGHT_SIGNAL}
+    expected = {
+        "vaso_dose",
+        *(f"vaso_{a}" for a in cfg["doses"]["vasoactive_agents"]),
+        *cfg["doses"]["fluids"]["signals"],
+        facts.ANTIBIOTIC_SIGNAL,
+        *facts.VENT_SIGNALS,
+        facts.WEIGHT_SIGNAL,
+    }
     assert set(iv["signal"]) <= expected
-    assert {"vaso_dose", "fluid_crystalloid", facts.ANTIBIOTIC_SIGNAL, "vent_invasive", "weight"} <= set(iv["signal"])
+    assert {
+        "vaso_dose",
+        "fluid_crystalloid",
+        facts.ANTIBIOTIC_SIGNAL,
+        "vent_invasive",
+        "weight",
+    } <= set(iv["signal"])
     assert (iv.loc[iv["kind"] == "amount", "value"] > 0).all()
     assert (iv.loc[iv["kind"] == "flag", "value"] == 1).all()
-    assert np.allclose(iv["end_hours"] - iv["start_hours"],
-                       (iv["endtime"] - iv["starttime"]).dt.total_seconds() / 3600)
+    assert np.allclose(
+        iv["end_hours"] - iv["start_hours"],
+        (iv["endtime"] - iv["starttime"]).dt.total_seconds() / 3600,
+    )
 
 
 def test_hourly_mean_matches_readings(demo):
     """The hourly observations are a view of the readings: the vitals mean per hour agrees."""
     rd, obs = demo.readings, demo.obs
-    hr = rd[rd["feature"] == "heart_rate"].merge(obs[["stay_id", "hour", "hour_start"]], on="stay_id")
+    hr = rd[rd["feature"] == "heart_rate"].merge(
+        obs[["stay_id", "hour", "hour_start"]], on="stay_id"
+    )
     hour = pd.Timedelta(hours=1)
-    inside = hr[(hr["charttime"] >= hr["hour_start"]) & (hr["charttime"] < hr["hour_start"] + hour)]
+    inside = hr[
+        (hr["charttime"] >= hr["hour_start"])
+        & (hr["charttime"] < hr["hour_start"] + hour)
+    ]
     expected = inside.groupby(["stay_id", "hour"])["value"].mean()
     got = obs.set_index(["stay_id", "hour"])["heart_rate"].reindex(expected.index)
     assert len(expected) > 100 and np.allclose(got, expected)

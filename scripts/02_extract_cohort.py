@@ -1,4 +1,5 @@
 """Extract the Sepsis-3 cohort. Usage: python scripts/02_extract_cohort.py --data demo"""
+
 from __future__ import annotations
 
 import argparse
@@ -13,7 +14,8 @@ def main() -> None:
     p.add_argument("--data", choices=["demo", "full"], required=True)
     args = p.parse_args()
 
-    cfg = config.load_data_config(args.data)   # refuses credentialed mode inside an AI session
+    # refuses credentialed mode inside an AI session
+    cfg = config.load_data_config(args.data)
     df, summary = cohort.build_cohort(args.data, cfg)
     cohort_path, summary_path = cohort.write_cohort(args.data, df, summary)
     print(f"[02] mode={args.data} wrote {cohort_path} and {summary_path}")

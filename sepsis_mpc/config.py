@@ -1,5 +1,6 @@
 """Load the per-mode data config (``configs/data/``) and variant configs
 (``configs/variants/``). Scripts never read YAML directly."""
+
 from __future__ import annotations
 
 import hashlib

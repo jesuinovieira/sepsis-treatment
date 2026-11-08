@@ -7,6 +7,7 @@ by a human, on the cluster, with their own PhysioNet login (see data/README.md).
 Standard library only, so it runs on any laptop and on the cluster without
 extra dependencies.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,8 +28,22 @@ DEMO_ZIP_URL = (
 
 # Tables the data pipeline reads. Each is "<module>/<table>.csv.gz" under raw/.
 REQUIRED_TABLES = {
-    "hosp": ["patients", "admissions", "labevents", "microbiologyevents", "prescriptions", "d_labitems"],
-    "icu": ["icustays", "chartevents", "inputevents", "outputevents", "procedureevents", "d_items"],
+    "hosp": [
+        "patients",
+        "admissions",
+        "labevents",
+        "microbiologyevents",
+        "prescriptions",
+        "d_labitems",
+    ],
+    "icu": [
+        "icustays",
+        "chartevents",
+        "inputevents",
+        "outputevents",
+        "procedureevents",
+        "d_items",
+    ],
 }
 
 
@@ -54,14 +69,23 @@ def find_module_dirs(extracted: Path) -> dict[str, Path]:
     for module in REQUIRED_TABLES:
         hits = [p for p in extracted.rglob(module) if p.is_dir()]
         if len(hits) != 1:
-            raise SystemExit(f"[00] expected exactly one '{module}/' folder in the archive, found {len(hits)}")
+            raise SystemExit(
+                f"[00] expected exactly one '{module}/' folder in the archive, found {len(hits)}"
+            )
         found[module] = hits[0]
     return found
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", choices=["demo"], required=True, help="only the demo can be downloaded by a script")
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "--data",
+        choices=["demo"],
+        required=True,
+        help="only the demo can be downloaded by a script",
+    )
     args = p.parse_args()
 
     raw = paths.raw_dir(args.data)
@@ -91,7 +115,9 @@ def main() -> None:
 
     missing = missing_tables(raw)
     if missing:
-        print("[00] download finished but required tables are missing:", file=sys.stderr)
+        print(
+            "[00] download finished but required tables are missing:", file=sys.stderr
+        )
         for m in missing:
             print(f"      {m}", file=sys.stderr)
         raise SystemExit(1)

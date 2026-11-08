@@ -23,6 +23,7 @@ The hourly files (``observations.py``, ``doses.py``) are views built from these 
 Where the facts come from and how they are cleaned: ``configs/data/<mode>.yaml``,
 ``observations:`` and ``doses:``.
 """
+
 from __future__ import annotations
 
 import re
@@ -38,7 +39,16 @@ from sepsis_mpc.data import build_db
 READINGS_FILE = "readings.parquet"
 INTERVALS_FILE = "intervals.parquet"
 READING_COLUMNS = ["stay_id", "charttime", "t_hours", "group", "feature", "value"]
-INTERVAL_COLUMNS = ["stay_id", "signal", "kind", "starttime", "endtime", "start_hours", "end_hours", "value"]
+INTERVAL_COLUMNS = [
+    "stay_id",
+    "signal",
+    "kind",
+    "starttime",
+    "endtime",
+    "start_hours",
+    "end_hours",
+    "value",
+]
 
 # Point-in-time sources a config group may draw from: name -> (derived table, join key,
 # extra WHERE clause on alias ``t``). Rows carry a ``charttime``.
@@ -59,10 +69,20 @@ POINT_SOURCES: dict[str, tuple[str, str, str]] = {
     "kdigo_stages": ("kdigo_stages", "stay_id", ""),
 }
 # Groups built by their own SQL, not from a config group.
-SOFA_COLUMNS = ["sofa_24hours", "respiration_24hours", "coagulation_24hours", "liver_24hours",
-                "cardiovascular_24hours", "cns_24hours", "renal_24hours"]
+SOFA_COLUMNS = [
+    "sofa_24hours",
+    "respiration_24hours",
+    "coagulation_24hours",
+    "liver_24hours",
+    "cardiovascular_24hours",
+    "cns_24hours",
+    "renal_24hours",
+]
 URINE_COLUMN = "urine_output"
-VENT_SIGNALS = {"vent_invasive": ["InvasiveVent"], "vent_noninvasive": ["NonInvasiveVent", "HFNC"]}
+VENT_SIGNALS = {
+    "vent_invasive": ["InvasiveVent"],
+    "vent_noninvasive": ["NonInvasiveVent", "HFNC"],
+}
 ANTIBIOTIC_SIGNAL = "antibiotic_active"
 WEIGHT_SIGNAL = "weight"
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
@@ -70,12 +90,13 @@ _NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 # --- config helpers -------------------------------------------------------------------
 
+
 def columns(spec: list[Any]) -> list[tuple[str, str]]:
     """``(output name, source column)`` pairs; a list entry is a name or ``{name: source}``."""
     out = []
     for entry in spec:
         if isinstance(entry, dict):
-            (name, source), = entry.items()
+            ((name, source),) = entry.items()
             out.append((str(name), str(source)))
         else:
             out.append((str(entry), str(entry)))
@@ -86,19 +107,26 @@ def stay_spans(cohort: pd.DataFrame, lookback_hours: int) -> pd.DataFrame:
     """The time span the facts cover per stay: from ``lookback_hours`` before ICU admission
     to one hour after ICU discharge, so the hour in which discharge falls is complete.
     Labs drawn in the emergency department fall in the lookback."""
-    return pd.DataFrame({
-        "stay_id": cohort["stay_id"], "hadm_id": cohort["hadm_id"], "onset_time": cohort["onset_time"],
-        "span_start": cohort["icu_intime"] - pd.Timedelta(hours=lookback_hours),
-        "span_end": cohort["icu_outtime"] + pd.Timedelta(hours=1),
-    })
+    return pd.DataFrame(
+        {
+            "stay_id": cohort["stay_id"],
+            "hadm_id": cohort["hadm_id"],
+            "onset_time": cohort["onset_time"],
+            "span_start": cohort["icu_intime"] - pd.Timedelta(hours=lookback_hours),
+            "span_end": cohort["icu_outtime"] + pd.Timedelta(hours=1),
+        }
+    )
 
 
-def _hours_since_onset(df: pd.DataFrame, time_col: str, spans: pd.DataFrame) -> pd.Series:
+def _hours_since_onset(
+    df: pd.DataFrame, time_col: str, spans: pd.DataFrame
+) -> pd.Series:
     onset = df["stay_id"].map(spans.set_index("stay_id")["onset_time"])
     return (df[time_col] - onset).dt.total_seconds() / 3600.0
 
 
 # --- readings -------------------------------------------------------------------------
+
 
 def _valid(source: str, name: str, ranges: dict[str, list[float]]) -> str:
     if name in ranges:
@@ -107,8 +135,12 @@ def _valid(source: str, name: str, ranges: dict[str, list[float]]) -> str:
     return f"t.{source} AS {name}"
 
 
-def _group_readings(con: duckdb.DuckDBPyConnection, group: str, spec: dict[str, Any],
-                    ranges: dict[str, list[float]]) -> pd.DataFrame:
+def _group_readings(
+    con: duckdb.DuckDBPyConnection,
+    group: str,
+    spec: dict[str, Any],
+    ranges: dict[str, list[float]],
+) -> pd.DataFrame:
     source = spec.get("source", group)
     if source not in POINT_SOURCES:
         raise ValueError(f"observations.groups.{group}: unknown source {source!r}")
@@ -116,7 +148,9 @@ def _group_readings(con: duckdb.DuckDBPyConnection, group: str, spec: dict[str, 
     cols = columns(spec["columns"])
     bad = [n for n, _ in cols if not _NAME.fullmatch(n)]
     if bad:
-        raise ValueError(f"observations.groups.{group}: names must be snake_case identifiers: {bad}")
+        raise ValueError(
+            f"observations.groups.{group}: names must be snake_case identifiers: {bad}"
+        )
     exprs = ", ".join(_valid(src, name, ranges) for name, src in cols)
     wide = con.execute(f"""
         SELECT s.stay_id, t.charttime, {exprs}
@@ -126,7 +160,9 @@ def _group_readings(con: duckdb.DuckDBPyConnection, group: str, spec: dict[str, 
          AND t.charttime >= s.span_start AND t.charttime < s.span_end
         WHERE 1=1 {where}
     """).df()
-    long = wide.melt(id_vars=["stay_id", "charttime"], var_name="feature", value_name="value").dropna(subset=["value"])
+    long = wide.melt(
+        id_vars=["stay_id", "charttime"], var_name="feature", value_name="value"
+    ).dropna(subset=["value"])
     return long.assign(group=group)
 
 
@@ -140,12 +176,14 @@ def _sofa_readings(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
           ON f.stay_id = s.stay_id
          AND f.endtime > s.span_start AND f.endtime <= s.span_end
     """).df()
-    long = wide.melt(id_vars=["stay_id", "charttime"], var_name="feature", value_name="value").dropna(subset=["value"])
+    long = wide.melt(
+        id_vars=["stay_id", "charttime"], var_name="feature", value_name="value"
+    ).dropna(subset=["value"])
     return long.assign(group="sofa")
 
 
 def _urine_readings(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
-    df = con.execute(f"""
+    df = con.execute("""
         SELECT s.stay_id, u.charttime, u.urineoutput AS value
         FROM spans s
         JOIN mimiciv_derived.urine_output u
@@ -156,7 +194,9 @@ def _urine_readings(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     return df.assign(group="urine_output", feature=URINE_COLUMN)
 
 
-def build_readings(mode: paths.Mode, cohort: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
+def build_readings(
+    mode: paths.Mode, cohort: pd.DataFrame, cfg: dict[str, Any]
+) -> pd.DataFrame:
     """Every valid reading of every cohort stay over its span, one row each."""
     oc = cfg["observations"]
     ranges = {k: list(v) for k, v in (oc.get("plausible_ranges") or {}).items()}
@@ -164,18 +204,23 @@ def build_readings(mode: paths.Mode, cohort: pd.DataFrame, cfg: dict[str, Any]) 
     con = duckdb.connect(str(build_db.db_path(mode)), read_only=True)
     try:
         con.register("spans", spans)
-        pieces = [_group_readings(con, g, spec, ranges) for g, spec in oc["groups"].items()]
+        pieces = [
+            _group_readings(con, g, spec, ranges) for g, spec in oc["groups"].items()
+        ]
         pieces += [_sofa_readings(con), _urine_readings(con)]
     finally:
         con.close()
     df = pd.concat(pieces, ignore_index=True)
     df["value"] = df["value"].astype(float)
     df["t_hours"] = _hours_since_onset(df, "charttime", spans)
-    df = df.sort_values(["stay_id", "charttime", "group", "feature"], kind="stable").reset_index(drop=True)
+    df = df.sort_values(
+        ["stay_id", "charttime", "group", "feature"], kind="stable"
+    ).reset_index(drop=True)
     return df[READING_COLUMNS]
 
 
 # --- intervals ------------------------------------------------------------------------
+
 
 def _overlapping(table: str, select: str, where: str = "") -> str:
     return f"""
@@ -188,28 +233,50 @@ def _overlapping(table: str, select: str, where: str = "") -> str:
     """
 
 
-def _vaso_intervals(con: duckdb.DuckDBPyConnection, agents: list[str]) -> list[pd.DataFrame]:
+def _vaso_intervals(
+    con: duckdb.DuckDBPyConnection, agents: list[str]
+) -> list[pd.DataFrame]:
     bad = [a for a in agents if not _NAME.fullmatch(a)]
     if bad:
-        raise ValueError(f"vasoactive agent names must be snake_case identifiers: {bad}")
-    out = [con.execute(_overlapping(
-        "norepinephrine_equivalent_dose",
-        "'vaso_dose' AS signal, 'rate' AS kind, t.starttime, t.endtime, t.norepinephrine_equivalent_dose AS value",
-        "AND t.norepinephrine_equivalent_dose IS NOT NULL")).df()]
+        raise ValueError(
+            f"vasoactive agent names must be snake_case identifiers: {bad}"
+        )
+    out = [
+        con.execute(
+            _overlapping(
+                "norepinephrine_equivalent_dose",
+                "'vaso_dose' AS signal, 'rate' AS kind, t.starttime, t.endtime, t.norepinephrine_equivalent_dose AS value",
+                "AND t.norepinephrine_equivalent_dose IS NOT NULL",
+            )
+        ).df()
+    ]
     for a in agents:
-        out.append(con.execute(_overlapping(
-            "vasoactive_agent", f"'vaso_{a}' AS signal, 'rate' AS kind, t.starttime, t.endtime, t.{a} AS value",
-            f"AND t.{a} IS NOT NULL")).df())
+        out.append(
+            con.execute(
+                _overlapping(
+                    "vasoactive_agent",
+                    f"'vaso_{a}' AS signal, 'rate' AS kind, t.starttime, t.endtime, t.{a} AS value",
+                    f"AND t.{a} IS NOT NULL",
+                )
+            ).df()
+        )
     return out
 
 
-def _fluid_intervals(con: duckdb.DuckDBPyConnection, fcfg: dict[str, Any]) -> pd.DataFrame:
+def _fluid_intervals(
+    con: duckdb.DuckDBPyConnection, fcfg: dict[str, Any]
+) -> pd.DataFrame:
     signals: dict[str, str] = dict(fcfg["signals"])
     bad = [n for n in signals if not _NAME.fullmatch(n)]
     if bad:
         raise ValueError(f"fluid signal names must be snake_case identifiers: {bad}")
     exclude = [int(i) for i in fcfg.get("exclude_items", [])] or [-1]
-    con.register("fluid_signals", pd.DataFrame({"signal": list(signals), "ordercategoryname": list(signals.values())}))
+    con.register(
+        "fluid_signals",
+        pd.DataFrame(
+            {"signal": list(signals), "ordercategoryname": list(signals.values())}
+        ),
+    )
     con.register("fluid_excluded", pd.DataFrame({"itemid": exclude}))
     return con.execute("""
         SELECT s.stay_id, fs.signal, 'amount' AS kind, i.starttime, i.endtime, i.amount AS value
@@ -237,16 +304,30 @@ def _context_intervals(con: duckdb.DuckDBPyConnection) -> list[pd.DataFrame]:
     out = []
     for signal, statuses in VENT_SIGNALS.items():
         in_list = ", ".join(f"'{s}'" for s in statuses)
-        out.append(con.execute(_overlapping(
-            "ventilation", f"'{signal}' AS signal, 'flag' AS kind, t.starttime, t.endtime, 1.0 AS value",
-            f"AND t.ventilation_status IN ({in_list})")).df())
-    out.append(con.execute(_overlapping(
-        "weight_durations", f"'{WEIGHT_SIGNAL}' AS signal, 'value' AS kind, t.starttime, t.endtime, t.weight AS value",
-        "AND t.weight IS NOT NULL")).df())
+        out.append(
+            con.execute(
+                _overlapping(
+                    "ventilation",
+                    f"'{signal}' AS signal, 'flag' AS kind, t.starttime, t.endtime, 1.0 AS value",
+                    f"AND t.ventilation_status IN ({in_list})",
+                )
+            ).df()
+        )
+    out.append(
+        con.execute(
+            _overlapping(
+                "weight_durations",
+                f"'{WEIGHT_SIGNAL}' AS signal, 'value' AS kind, t.starttime, t.endtime, t.weight AS value",
+                "AND t.weight IS NOT NULL",
+            )
+        ).df()
+    )
     return out
 
 
-def build_intervals(mode: paths.Mode, cohort: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
+def build_intervals(
+    mode: paths.Mode, cohort: pd.DataFrame, cfg: dict[str, Any]
+) -> pd.DataFrame:
     """Every interval record overlapping a cohort stay's span, one row each."""
     dc = cfg["doses"]
     spans = stay_spans(cohort, int(cfg["observations"]["lookback_hours"]))
@@ -267,11 +348,14 @@ def build_intervals(mode: paths.Mode, cohort: pd.DataFrame, cfg: dict[str, Any])
     df["value"] = df["value"].astype(float)
     df["start_hours"] = _hours_since_onset(df, "starttime", spans)
     df["end_hours"] = _hours_since_onset(df, "endtime", spans)
-    df = df.sort_values(["stay_id", "signal", "starttime", "endtime"], kind="stable").reset_index(drop=True)
+    df = df.sort_values(
+        ["stay_id", "signal", "starttime", "endtime"], kind="stable"
+    ).reset_index(drop=True)
     return df[INTERVAL_COLUMNS]
 
 
 # --- files ----------------------------------------------------------------------------
+
 
 def write_readings(mode: paths.Mode, df: pd.DataFrame) -> Path:
     out = paths.processed_dir(mode) / READINGS_FILE

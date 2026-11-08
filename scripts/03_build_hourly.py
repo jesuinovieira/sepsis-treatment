@@ -1,5 +1,6 @@
 """Build the shared facts and the hourly views of them.
 Usage: python scripts/03_build_hourly.py --data demo"""
+
 from __future__ import annotations
 
 import argparse
@@ -13,12 +14,15 @@ def main() -> None:
     p.add_argument("--data", choices=["demo", "full"], required=True)
     args = p.parse_args()
 
-    cfg = config.load_data_config(args.data)   # refuses credentialed mode inside an AI session
+    # refuses credentialed mode inside an AI session
+    cfg = config.load_data_config(args.data)
     coh = cohort.read_cohort(args.data)
 
     rd = facts.build_readings(args.data, coh, cfg)
     out = facts.write_readings(args.data, rd)
-    print(f"[03] readings: {len(rd)} rows, {rd['feature'].nunique()} features, {rd['stay_id'].nunique()} stays -> {out}")
+    print(
+        f"[03] readings: {len(rd)} rows, {rd['feature'].nunique()} features, {rd['stay_id'].nunique()} stays -> {out}"
+    )
 
     iv = facts.build_intervals(args.data, coh, cfg)
     out = facts.write_intervals(args.data, iv)
@@ -26,9 +30,17 @@ def main() -> None:
 
     obs = observations.build_observations(coh, rd, iv, cfg)
     out = observations.write_observations(args.data, obs)
-    n_obs = len([c for c in obs.columns if c not in observations.KEY_COLUMNS + [observations.IN_TRAJECTORY]])
-    print(f"[03] observations: {int(obs[observations.IN_TRAJECTORY].sum())} stay-hours, {obs['stay_id'].nunique()} stays, "
-          f"{n_obs} observation columns -> {out}")
+    n_obs = len(
+        [
+            c
+            for c in obs.columns
+            if c not in observations.KEY_COLUMNS + [observations.IN_TRAJECTORY]
+        ]
+    )
+    print(
+        f"[03] observations: {int(obs[observations.IN_TRAJECTORY].sum())} stay-hours, {obs['stay_id'].nunique()} stays, "
+        f"{n_obs} observation columns -> {out}"
+    )
 
     dos = doses.build_doses(obs, iv, cfg)
     out = doses.write_doses(args.data, dos)

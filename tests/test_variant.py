@@ -1,8 +1,9 @@
 """Variant stage: window, clock, state summaries and carry-forward, actions, bins."""
+
 import copy
+from itertools import pairwise
 
 import numpy as np
-import pandas as pd
 import pytest
 
 from sepsis_mpc import config
@@ -14,33 +15,48 @@ def demo_build(demo):
     """The default variant's pieces, built once: windows, steps, state, actions."""
     cfg, vcfg = demo.cfg, demo.vcfg
     windows = variant.stay_windows(demo.cohort, vcfg["window"])
-    steps = variant.make_steps(windows, vcfg["step"], cfg["observations"]["lookback_hours"])
+    steps = variant.make_steps(
+        windows, vcfg["step"], cfg["observations"]["lookback_hours"]
+    )
     state = variant.summarise_state(demo.readings, steps, cfg, vcfg)
-    actions = variant.summarise_actions(demo.intervals, steps[steps["in_window"]], vcfg["actions"])
+    actions = variant.summarise_actions(
+        demo.intervals, steps[steps["in_window"]], vcfg["actions"]
+    )
     return windows, steps, state, actions
 
 
 # --- window ---------------------------------------------------------------------------
 
+
 def test_default_window_is_the_72h_window_inside_the_stay(demo):
     coh, vcfg = demo.cohort, demo.vcfg
     win = variant.stay_windows(coh, vcfg["window"])
-    assert win["t0"].between(-24, 47).all() and (win["t1"] <= 48).all() and (win["t1"] > win["t0"]).all()
+    assert (
+        win["t0"].between(-24, 47).all()
+        and (win["t1"] <= 48).all()
+        and (win["t1"] > win["t0"]).all()
+    )
     m = win.merge(coh, on="stay_id")
     icu_in = (m["icu_intime"] - m["onset_time"]).dt.total_seconds() / 3600
     assert (m["t0"] >= np.ceil(icu_in) - 1e-9).all()
-    assert len(win) <= len(coh)   # comfort-care exclusion
+    assert len(win) <= len(coh)  # comfort-care exclusion
 
 
 def test_whole_stay_window_and_comfort_care_rules(demo):
     coh = demo.cohort
-    whole = variant.stay_windows(coh, {"start_hours": None, "end_hours": None, "comfort_care": "keep"})
+    whole = variant.stay_windows(
+        coh, {"start_hours": None, "end_hours": None, "comfort_care": "keep"}
+    )
     assert len(whole) == len(coh)
     m = whole.merge(coh, on="stay_id")
     icu_out = (m["icu_outtime"] - m["onset_time"]).dt.total_seconds() / 3600
     assert np.allclose(m["t1"], icu_out) and (m["t1"] - m["t0"] > 48).any()
-    excl = variant.stay_windows(coh, {"start_hours": None, "end_hours": None, "comfort_care": "exclude"})
-    trunc = variant.stay_windows(coh, {"start_hours": None, "end_hours": None, "comfort_care": "truncate"})
+    excl = variant.stay_windows(
+        coh, {"start_hours": None, "end_hours": None, "comfort_care": "exclude"}
+    )
+    trunc = variant.stay_windows(
+        coh, {"start_hours": None, "end_hours": None, "comfort_care": "truncate"}
+    )
     n_cmo = int(coh["cmo_time"].notna().sum())
     assert n_cmo > 0 and len(excl) == len(coh) - n_cmo and len(trunc) == len(coh)
     assert (trunc.set_index("stay_id")["t1"] <= whole.set_index("stay_id")["t1"]).all()
@@ -49,6 +65,7 @@ def test_whole_stay_window_and_comfort_care_rules(demo):
 
 
 # --- clock ----------------------------------------------------------------------------
+
 
 def test_fixed_hourly_steps_are_contiguous_with_lookback(demo_build, demo):
     windows, steps, _, _ = demo_build
@@ -59,18 +76,32 @@ def test_fixed_hourly_steps_are_contiguous_with_lookback(demo_build, demo):
         assert (g["t_end"] - g["t_start"] == 1).all()
         assert (np.diff(g["t_start"]) == 1).all()
         assert int((~g["in_window"]).sum()) == lookback
-        assert list(g.loc[g["in_window"], "k"])[0] == 0 and (g.loc[~g["in_window"], "k"] < 0).all()
+        assert (
+            list(g.loc[g["in_window"], "k"])[0] == 0
+            and (g.loc[~g["in_window"], "k"] < 0).all()
+        )
         w = windows.set_index("stay_id").loc[stay]
-        assert g.loc[g["in_window"], "t_start"].min() == w["t0"] and g["t_start"].max() < w["t1"]
+        assert (
+            g.loc[g["in_window"], "t_start"].min() == w["t0"]
+            and g["t_start"].max() < w["t1"]
+        )
 
 
 def test_four_hour_steps_align_to_onset(demo_build):
     windows, _, _, _ = demo_build
-    steps = variant.make_steps(windows, {"kind": "fixed", "hours": 4, "align_to_onset": True}, 48)
+    steps = variant.make_steps(
+        windows, {"kind": "fixed", "hours": 4, "align_to_onset": True}, 48
+    )
     inw = steps[steps["in_window"]]
-    assert (inw["t_end"] % 4 == 0).all()                       # every step ends on the 4 h grid
-    assert (inw["t_end"] - inw["t_start"] <= 4).all() and (inw["t_end"] - inw["t_start"] < 4).any()   # short first steps
-    free = variant.make_steps(windows, {"kind": "fixed", "hours": 4, "align_to_onset": False}, 48)
+    # every step ends on the 4 h grid
+    assert (inw["t_end"] % 4 == 0).all()
+    # short first steps
+    assert (inw["t_end"] - inw["t_start"] <= 4).all() and (
+        inw["t_end"] - inw["t_start"] < 4
+    ).any()
+    free = variant.make_steps(
+        windows, {"kind": "fixed", "hours": 4, "align_to_onset": False}, 48
+    )
     first = free[free["in_window"]].groupby("stay_id")["t_start"].min()
     assert first.equals(windows.set_index("stay_id")["t0"].reindex(first.index))
     with pytest.raises(ValueError):
@@ -78,6 +109,7 @@ def test_four_hour_steps_align_to_onset(demo_build):
 
 
 # --- state ----------------------------------------------------------------------------
+
 
 def test_state_flags_caps_and_seeding(demo_build, demo):
     _, steps, state, _ = demo_build
@@ -93,45 +125,63 @@ def test_state_flags_caps_and_seeding(demo_build, demo):
             assert state.loc[flag == 1, c].notna().all(), c
             assert flag.sum() > 0 or c not in draft, f"{c} never measured on demo"
     cap = vcfg["state"]["carry_forward_hours"]["vitals"]
-    for _, g in state.groupby("stay_id"):   # after `cap` unmeasured hours the value is NaN again
+    # after `cap` unmeasured hours the value is NaN again
+    for _, g in state.groupby("stay_id"):
         run = 0
-        for measured, value in zip(g["heart_rate_measured"], g["heart_rate"]):
+        for measured, value in zip(
+            g["heart_rate_measured"], g["heart_rate"], strict=True
+        ):
             run = 0 if measured else run + 1
             if run > cap:
                 assert np.isnan(value)
     # lookback steps seed the first in-window rows
-    unseeded = variant.summarise_state(demo.readings, steps[steps["in_window"]], cfg, vcfg)
-    cols = [c for c in state.columns if c not in ("stay_id", "k", "t_start", "t_end") and not c.endswith(observations.MEASURED_SUFFIX)]
+    unseeded = variant.summarise_state(
+        demo.readings, steps[steps["in_window"]], cfg, vcfg
+    )
+    cols = [
+        c
+        for c in state.columns
+        if c not in ("stay_id", "k", "t_start", "t_end")
+        and not c.endswith(observations.MEASURED_SUFFIX)
+    ]
     assert state[cols].notna().sum().sum() > unseeded[cols].notna().sum().sum()
 
 
 def test_summary_rule_override_changes_values(demo_build, demo):
     windows, _, _, _ = demo_build
     cfg = demo.cfg
-    steps = variant.make_steps(windows, {"kind": "fixed", "hours": 4}, cfg["observations"]["lookback_hours"])
+    steps = variant.make_steps(
+        windows, {"kind": "fixed", "hours": 4}, cfg["observations"]["lookback_hours"]
+    )
     v = copy.deepcopy(demo.vcfg)
-    v["state"]["aggregate"] = "mean"           # the whole 4 h step, so several readings per step
+    # the whole 4 h step, so several readings per step
+    v["state"]["aggregate"] = "mean"
     base = variant.summarise_state(demo.readings, steps, cfg, v)
-    v["state"]["summary"] = {"gcs": "mean"}    # instead of the mode config worst-in-step rule
+    # instead of the mode config worst-in-step rule
+    v["state"]["summary"] = {"gcs": "mean"}
     other = variant.summarise_state(demo.readings, steps, cfg, v)
     a, b = base["gcs"].fillna(-1), other["gcs"].fillna(-1)
-    assert len(a) == len(b) and not np.allclose(a, b) and (b >= a - 1e-9).all()   # mean >= min
+    # mean >= min
+    assert len(a) == len(b) and not np.allclose(a, b) and (b >= a - 1e-9).all()
 
 
 def test_state_aggregate_over_multi_hour_steps(demo_build, demo):
     windows, _, _, _ = demo_build
     cfg, vcfg = demo.cfg, demo.vcfg
-    steps = variant.make_steps(windows, {"kind": "fixed", "hours": 4}, cfg["observations"]["lookback_hours"])
+    steps = variant.make_steps(
+        windows, {"kind": "fixed", "hours": 4}, cfg["observations"]["lookback_hours"]
+    )
     out = {}
     for rule in variant.STATE_AGGREGATES:
         v = copy.deepcopy(vcfg)
         v["state"]["aggregate"] = rule
         out[rule] = variant.summarise_state(demo.readings, steps, cfg, v)
-    f, m, l = out["first"], out["mean"], out["last"]
-    assert len(f) == len(m) == len(l)
+    f, m, last = out["first"], out["mean"], out["last"]
+    assert len(f) == len(m) == len(last)
     assert not np.allclose(f["heart_rate"].fillna(-1), m["heart_rate"].fillna(-1))
-    assert not np.allclose(f["heart_rate"].fillna(-1), l["heart_rate"].fillna(-1))
-    assert f["lactate_measured"].equals(m["lactate_measured"])   # flags cover the whole step whatever the rule
+    assert not np.allclose(f["heart_rate"].fillna(-1), last["heart_rate"].fillna(-1))
+    # flags cover the whole step whatever the rule
+    assert f["lactate_measured"].equals(m["lactate_measured"])
     with pytest.raises(ValueError):
         v = copy.deepcopy(vcfg)
         v["state"]["aggregate"] = "median"
@@ -141,19 +191,39 @@ def test_state_aggregate_over_multi_hour_steps(demo_build, demo):
 def test_four_hour_flags_mean_measured_anywhere_in_step(demo_build, demo):
     windows, _, hourly, _ = demo_build
     cfg = demo.cfg
-    steps = variant.make_steps(windows, {"kind": "fixed", "hours": 4}, cfg["observations"]["lookback_hours"])
+    steps = variant.make_steps(
+        windows, {"kind": "fixed", "hours": 4}, cfg["observations"]["lookback_hours"]
+    )
     agg = variant.summarise_state(demo.readings, steps, cfg, demo.vcfg)
-    expected = hourly.assign(step=np.floor(hourly["t_start"] / 4)).groupby(["stay_id", "step"])["lactate_measured"].max()
-    got = agg.assign(step=np.floor(agg["t_start"] / 4)).set_index(["stay_id", "step"])["lactate_measured"]
-    assert got.sort_index().equals(expected.sort_index().astype(got.dtype)) and got.sum() > 0
+    expected = (
+        hourly.assign(step=np.floor(hourly["t_start"] / 4))
+        .groupby(["stay_id", "step"])["lactate_measured"]
+        .max()
+    )
+    got = agg.assign(step=np.floor(agg["t_start"] / 4)).set_index(["stay_id", "step"])[
+        "lactate_measured"
+    ]
+    assert (
+        got.sort_index().equals(expected.sort_index().astype(got.dtype))
+        and got.sum() > 0
+    )
 
 
 def test_select_features_subset_and_unknown(demo_build, demo):
     _, _, state, _ = demo_build
     full = variant.context_and_static(demo.intervals, demo.cohort, state)
     sub = variant.select_features(full, ["lactate", "heart_rate", "age"], flags=True)
-    assert list(sub.columns) == ["stay_id", "k", "t_start", "t_end", "heart_rate", "heart_rate_measured",
-                                 "lactate", "lactate_measured", "age"]   # file order
+    assert list(sub.columns) == [
+        "stay_id",
+        "k",
+        "t_start",
+        "t_end",
+        "heart_rate",
+        "heart_rate_measured",
+        "lactate",
+        "lactate_measured",
+        "age",
+    ]  # file order
     assert variant.select_features(full, None, True) is full
     assert full[["age", "female", "vent_invasive", "charlson"]].notna().all().all()
     with pytest.raises(ValueError):
@@ -162,20 +232,33 @@ def test_select_features_subset_and_unknown(demo_build, demo):
 
 # --- actions --------------------------------------------------------------------------
 
+
 def test_hourly_actions_match_the_doses_view(demo_build, demo):
     _, steps, _, actions = demo_build
     dos, vcfg = demo.doses, demo.vcfg
-    m = actions.rename(columns={"t_start": "hour"}).merge(dos, on=["stay_id", "hour"], suffixes=("", "_h"))
+    m = actions.rename(columns={"t_start": "hour"}).merge(
+        dos, on=["stay_id", "hour"], suffixes=("", "_h")
+    )
     assert len(m) == len(actions)
     assert np.allclose(m[schema.VASO_RAW], m[schema.VASO_RAW + "_h"])
-    assert np.allclose(m[schema.FLUID_RAW], m[vcfg["actions"]["fluid"]["source"]].sum(axis=1))
+    assert np.allclose(
+        m[schema.FLUID_RAW], m[vcfg["actions"]["fluid"]["source"]].sum(axis=1)
+    )
     with_blood = copy.deepcopy(vcfg["actions"])
     with_blood["fluid"]["source"].append("fluid_blood")
-    more = variant.summarise_actions(demo.intervals, steps[steps["in_window"]], with_blood)
+    more = variant.summarise_actions(
+        demo.intervals, steps[steps["in_window"]], with_blood
+    )
     assert more[schema.FLUID_RAW].sum() > actions[schema.FLUID_RAW].sum()
     with pytest.raises(ValueError):
-        variant.summarise_actions(demo.intervals, steps, {"vaso": {"source": ["nope"], "aggregate": "max"},
-                                                          "fluid": vcfg["actions"]["fluid"]})
+        variant.summarise_actions(
+            demo.intervals,
+            steps,
+            {
+                "vaso": {"source": ["nope"], "aggregate": "max"},
+                "fluid": vcfg["actions"]["fluid"],
+            },
+        )
     with pytest.raises(ValueError):
         bad = copy.deepcopy(vcfg["actions"])
         bad["vaso"]["aggregate"] = "min"
@@ -186,28 +269,46 @@ def test_four_hour_actions_sum_and_max_the_hourly_ones(demo_build, demo):
     windows, _, _, hourly = demo_build
     steps = variant.make_steps(windows, {"kind": "fixed", "hours": 4}, 0)
     four = variant.summarise_actions(demo.intervals, steps, demo.vcfg["actions"])
-    expected = hourly.assign(step=np.floor(hourly["t_start"] / 4)).groupby(["stay_id", "step"]).agg(
-        fluid=(schema.FLUID_RAW, "sum"), vaso=(schema.VASO_RAW, "max"))
-    got = four.assign(step=np.floor(four["t_start"] / 4)).set_index(["stay_id", "step"]).reindex(expected.index)
-    assert np.allclose(got[schema.FLUID_RAW], expected["fluid"]) and np.allclose(got[schema.VASO_RAW], expected["vaso"])
+    expected = (
+        hourly.assign(step=np.floor(hourly["t_start"] / 4))
+        .groupby(["stay_id", "step"])
+        .agg(fluid=(schema.FLUID_RAW, "sum"), vaso=(schema.VASO_RAW, "max"))
+    )
+    got = (
+        four.assign(step=np.floor(four["t_start"] / 4))
+        .set_index(["stay_id", "step"])
+        .reindex(expected.index)
+    )
+    assert np.allclose(got[schema.FLUID_RAW], expected["fluid"]) and np.allclose(
+        got[schema.VASO_RAW], expected["vaso"]
+    )
 
 
 # --- bins -----------------------------------------------------------------------------
+
 
 def test_bins_and_action_index(demo_build, demo):
     _, _, _, actions = demo_build
     bins = variant.fit_bins(actions, demo.vcfg)
     ac = variant.apply_bins(actions, bins)
     n_fluid = bins["n_bins"]["fluid"]
-    for col, raw, n in ((schema.VASO_BIN, schema.VASO_RAW, schema.N_VASO_BINS),
-                        (schema.FLUID_BIN, schema.FLUID_RAW, schema.N_FLUID_BINS)):
+    for col, raw, n in (
+        (schema.VASO_BIN, schema.VASO_RAW, schema.N_VASO_BINS),
+        (schema.FLUID_BIN, schema.FLUID_RAW, schema.N_FLUID_BINS),
+    ):
         assert ac[col].between(0, n - 1).all()
         assert ((ac[raw] == 0) == (ac[col] == 0)).all(), col
-        assert set(ac.loc[ac[raw] > 0, col]) == set(range(1, n)), f"{col}: some non-zero level unused"
+        assert set(ac.loc[ac[raw] > 0, col]) == set(range(1, n)), (
+            f"{col}: some non-zero level unused"
+        )
         edges = bins["edges"][raw]
-        assert len(edges) == n - 2 and all(a < b for a, b in zip(edges, edges[1:]))
-    expected = ac[schema.VASO_BIN].astype(int) * n_fluid + ac[schema.FLUID_BIN].astype(int)
-    assert (ac[schema.ACTION] == expected).all() and ac[schema.ACTION].between(0, schema.N_ACTIONS - 1).all()
+        assert len(edges) == n - 2 and all(a < b for a, b in pairwise(edges))
+    expected = ac[schema.VASO_BIN].astype(int) * n_fluid + ac[schema.FLUID_BIN].astype(
+        int
+    )
+    assert (ac[schema.ACTION] == expected).all() and ac[schema.ACTION].between(
+        0, schema.N_ACTIONS - 1
+    ).all()
     # a value sitting on an edge stays in the lower bin even if it moves by float noise
     on_edge = actions.copy()
     on_edge[schema.FLUID_RAW] = bins["edges"][schema.FLUID_RAW][1] * (1 + 1e-15)
@@ -218,7 +319,11 @@ def test_bins_and_action_index(demo_build, demo):
 
 def test_load_variant_and_hash():
     vcfg = config.load_variant("default")
-    assert vcfg["name"] == "default" and vcfg["step"] == {"kind": "fixed", "hours": 1, "align_to_onset": True}
+    assert vcfg["name"] == "default" and vcfg["step"] == {
+        "kind": "fixed",
+        "hours": 1,
+        "align_to_onset": True,
+    }
     h = config.variant_hash(vcfg)
     assert len(h) == 12 and h == config.variant_hash(config.load_variant("default"))
     changed = copy.deepcopy(vcfg)

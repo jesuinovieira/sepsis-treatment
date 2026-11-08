@@ -7,6 +7,7 @@ time, the Sepsis-3 time zero. Writes one row per included stay to
 ``cohort.parquet`` and aggregate counts to ``cohort_summary.json``. No patient
 level data goes in the summary.
 """
+
 from __future__ import annotations
 
 import json
@@ -23,11 +24,24 @@ COHORT_FILE = "cohort.parquet"
 SUMMARY_FILE = "cohort_summary.json"
 
 COHORT_COLUMNS = [
-    "subject_id", "hadm_id", "stay_id", "gender", "age",
-    "admittime", "dischtime", "deathtime", "dod", "icu_intime", "icu_outtime",
-    "onset_time", "sofa_time", "sofa_at_onset", "died_in_hospital",
-    "cmo_time",            # first comfort-measures-only order, NaT when none
-    "height", "charlson",  # per-stay static facts for the state
+    "subject_id",
+    "hadm_id",
+    "stay_id",
+    "gender",
+    "age",
+    "admittime",
+    "dischtime",
+    "deathtime",
+    "dod",
+    "icu_intime",
+    "icu_outtime",
+    "onset_time",
+    "sofa_time",
+    "sofa_at_onset",
+    "died_in_hospital",
+    "cmo_time",  # first comfort-measures-only order, NaT when none
+    "height",
+    "charlson",  # per-stay static facts for the state
 ]
 
 _CANDIDATES_SQL = """
@@ -56,7 +70,9 @@ GROUP BY stay_id
 """
 
 
-def _apply_filters(df: pd.DataFrame, cmo: pd.DataFrame, cfg: dict[str, Any]) -> tuple[pd.DataFrame, dict[str, int]]:
+def _apply_filters(
+    df: pd.DataFrame, cmo: pd.DataFrame, cfg: dict[str, Any]
+) -> tuple[pd.DataFrame, dict[str, int]]:
     c = cfg["cohort"]
     tol = pd.Timedelta(hours=c["onset_max_hours_before_icu"])
 
@@ -67,10 +83,15 @@ def _apply_filters(df: pd.DataFrame, cmo: pd.DataFrame, cfg: dict[str, Any]) -> 
     if c["first_icu_stay_only"]:
         # mimic-code's first_icu_stay flag is per hospital admission; we want one
         # trajectory per patient, so keep the earliest Sepsis-3 stay per subject_id.
-        df = df.sort_values(["subject_id", "icu_intime"]).drop_duplicates("subject_id", keep="first")
+        df = df.sort_values(["subject_id", "icu_intime"]).drop_duplicates(
+            "subject_id", keep="first"
+        )
         counts["first_sepsis_icu_stay_per_patient"] = len(df)
 
-    df = df[(df["onset_time"] >= df["icu_intime"] - tol) & (df["onset_time"] <= df["icu_outtime"])]
+    df = df[
+        (df["onset_time"] >= df["icu_intime"] - tol)
+        & (df["onset_time"] <= df["icu_outtime"])
+    ]
     counts["onset_near_icu_stay"] = len(df)
 
     # The window of the stay a trajectory uses, and what to do with a comfort-care
@@ -93,14 +114,18 @@ def _summary(df: pd.DataFrame, counts: dict[str, int]) -> dict[str, Any]:
         "age_sd": round(float(df["age"].std()), 1),
         "female_fraction": round(float((df["gender"] == "F").mean()), 3),
         "in_hospital_mortality": round(float(df["died_in_hospital"].mean()), 3),
-        "onset_before_icu_admission_fraction": round(float((df["onset_time"] < df["icu_intime"]).mean()), 3),
+        "onset_before_icu_admission_fraction": round(
+            float((df["onset_time"] < df["icu_intime"]).mean()), 3
+        ),
         "sofa_at_onset_median": float(df["sofa_at_onset"].median()),
         "icu_hours_median": round(float(icu_hours.median()), 1),
         "comfort_care_order_fraction": round(float(df["cmo_time"].notna().mean()), 3),
     }
 
 
-def build_cohort(mode: paths.Mode, cfg: dict[str, Any]) -> tuple[pd.DataFrame, dict[str, Any]]:
+def build_cohort(
+    mode: paths.Mode, cfg: dict[str, Any]
+) -> tuple[pd.DataFrame, dict[str, Any]]:
     con = duckdb.connect(str(build_db.db_path(mode)), read_only=True)
     try:
         candidates = con.execute(_CANDIDATES_SQL).df()
@@ -111,7 +136,9 @@ def build_cohort(mode: paths.Mode, cfg: dict[str, Any]) -> tuple[pd.DataFrame, d
     return df, _summary(df, counts)
 
 
-def write_cohort(mode: paths.Mode, df: pd.DataFrame, summary: dict[str, Any]) -> tuple[Path, Path]:
+def write_cohort(
+    mode: paths.Mode, df: pd.DataFrame, summary: dict[str, Any]
+) -> tuple[Path, Path]:
     out = paths.processed_dir(mode)
     cohort_path, summary_path = out / COHORT_FILE, out / SUMMARY_FILE
     df.to_parquet(cohort_path, index=False)

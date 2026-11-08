@@ -1,9 +1,11 @@
 """Cohort stage runs on the demo and its output satisfies the invariants later stages rely on."""
+
+from itertools import pairwise
+
 import pandas as pd
 import pytest
 
-from sepsis_mpc import config
-from sepsis_mpc.data import build_db, cohort
+from sepsis_mpc.data import cohort
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +41,7 @@ def test_filters_hold(demo_cohort):
 def test_counts_monotone(demo_cohort):
     _, summary, _ = demo_cohort
     counts = list(summary["counts_after_each_filter"].values())
-    assert all(a >= b for a, b in zip(counts, counts[1:]))
+    assert all(a >= b for a, b in pairwise(counts))
 
 
 def test_summary_has_no_patient_rows(demo_cohort):
