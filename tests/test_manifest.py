@@ -81,7 +81,7 @@ def test_data_manifest_on_demo_is_stable():
     assert manifest.data_manifest("demo", other)["data_hash"] != m1["data_hash"]
 
 
-def test_run_lifecycle_and_results_table(tmp_path, monkeypatch):
+def test_run_manifest(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "OUTPUTS_ROOT", tmp_path / "outputs")
     monkeypatch.setattr(paths, "DATA_ROOT", tmp_path / "data")
     vdir = paths.variant_dir("demo", "toy")
@@ -101,10 +101,4 @@ def test_run_lifecycle_and_results_table(tmp_path, monkeypatch):
     m = json.loads((run / manifest.MANIFEST_FILE).read_text())
     assert (m["variant_hash"], m["data_hash"], m["seed"]) == ("v123", "d456", 0)
     assert (run / manifest.RUN_CONFIG_FILE).is_file()
-
-    manifest.finish_run(run, {"wis": 0.5})
-    unfinished = manifest.start_run("demo", "fqi", {}, seed=1)
-    df = manifest.collect_results("demo").set_index("name")
-    assert df.loc["cql", "wis"] == 0.5 and pd.isna(df.loc["fqi", "wis"])
-    assert df.loc["cql", "data_hash"] == "d456" and "repo" not in df.columns
-    assert unfinished.is_dir()
+    assert m["config_hash"] == manifest.short_hash({"alpha": 1.0})

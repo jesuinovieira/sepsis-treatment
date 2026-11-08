@@ -11,8 +11,7 @@ Three levels, each pointing at the one before:
   was built from, and the rows and SHA-256 of its output files.
 * ``outputs/<mode>/runs/<date>-<name>-<id>/manifest.json``, written by ``start_run``
   when a model is trained or evaluated: repo commit, ``uv.lock`` hash, seed, the
-  variant and ``data_hash`` it used, and its config hash. ``finish_run`` adds
-  ``metrics.json``; ``collect_results`` turns every run into one table.
+  variant and ``data_hash`` it used, and its config hash.
 
 ``data_hash`` identifies a shared layer by content: raw checksums, mimic-code commit,
 config hash and output hashes. The build time and the repo commit are recorded beside
@@ -31,7 +30,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 import pyarrow.parquet as pq
 import yaml
 
@@ -44,8 +42,6 @@ MIMIC_CODE_DIR = paths.REPO_ROOT / "third_party" / "mimic-code"
 # fully determined by the raw files and the mimic-code commit, both recorded.
 SKIP_OUTPUTS = {"mimic.duckdb", "mimic.duckdb.wal", MANIFEST_FILE}
 RUN_CONFIG_FILE = "config.yaml"
-METRICS_FILE = "metrics.json"
-RESULTS_FILE = "results.csv"
 _RUN_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -240,24 +236,3 @@ def start_run(
     (folder / RUN_CONFIG_FILE).write_text(yaml.safe_dump(cfg, sort_keys=False))
     (folder / MANIFEST_FILE).write_text(json.dumps(manifest, indent=2) + "\n")
     return folder
-
-
-def finish_run(folder: Path, metrics: dict[str, float]) -> Path:
-    """Write the run's final metrics (aggregates only, never per-patient values)."""
-    out = folder / METRICS_FILE
-    out.write_text(json.dumps(metrics, indent=2) + "\n")
-    return out
-
-
-def collect_results(mode: paths.Mode) -> pd.DataFrame:
-    """One row per run: its manifest fields and its metrics (NaN when unfinished)."""
-    rows = []
-    for f in sorted(paths.outputs_dir(mode, "runs").glob(f"*/{MANIFEST_FILE}")):
-        m = json.loads(f.read_text())
-        repo = m.pop("repo") or {}
-        row = {**m, "commit": repo.get("commit"), "dirty": repo.get("dirty")}
-        metrics = f.parent / METRICS_FILE
-        if metrics.is_file():
-            row.update(json.loads(metrics.read_text()))
-        rows.append(row)
-    return pd.DataFrame(rows)

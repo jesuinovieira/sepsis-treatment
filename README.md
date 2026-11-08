@@ -58,20 +58,20 @@ uv run pytest
 Formatting (`ruff`) and type checks (`ty`) are run by the coding agent before it commits; see
 `CLAUDE.md`.
 
-## Runs and results
+## Runs
 
-Every training or evaluation run gets its own folder, so any number on the poster traces back
-to the code, environment and dataset that produced it:
+Every training or evaluation run gets its own folder with a manifest (commit, `uv.lock`
+hash, seed, config, and the variant and data hashes it used), so we always know how a model
+was run:
 
 ```python
 from sepsis_mpc import manifest
-run = manifest.start_run("demo", "cql", cfg, variant="default", seed=0)   # outputs/demo/runs/<date>-cql-<id>/
-...                                                                       # save checkpoints and figures in run/
-manifest.finish_run(run, {"wis": 0.42})                                   # aggregate metrics only
-```
 
-`uv run python scripts/collect_results.py --data demo` gathers every run into
-`outputs/demo/results.csv`; tables and figures are made from that file, never by hand.
+run = manifest.start_run(
+    "demo", "cql", cfg, variant="default", seed=0
+)  # outputs/demo/runs/<date>-cql-<id>/
+...  # save checkpoints and outputs in run/
+```
 
 ## Layout
 
