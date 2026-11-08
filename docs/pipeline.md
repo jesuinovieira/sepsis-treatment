@@ -34,12 +34,12 @@ flowchart LR
 ## Run it on the demo
 
 ```
-python scripts/00_download_demo.py  --data demo
-python scripts/01_build_db.py       --data demo
-python scripts/02_extract_cohort.py --data demo
-python scripts/03_build_hourly.py   --data demo
-python scripts/04_build_variant.py  --data demo --variant default
-pytest
+uv run python scripts/00_download_demo.py  --data demo
+uv run python scripts/01_build_db.py       --data demo
+uv run python scripts/02_extract_cohort.py --data demo
+uv run python scripts/03_build_hourly.py   --data demo
+uv run python scripts/04_build_variant.py  --data demo --variant default
+uv run pytest
 ```
 
 Every script takes `--data demo|full`. Steps 00 to 03 read `configs/data/<mode>.yaml`.

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "sepsis_mpc"
 version = "0.0.1"
 description = "Receding-horizon control of ICU sepsis treatment with a pretrained EHR world model (IFT6162)"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
   "duckdb>=1.4,<2",
   "numpy>=1.26",
@@ -16,14 +16,33 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
-# Workstream 2 and 3 owners add their own extras here, e.g.
-# baselines = ["torch>=2.2", "scikit-learn>=1.4"]
-# ehr2path  = ["torch>=2.2", "transformers>=4.40", "peft>=0.10", "bitsandbytes>=0.43"]
+# Models (baselines, world models). Install with: uv sync --extra ml
+# PyPI torch already bundles CUDA on Linux (CUDA 13: needs NVIDIA driver >= 580
+# and a Turing-or-newer GPU, so not Mila's V100 nodes).
+ml = ["torch>=2.15,<3"]
+
+[dependency-groups]
+# Installed by default with `uv sync`; never shipped with the package.
+dev = ["pytest>=8", "ruff>=0.17", "ty>=0.0.99"]
 
 [tool.setuptools.packages.find]
 include = ["sepsis_mpc*"]
 
+# --- ruff ---------------------------------------------------------------------
+[tool.ruff]
+line-length = 88   # black's default
+extend-exclude = ["third_party"]
+
+[tool.ruff.lint]
+# pycodestyle errors, pyflakes, import order, modern syntax, common bugs.
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]   # the formatter owns line length; long strings/comments are fine
+
+# --- ty -----------------------------------------------------------------------
+[tool.ty.src]
+exclude = ["third_party"]
+
+# --- pytest -------------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # Short tracebacks: a failing assertion must not dump patient rows to the console.

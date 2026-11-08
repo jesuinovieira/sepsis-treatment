@@ -31,22 +31,32 @@ What the pipeline does, step by step, and what a variant can change: [`docs/pipe
 
 ## Setup
 
+Install [uv](https://docs.astral.sh/uv/) once (`curl -LsSf https://astral.sh/uv/install.sh | sh`), then:
+
 ```bash
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
-git submodule update --init                             # third_party/ (once added)
+uv sync                          # Python 3.12 + exact locked deps into .venv/
+uv sync --extra ml               # also torch (models; CUDA build on Linux)
+git submodule update --init      # third_party/
 ```
+
+`uv.lock` pins every package version, so all three of us and the cluster get the same
+environment. Add a dependency with `uv add <pkg>` (or `uv add --dev <pkg>`), never `pip install`,
+and commit the updated `uv.lock`. On Linux, PyPI torch bundles CUDA 13, which needs NVIDIA driver
+>= 580 and a Turing-or-newer GPU: on Mila, request any GPU except `v100`.
 
 Then, in pipeline order:
 
 ```bash
-python scripts/00_download_demo.py  --data demo   # open demo into data/demo/raw/
-python scripts/01_build_db.py       --data demo   # DuckDB + mimic-code concepts
-python scripts/02_extract_cohort.py --data demo
-python scripts/03_build_hourly.py   --data demo
-python scripts/04_build_variant.py  --data demo --variant default
-pytest
+uv run python scripts/00_download_demo.py  --data demo   # open demo into data/demo/raw/
+uv run python scripts/01_build_db.py       --data demo   # DuckDB + mimic-code concepts
+uv run python scripts/02_extract_cohort.py --data demo
+uv run python scripts/03_build_hourly.py   --data demo
+uv run python scripts/04_build_variant.py  --data demo --variant default
+uv run pytest
 ```
+
+Formatting (`ruff`) and type checks (`ty`) are run by the coding agent before it commits; see
+`CLAUDE.md`.
 
 ## Layout
 
