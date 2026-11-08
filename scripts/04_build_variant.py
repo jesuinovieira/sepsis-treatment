@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 
-from sepsis_mpc import config
+from sepsis_mpc import config, manifest
 from sepsis_mpc.data import cohort, facts, tuples
 
 
@@ -32,6 +32,8 @@ def main() -> None:
         f"{summary['n_stays']} stays, step {summary['step']}, "
         f"{summary['n_state_columns']} state columns, split {summary['stays_per_split']} -> {out}"
     )
+    out = manifest.write_variant_manifest(args.data, vcfg)
+    print(f"[04] manifest -> {out}")
 
 
 if __name__ == "__main__":

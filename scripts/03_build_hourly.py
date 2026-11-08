@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 
-from sepsis_mpc import config
+from sepsis_mpc import config, manifest
 from sepsis_mpc.data import cohort, doses, facts, observations
 
 
@@ -47,6 +47,9 @@ def main() -> None:
     signals = doses.signal_columns(cfg)
     positive = ", ".join(f"{c}>0 in {(dos[c] > 0).mean():.0%}" for c in signals)
     print(f"[03] doses: {len(signals)} signals ({positive}) -> {out}")
+
+    out, data_hash = manifest.write_data_manifest(args.data, cfg)
+    print(f"[03] manifest: data hash {data_hash} -> {out}")
 
 
 if __name__ == "__main__":

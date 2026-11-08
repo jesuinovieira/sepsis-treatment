@@ -80,6 +80,7 @@ Shared, in `data/<mode>/processed/`:
 | `intervals.parquet` | one row per infusion or status record: patient, signal, start, end, value |
 | `observations.parquet` | the readings per patient-hour; includes up to 48 hours before the window so step 04 can carry values forward into the first hours |
 | `doses.parquet` | the intervals per patient-hour: rates, volumes, flags |
+| `manifest.json` | provenance: raw-file checksums, mimic-code and repo commits, config hash, each output's rows and checksum, and the `data_hash` that names this build |
 
 Per variant, in `data/<mode>/processed/variants/<name>/`:
 
@@ -92,8 +93,10 @@ Per variant, in `data/<mode>/processed/variants/<name>/`:
 | `impute_medians.json` | the medians used to fill gaps |
 | `tuples_summary.json` | counts, split sizes, the variant's name and a hash of its config |
 | `variant.yaml` | a copy of the config that built this folder |
+| `manifest.json` | provenance: variant hash, the `data_hash` of the shared layer it was built from, repo commit, each output's rows and checksum |
 
-The hash is what lets a result say exactly which dataset it was trained on. Record it with
+The variant hash and the `data_hash` together say exactly which dataset a result was trained
+on: the variant hash alone does not change when the shared layer does. Record both with
 every result. The states and actions files are there to look at: open them to see what the
 variant's choices did before anything is binned.
 
