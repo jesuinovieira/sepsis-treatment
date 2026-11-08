@@ -1,0 +1,3 @@
+# Bulk formatting commits; git blame and GitHub skip these.
+# Locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+f0b51e758ff9bfefd75d9f1977953887b2702146
