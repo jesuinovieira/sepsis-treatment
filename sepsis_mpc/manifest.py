@@ -200,8 +200,8 @@ def start_run(
     seed: int | None = None,
 ) -> Path:
     """Create ``outputs/<mode>/runs/<date>-<name>-<id>/`` with the run's config and
-    manifest, and return the folder. Save checkpoints and figures inside it, then call
-    ``finish_run``. ``variant`` names the dataset the run trains or evaluates on."""
+    manifest, and return the folder. Save checkpoints and outputs inside it.
+    ``variant`` names the dataset the run trains or evaluates on."""
     if not _RUN_NAME.fullmatch(name):
         raise ValueError(
             f"run name must be lowercase letters, digits and dashes: {name!r}"
