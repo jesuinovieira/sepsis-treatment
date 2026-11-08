@@ -61,8 +61,19 @@ ever present on the cluster and the demo is the only data on laptops.
 - **Third-party code** (EHR2Path, SepsisAgent, mimic-code) is pinned as git submodules under
   `third_party/`, never copied in. Patches go in our own package.
 - **Tests** live in `tests/` and run with `pytest`. They use the demo data or synthetic data only.
-- **Commits.** Small, one topic each. Reference the workstream in the subject
-  (`data: ...`, `baseline: ...`, `ehr2path: ...`, `infra: ...`).
+- **Tooling.** `uv` for envs and deps: `uv add <pkg>` (or `uv add --dev`), commit `uv.lock`,
+  never `pip install`. Run everything through `uv run`.
+- **Lint and format are the agent's job, not the human's.** Before every commit, run
+  `uv run ruff format . && uv run ruff check --fix .` and fix what remains; never commit with
+  ruff failing. Every so often (and after larger changes) run `uv run ty check`: it is advisory,
+  so fix real bugs it finds (report them if the fix is not yours to make, e.g. another
+  workstream's code), ignore pandas false positives, and do not make the code worse to silence it.
+- **Commits** follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
+  `type(scope): subject`, with type `feat`, `fix`, `refactor`, `test`, `docs`, `style`, `build`
+  or `chore` and scope the workstream (`data`, `baselines`, `ehr2path`), omitted for repo-wide
+  changes. Subject in the imperative, lowercase, no period, as short as stays descriptive
+  (`feat(data): add event-clock steps`). A body only when the why is not obvious. Small, one
+  topic each.
 - **Decisions log.** Any gate outcome (port reproduces paper? counterfactual check passed?)
   and any change to the shared schema, cohort definition, action binning, or reward goes in
   `docs/decisions.md` with a date.
