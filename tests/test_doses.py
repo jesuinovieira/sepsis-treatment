@@ -1,70 +1,42 @@
-"""Doses stage aligns with the observations grid; the default variant composes and bins them 5 x 5."""
+"""Doses stage: the hourly view of the interval facts, aligned with the observations grid."""
 import numpy as np
 import pandas as pd
-import pytest
 
-from sepsis_mpc import config
-from sepsis_mpc.data import build_db, cohort, doses, observations, schema, variant
+from sepsis_mpc.data import doses, facts, observations, schema
 
 
-@pytest.fixture(scope="module")
-def demo_doses(demo):
-    composed = variant.compose_actions(demo.doses, demo.vcfg["actions"])
-    bins = variant.fit_bins(composed, demo.vcfg)
-    return variant.apply_bins(composed, bins), demo.doses, demo.obs, bins, demo.cfg
-
-
-def test_rows_align_with_trajectory_states(demo_doses):
-    _, dos, obs, _, _ = demo_doses
+def test_rows_align_with_trajectory_hours(demo):
+    dos, obs = demo.doses, demo.obs
     expected = obs.loc[obs[observations.IN_TRAJECTORY], observations.KEY_COLUMNS].reset_index(drop=True)
     pd.testing.assert_frame_equal(dos[observations.KEY_COLUMNS], expected)
 
 
-def test_signals_nonnegative_and_present(demo_doses):
-    _, dos, _, _, cfg = demo_doses
-    for c in doses.signal_columns(cfg):
-        assert dos[c].notna().all() and (dos[c] >= 0).all(), c
-    assert (dos[schema.VASO_RAW] > 0).any() and (dos["fluid_crystalloid"] > 0).any()
-    assert dos[schema.VASO_RAW].max() < 10           # mcg/kg/min; sanity bound
-    assert dos[doses.signal_columns(cfg)[1:]].sum(axis=1).max() < 10_000   # mL in one hour
-
-
-def test_new_signals_present_and_sane(demo_doses):
-    _, dos, _, _, cfg = demo_doses
+def test_signals_present_and_sane(demo):
+    dos, cfg = demo.doses, demo.cfg
     cols = doses.signal_columns(cfg)
     assert list(dos.columns) == observations.KEY_COLUMNS + cols
     assert cols[0] == schema.VASO_RAW and cols[-1] == doses.ANTIBIOTIC_COLUMN
+    for c in cols:
+        assert dos[c].notna().all() and (dos[c] >= 0).all(), c
+    assert (dos[schema.VASO_RAW] > 0).any() and (dos["fluid_crystalloid"] > 0).any()
     assert dos[doses.ANTIBIOTIC_COLUMN].isin([0, 1]).all() and dos[doses.ANTIBIOTIC_COLUMN].mean() > 0.3
-    assert (dos["vaso_norepinephrine"] > 0).any() and (dos["vaso_vasopressin"] > 0).any()
+    assert dos[schema.VASO_RAW].max() < 10            # mcg/kg/min; sanity bound
+    assert dos[[c for c in cols if c.startswith("fluid_")]].sum(axis=1).max() < 10_000   # mL in one hour
     # norepinephrine alone converts one-to-one, so the equivalent dose is at least its rate
-    only = dos[(dos["vaso_norepinephrine"] > 0) & (dos[[c for c in doses.vasoactive_columns(cfg) if c != "vaso_norepinephrine"]].sum(axis=1) == 0)]
-    assert len(only) > 0 and (only[schema.VASO_RAW] >= only["vaso_norepinephrine"] - 1e-3).all()   # equivalent dose is rounded to 4 decimals
+    others = [c for c in doses.vasoactive_columns(cfg) if c != "vaso_norepinephrine"]
+    only = dos[(dos["vaso_norepinephrine"] > 0) & (dos[others].sum(axis=1) == 0)]
+    assert len(only) > 0 and (only[schema.VASO_RAW] >= only["vaso_norepinephrine"] - 1e-3).all()
 
 
-def test_bins_and_action_index(demo_doses):
-    ac, _, _, bins, _ = demo_doses
-    n_fluid = bins["n_bins"]["fluid"]
-    for col, raw, n in ((schema.VASO_BIN, schema.VASO_RAW, schema.N_VASO_BINS),
-                        (schema.FLUID_BIN, schema.FLUID_RAW, schema.N_FLUID_BINS)):
-        assert ac[col].between(0, n - 1).all()
-        assert ((ac[raw] == 0) == (ac[col] == 0)).all(), col
-        assert set(ac.loc[ac[raw] > 0, col]) == set(range(1, n)), f"{col}: some non-zero level unused"
-    expected = ac[schema.VASO_BIN].astype(int) * n_fluid + ac[schema.FLUID_BIN].astype(int)
-    assert (ac[schema.ACTION] == expected).all()
-    assert ac[schema.ACTION].between(0, schema.N_ACTIONS - 1).all()
-
-
-def test_bin_edges_are_increasing_quantiles(demo_doses):
-    ac, _, _, bins, _ = demo_doses
-    for raw in variant.DOSE_COLUMNS:
-        edges = bins["edges"][raw]
-        assert len(edges) == schema.N_VASO_BINS - 2
-        assert all(a < b for a, b in zip(edges, edges[1:]))
-        nonzero = ac.loc[ac[raw] > 0, raw]
-        assert nonzero.min() <= edges[0] <= nonzero.max()
-
-
-def test_apply_bins_is_pure_and_reusable(demo_doses):
-    ac, _, _, bins, _ = demo_doses
-    again = variant.apply_bins(ac[observations.KEY_COLUMNS + variant.DOSE_COLUMNS], bins)
-    assert np.array_equal(again[schema.ACTION].to_numpy(), ac[schema.ACTION].to_numpy())
+def test_hourly_fluid_is_the_prorated_sum_of_intervals(demo):
+    """One hour's crystalloid volume equals the overlap-weighted sum of its interval records."""
+    dos, iv = demo.doses, demo.intervals
+    rec = iv[iv["signal"] == "fluid_crystalloid"]
+    hour = pd.Timedelta(hours=1)
+    sample = dos[dos["fluid_crystalloid"] > 0].head(50)
+    for row in sample.itertuples(index=False):
+        r = rec[(rec["stay_id"] == row.stay_id) & (rec["starttime"] < row.hour_start + hour) & (rec["endtime"] > row.hour_start)]
+        overlap = (np.minimum(r["endtime"], row.hour_start + hour) - np.maximum(r["starttime"], row.hour_start)).dt.total_seconds()
+        duration = np.maximum((r["endtime"] - r["starttime"]).dt.total_seconds(), 1)
+        assert np.isclose((r["value"] * overlap / duration).sum(), row.fluid_crystalloid)
+    assert facts.ANTIBIOTIC_SIGNAL in set(iv["signal"])

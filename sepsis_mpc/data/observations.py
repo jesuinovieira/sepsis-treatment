@@ -1,12 +1,12 @@
 """Hourly observations: one row per stay-hour with what was measured in that hour.
 
-A view of the facts (``facts.py``): the readings file summarised on a one-hour grid.
-For each cohort stay, hour ``h`` covers ``[window_start + h, window_start + h + 1)``.
-Rows run from ``observations.lookback_hours`` before the trajectory start to the last
-hour starting before ``min(window_end, icu_outtime)``. ``in_trajectory`` marks the rows
-that belong to the trajectory; the earlier rows exist only so a variant's carry-forward
-can seed its first rows. Hour numbering counts from ``window_start`` so ``h`` means the
-same time since onset for every stay.
+A view of the facts (``facts.py``): the readings file summarised on a one-hour grid over
+the whole ICU stay. Hour ``h`` covers ``[onset + h, onset + h + 1)``, negative before
+onset. Rows run from ``observations.lookback_hours`` before the first in-stay hour to the
+last hour starting before ICU discharge. ``in_trajectory`` marks the in-stay rows; the
+earlier ones exist so a carry-forward can seed its first rows. Variants do not read this
+file; they summarise the facts on their own clock (``variant.py``). It is here to look at
+and for the simulator, which works in hours.
 
 Each config group (``observations.groups``) names its columns and the rule that turns
 the hour's readings into one value: ``mean``, ``last`` (the value at the hour's latest
@@ -15,8 +15,7 @@ can also keep the hour's minimum of some columns as extra ``<column>_min`` colum
 Readings outside their plausible range were already dropped when the facts were built.
 NaN means nothing valid was measured.
 
-Nothing is carried forward here and there are no measured flags. How long a reading
-stays valid is a modelling choice, so it lives in the variant stage (``variant.py``).
+Nothing is carried forward here and there are no measured flags.
 Weight is the one exception, filled across the stay because it is quasi-static.
 """
 from __future__ import annotations
@@ -65,20 +64,20 @@ def feature_groups(cfg: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def hourly_grid(cohort: pd.DataFrame, lookback_hours: int) -> pd.DataFrame:
-    """One row per stay-hour. Includes ``lookback_hours`` before the trajectory start so
-    carry-forward can seed the first rows; ``in_trajectory`` marks the rows to keep."""
+    """One row per stay-hour over the ICU stay, hour ``h`` covering ``[onset + h, onset + h + 1)``
+    (negative before onset). Includes ``lookback_hours`` before the first in-stay hour so
+    carry-forward can seed the first rows; ``in_trajectory`` marks the in-stay rows."""
     hour = pd.Timedelta(hours=1)
-    end = cohort[["window_end", "icu_outtime"]].min(axis=1)
-    h_first = np.ceil((cohort["trajectory_start"] - cohort["window_start"]) / hour).astype(int)
-    h_last = np.ceil((end - cohort["window_start"]) / hour).astype(int) - 1
+    h_first = np.ceil((cohort["icu_intime"] - cohort["onset_time"]) / hour).astype(int)
+    h_last = np.ceil((cohort["icu_outtime"] - cohort["onset_time"]) / hour).astype(int) - 1
     frames = []
     for row, hf, hl in zip(cohort.itertuples(index=False), h_first, h_last):
         if hl < hf:
             continue
-        hours = np.arange(max(hf - lookback_hours, -lookback_hours), hl + 1)
+        hours = np.arange(hf - lookback_hours, hl + 1)
         frames.append(pd.DataFrame({
             "subject_id": row.subject_id, "hadm_id": row.hadm_id, "stay_id": row.stay_id,
-            "hour": hours, "hour_start": row.window_start + hours * hour,
+            "hour": hours, "hour_start": row.onset_time + hours * hour,
             IN_TRAJECTORY: hours >= hf,
         }))
     return pd.concat(frames, ignore_index=True)

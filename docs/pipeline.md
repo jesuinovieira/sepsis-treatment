@@ -53,16 +53,16 @@ Step 04 also reads `configs/variants/<name>.yaml`.
 | 01 | Database | Loads every CSV into one DuckDB file and runs the mimic-code recipes, the community's standard way of turning raw charting into clean tables. | `data/build_db.py` |
 | 02 | Cohort | Picks the patients: adults with Sepsis-3 sepsis, first ICU stay, a 72 h window starting 24 h before onset, no switch to comfort care inside it. | `data/cohort.py` |
 | 03 | Facts | Every measurement with its timestamp (`readings.parquet`) and every infusion or status record with its start and end (`intervals.parquet`), over the whole ICU stay plus 48 h before admission. Impossible readings are dropped here. | `data/facts.py` |
-| 03 | Hourly views | The facts summarised per patient-hour: what was measured (`observations.parquet`, about 100 columns) and what was given (`doses.parquet`, 13 signals). Each measurement type has its own hourly rule: average for monitored vitals, latest value for labs, worst value for the coma score, total for urine. Empty cell = nothing measured. Today these cover the 72 h window; the window becomes a variant choice in the next step. | `data/observations.py`, `data/doses.py` |
+| 03 | Hourly views | The facts summarised per patient-hour: what was measured (`observations.parquet`, about 100 columns) and what was given (`doses.parquet`, 13 signals). Each measurement type has its own hourly rule: average for monitored vitals, latest value for labs, worst value for the coma score, total for urine. Empty cell = nothing measured. They cover the whole stay, hours counted from sepsis onset. Variants do not read them; they summarise the facts on their own clock. | `data/observations.py`, `data/doses.py` |
 | 04 | Variant | Turns the facts into one learning problem, see below. | `data/variant.py`, `data/tuples.py`, `data/rewards.py` |
 
 Step 04, in order:
 
-1. Give each patient to train, validation or test. Same split for every variant.
-2. Carry each measurement forward into empty hours, for a limited time that depends on its type. Mark each value as measured or carried.
-3. Keep only the measurements this variant uses as state.
-4. Build the two actions by adding up the chosen dose columns.
-5. Group hours into decision steps if the step is longer than an hour.
+1. Pick the part of each stay to use (the window), and drop or cut the stays with a comfort-care order, as the variant says.
+2. Lay the clock over it: fixed steps of so many hours, aligned to onset. Event steps come next.
+3. Give each patient to train, validation or test. Same split for every variant.
+4. Summarise the readings in each step with one rule per measurement type, carry values forward into empty steps for a limited time, and mark each value as measured or carried.
+5. Keep only the measurements this variant uses as state. Build the two actions from the interval records over each step.
 6. Sort each dose into bins, zero plus quantiles, with the cut points chosen on training patients only. Combine the two into one action number.
 7. Add the reward: zero every step, plus or minus one (or the chosen scale) at the end.
 8. Fill remaining empty state cells with the training median.
@@ -86,31 +86,33 @@ Per variant, in `data/<mode>/processed/variants/<name>/`:
 | File | What |
 |---|---|
 | `tuples.parquet` | one row per decision step; columns fixed by `sepsis_mpc/data/schema.py` |
-| `states.parquet` | hourly states after carry-forward, flags and feature selection, before steps and bins |
-| `actions.parquet` | hourly, the two composed doses before steps and bins |
+| `states.parquet` | one row per step: the state after summarising, carry-forward, flags and feature selection, before bins |
+| `actions.parquet` | one row per step: the two composed doses before bins |
 | `action_bins.json` | the bin cut points, fitted on training patients |
 | `impute_medians.json` | the medians used to fill gaps |
 | `tuples_summary.json` | counts, split sizes, the variant's name and a hash of its config |
 | `variant.yaml` | a copy of the config that built this folder |
 
 The hash is what lets a result say exactly which dataset it was trained on. Record it with
-every result. The two hourly files are there to look at: open them to see what the variant's
-choices did before anything is grouped or binned.
+every result. The states and actions files are there to look at: open them to see what the
+variant's choices did before anything is binned.
 
 Demo, `default` variant: 47 stays, 2,080 rows, 88 state columns.
 
 ## What a variant can change
 
-Everything in `configs/variants/<name>.yaml`. The `default` variant uses the 46 draft
-features, hourly steps, the AI Clinician's 5 x 5 action grid and a +1 / -1 reward.
+Everything in `configs/variants/<name>.yaml`. The `default` variant uses the AI Clinician's
+72 h window, hourly steps, the 46 draft features, the 5 x 5 action grid and a +1 / -1 reward.
 
 | Key | Choice |
 |---|---|
-| `step_hours` | length of a decision step |
+| `window` | which part of the stay: start and end in hours since onset (null = the whole stay), and what a comfort-care order does |
+| `step` | the clock: fixed steps of `hours`, aligned to onset; event steps to come |
 | `state.features` | which measurements are state (null = all of them) |
 | `state.carry_forward_hours` | per measurement type, how long a value stays valid |
 | `state.measured_flags` | keep a measured / carried mark per feature |
-| `state.aggregate` | state of a multi-hour step: its first, mean or last hour |
+| `state.aggregate` | state of a multi-hour step: its first hour, the whole step, or its last hour |
+| `state.summary` | per-type rule overrides for turning readings into a step value |
 | `state.impute` | fill gaps with the training median, or leave them |
 | `actions.vaso`, `actions.fluid` | which dose columns add up to each action, how they aggregate over a step, how many bins |
 | `reward.outcome`, `reward.scale` | what decides the sign, and its size |
@@ -148,7 +150,7 @@ checked against its supplement yet.
 
 ## Not yet done
 
-- Event-based steps (agreed 2026-11-08, `docs/decisions.md`): the window and the clock become variant choices, then event steps with a `dt_hours` column. The facts files are in place; the rest follows on this branch.
+- Event steps with a `dt_hours` column (agreed 2026-11-08, `docs/decisions.md`). The facts, the window and the fixed clock are in place; event steps follow on this branch.
 - The decisions of 2026-11-05: a 4 h, +/-100 variant as the baseline default; state scaling fitted on train; action components with the action count read from the bins (**schema**); the rule for expanding a step action back into hourly doses for the simulator.
 - Download EHR2Path's `precomputed_data.zip` and point `split.released_lists` at it.
 - Cluster run list for the full data (humans only).

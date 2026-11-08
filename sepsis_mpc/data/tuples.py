@@ -6,9 +6,9 @@ Steps, in ``build_tuples``:
    released lists when ``split.released_lists`` names the unzipped ``precomputed_data``
    folder of its ``data`` release, else (and for subjects absent from the lists) a
    seeded hash split with the fractions in ``split.fallback``.
-2. Variant choices (``variant.py``): carry observations forward, keep the chosen
-   features, compose the two doses from the hourly signals, aggregate to the decision
-   step (``step_hours``).
+2. Variant choices (``variant.py``): the window of the stay, the clock, the readings
+   summarised and carried forward per step, the chosen features, the two doses
+   composed from the interval signals.
 3. Fit the action bin edges on training rows only, apply them to every row.
 4. Rewards and ``done`` on the last step of each stay.
 5. Optionally fill remaining NaN state features with the training-split median
@@ -35,11 +35,11 @@ import pandas as pd
 import yaml
 
 from sepsis_mpc import config, paths
-from sepsis_mpc.data import observations, rewards, schema, variant
+from sepsis_mpc.data import rewards, schema, variant
 
 TUPLES_FILE = "tuples.parquet"
-STATES_FILE = "states.parquet"      # hourly, after carry-forward and selection, before steps
-ACTIONS_FILE = "actions.parquet"    # hourly, the two composed doses, before steps and bins
+STATES_FILE = "states.parquet"      # per step, after carry-forward and selection, before bins
+ACTIONS_FILE = "actions.parquet"    # per step, the two composed doses, before bins
 SUMMARY_FILE = "tuples_summary.json"
 MEDIANS_FILE = "impute_medians.json"
 VARIANT_FILE = "variant.yaml"
@@ -127,9 +127,9 @@ def apply_medians(df: pd.DataFrame, medians: dict[str, float]) -> pd.DataFrame:
 # --- build ----------------------------------------------------------------------------
 
 class VariantBuild(NamedTuple):
-    """What one variant build produces. ``states`` and ``actions`` are the hourly
-    intermediates (after carry-forward, selection and composition, before the step
-    aggregation and the bins), kept so a variant's choices can be inspected."""
+    """What one variant build produces. ``states`` and ``actions`` are the per-step
+    intermediates (after summarising, carry-forward, selection and composition, before
+    the bins), kept so a variant's choices can be inspected."""
     tuples: pd.DataFrame
     bins: dict[str, Any]
     medians: dict[str, float] | None
@@ -138,27 +138,36 @@ class VariantBuild(NamedTuple):
     actions: pd.DataFrame
 
 
-def build_tuples(cohort: pd.DataFrame, hourly_obs: pd.DataFrame, hourly_doses: pd.DataFrame,
+def build_tuples(cohort: pd.DataFrame, readings: pd.DataFrame, intervals: pd.DataFrame,
                  cfg: dict[str, Any], vcfg: dict[str, Any]) -> VariantBuild:
-    """Build variant ``vcfg`` on the shared layer ``cfg``. ``hourly_obs`` and
-    ``hourly_doses`` are the files the observations and doses stages wrote."""
+    """Build variant ``vcfg`` on the shared layer ``cfg`` from the facts files."""
     scfg, acfg, rcfg = vcfg["state"], vcfg["actions"], vcfg["reward"]
-    step_hours = int(vcfg["step_hours"])
     flags = bool(scfg.get("measured_flags", True))
+    lookback = int(cfg["observations"]["lookback_hours"])
 
-    split, sources = assign_split(cohort, cfg)
-    meta = cohort[[schema.STAY_ID, schema.DIED_IN_HOSPITAL]].assign(**{schema.SPLIT: split.values})
+    windows = variant.stay_windows(cohort, vcfg.get("window") or {})
+    coh = cohort[cohort["stay_id"].isin(windows["stay_id"])]
+    split, sources = assign_split(coh, cfg)
+    meta = coh[[schema.STAY_ID, schema.DIED_IN_HOSPITAL]].assign(**{schema.SPLIT: split.values})
 
-    st = variant.carry_forward(hourly_obs, observations.feature_groups(cfg), scfg["carry_forward_hours"], flags)
+    steps = variant.make_steps(windows, vcfg["step"], lookback)
+    st = variant.summarise_state(readings, steps, cfg, vcfg)
+    st = variant.context_and_static(intervals, coh, st)
     st = variant.select_features(st, scfg.get("features"), flags)
-    ac = variant.compose_actions(hourly_doses, acfg)
-    dose_rules = {k: acfg[k]["aggregate"] for k in ("vaso", "fluid")}
-    df = variant.aggregate_steps(st, ac, step_hours, scfg.get("aggregate", "first"), dose_rules)
-    df = df.merge(meta, on=schema.STAY_ID, how="left")
+    in_window = steps[steps["in_window"]]
+    ac = variant.summarise_actions(intervals, in_window, acfg)
+    keys = ["stay_id", "k", "t_start", "t_end"]
+    df = st.merge(ac, on=keys, how="left").merge(meta, on=schema.STAY_ID, how="left")
+    assert df[variant.DOSE_COLUMNS].notna().all().all(), "doses must cover every step"
+    df = df.rename(columns={"t_start": schema.HOUR}).drop(columns=["k", "t_end"])
+    df[schema.SUBJECT_ID] = df[schema.STAY_ID].map(coh.set_index(schema.STAY_ID)[schema.SUBJECT_ID])
+    if np.allclose(df[schema.HOUR], np.round(df[schema.HOUR])):
+        df[schema.HOUR] = np.round(df[schema.HOUR]).astype(int)
+    df = df.sort_values([schema.STAY_ID, schema.HOUR]).reset_index(drop=True)
 
     train = df[schema.SPLIT] == "train"
     bins = variant.fit_bins(df[train], vcfg)
-    bins.update({"fitted_on": "train", "decision_step_hours": step_hours})
+    bins.update({"fitted_on": "train", "step": vcfg["step"]})
     df = variant.apply_bins(df, bins)
     df = rewards.add_rewards(df, rcfg)
 
@@ -175,16 +184,16 @@ def build_tuples(cohort: pd.DataFrame, hourly_obs: pd.DataFrame, hourly_doses: p
     df = df[fixed + schema.state_columns(df.columns)].reset_index(drop=True)
     df[schema.DIED_IN_HOSPITAL] = df[schema.DIED_IN_HOSPITAL].astype(np.int8)
     summary = {"variant": vcfg["name"], "variant_hash": config.variant_hash(vcfg)}
-    summary.update(_summary(df, sources, step_hours))
+    summary.update(_summary(df, sources, vcfg["step"]))
     return VariantBuild(df, bins, medians, summary, st, ac)
 
 
-def _summary(df: pd.DataFrame, sources: dict[str, int], step_hours: int) -> dict[str, Any]:
+def _summary(df: pd.DataFrame, sources: dict[str, int], step: dict[str, Any]) -> dict[str, Any]:
     per_stay = df.groupby(schema.STAY_ID)
     steps = per_stay.size()
     by_split = df.drop_duplicates(schema.STAY_ID).groupby(schema.SPLIT)
     return {
-        "decision_step_hours": step_hours,
+        "step": step,
         "n_rows": int(len(df)),
         "n_stays": int(df[schema.STAY_ID].nunique()),
         "n_state_columns": len(schema.state_columns(df.columns)),

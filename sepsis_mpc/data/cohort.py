@@ -1,4 +1,4 @@
-"""Cohort stage: Sepsis-3 ICU stays with a 72 h window anchored at sepsis onset.
+"""Cohort stage: Sepsis-3 ICU stays, whole stay, anchored at sepsis onset.
 
 Reads the mimic-code derived tables in ``mimic.duckdb`` (``sepsis3``,
 ``icustay_detail``, ``code_status``) and applies the filters from the config
@@ -25,8 +25,7 @@ SUMMARY_FILE = "cohort_summary.json"
 COHORT_COLUMNS = [
     "subject_id", "hadm_id", "stay_id", "gender", "age",
     "admittime", "dischtime", "deathtime", "dod", "icu_intime", "icu_outtime",
-    "onset_time", "sofa_time", "sofa_at_onset", "window_start", "window_end",
-    "trajectory_start", "died_in_hospital",
+    "onset_time", "sofa_time", "sofa_at_onset", "died_in_hospital",
     "cmo_time",            # first comfort-measures-only order, NaT when none
     "height", "charlson",  # per-stay static facts for the state
 ]
@@ -59,8 +58,6 @@ GROUP BY stay_id
 
 def _apply_filters(df: pd.DataFrame, cmo: pd.DataFrame, cfg: dict[str, Any]) -> tuple[pd.DataFrame, dict[str, int]]:
     c = cfg["cohort"]
-    before = pd.Timedelta(hours=c["window_hours_before_onset"])
-    after = pd.Timedelta(hours=c["window_hours"] - c["window_hours_before_onset"])
     tol = pd.Timedelta(hours=c["onset_max_hours_before_icu"])
 
     counts = {"sepsis3": len(df)}
@@ -76,19 +73,10 @@ def _apply_filters(df: pd.DataFrame, cmo: pd.DataFrame, cfg: dict[str, Any]) -> 
     df = df[(df["onset_time"] >= df["icu_intime"] - tol) & (df["onset_time"] <= df["icu_outtime"])]
     counts["onset_near_icu_stay"] = len(df)
 
-    df = df.assign(window_start=df["onset_time"] - before, window_end=df["onset_time"] + after)
-    # Hours before ICU admission have no vitals and no infusion records, so a
-    # trajectory starts at ICU admission when onset preceded it. Hour numbering
-    # still counts from window_start, so hour h means the same time since onset
-    # for every stay. The states stage builds its grid from trajectory_start.
-    if c["clip_trajectory_start_to_icu"]:
-        df = df.assign(trajectory_start=df[["window_start", "icu_intime"]].max(axis=1))
-    else:
-        df = df.assign(trajectory_start=df["window_start"])
-    df = df.merge(cmo, on="stay_id", how="left")   # cmo_time is a fact; the filter below is a choice
-    if c["exclude_early_withdrawal_of_care"]:
-        df = df[~(df["cmo_time"] < df["window_end"])]
-        counts["no_comfort_measures_in_window"] = len(df)
+    # The window of the stay a trajectory uses, and what to do with a comfort-care
+    # order inside it, are variant choices (configs/variants/<name>.yaml, `window:`).
+    # The cohort keeps the whole stay and records the first comfort-care time.
+    df = df.merge(cmo, on="stay_id", how="left")
 
     df = df.sort_values("stay_id").reset_index(drop=True)
     df["height"] = df["height"].astype(float)
@@ -96,8 +84,7 @@ def _apply_filters(df: pd.DataFrame, cmo: pd.DataFrame, cfg: dict[str, Any]) -> 
 
 
 def _summary(df: pd.DataFrame, counts: dict[str, int]) -> dict[str, Any]:
-    in_icu_hours = ((df["icu_outtime"].clip(upper=df["window_end"]) - df["icu_intime"].clip(lower=df["window_start"]))
-                    .dt.total_seconds() / 3600).clip(lower=0)
+    icu_hours = (df["icu_outtime"] - df["icu_intime"]).dt.total_seconds() / 3600
     return {
         "counts_after_each_filter": counts,
         "n_stays": int(len(df)),
@@ -108,9 +95,8 @@ def _summary(df: pd.DataFrame, counts: dict[str, int]) -> dict[str, Any]:
         "in_hospital_mortality": round(float(df["died_in_hospital"].mean()), 3),
         "onset_before_icu_admission_fraction": round(float((df["onset_time"] < df["icu_intime"]).mean()), 3),
         "sofa_at_onset_median": float(df["sofa_at_onset"].median()),
-        "icu_hours_inside_window_median": round(float(in_icu_hours.median()), 1),
-        "trajectory_hours_median": round(float(((df["window_end"].clip(upper=df["icu_outtime"]) - df["trajectory_start"])
-                                                .dt.total_seconds() / 3600).clip(lower=0).median()), 1),
+        "icu_hours_median": round(float(icu_hours.median()), 1),
+        "comfort_care_order_fraction": round(float(df["cmo_time"].notna().mean()), 3),
     }
 
 

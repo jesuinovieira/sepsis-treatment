@@ -12,7 +12,7 @@ from sepsis_mpc.data import build_db, cohort, doses, observations, schema, tuple
 
 @pytest.fixture(scope="module")
 def demo_inputs(demo):
-    return demo.cohort, demo.obs, demo.doses, demo.cfg, demo.vcfg
+    return demo.cohort, demo.readings, demo.intervals, demo.cfg, demo.vcfg
 
 
 @pytest.fixture(scope="module")
@@ -26,17 +26,22 @@ def test_columns_follow_schema(demo_tuples):
     assert list(df.columns[:12]) == [
         schema.SUBJECT_ID, schema.STAY_ID, schema.HOUR, schema.ACTION, schema.VASO_BIN, schema.FLUID_BIN,
         schema.VASO_RAW, schema.FLUID_RAW, schema.REWARD, schema.DONE, schema.DIED_IN_HOSPITAL, schema.SPLIT]
-    assert "hour_start" not in df.columns and observations.IN_TRAJECTORY not in df.columns
+    assert not {"hour_start", "t_start", "t_end", "k", observations.IN_TRAJECTORY} & set(df.columns)
     assert len(schema.state_columns(df.columns)) > 40
 
 
-def test_step_one_is_identity_with_hourly_rows(demo_tuples, demo_inputs):
+def test_default_is_the_72h_window_on_an_hourly_clock(demo_tuples, demo_inputs, demo):
     df, summary = demo_tuples.tuples, demo_tuples.summary
-    _, st, ac, _, vcfg = demo_inputs
-    assert len(df) == int(st[observations.IN_TRAJECTORY].sum())
-    composed = variant.compose_actions(ac, vcfg["actions"])
-    merged = df.merge(composed, on=[schema.STAY_ID, schema.HOUR], suffixes=("", "_h"))
-    assert np.allclose(merged[schema.FLUID_RAW], merged[schema.FLUID_RAW + "_h"])
+    coh, _, _, _, vcfg = demo_inputs
+    assert df[schema.HOUR].between(-24, 47).all() and df[schema.HOUR].dtype.kind == "i"
+    for stay, g in df.groupby(schema.STAY_ID):
+        assert (np.diff(g[schema.HOUR].to_numpy()) == 1).all()
+    # the hourly doses view and the variant's 1 h actions agree on the shared hours
+    merged = df.merge(demo.doses, on=[schema.STAY_ID, schema.HOUR], suffixes=("", "_h"))
+    assert len(merged) == len(df)
+    fluid = demo.doses[vcfg["actions"]["fluid"]["source"]].sum(axis=1)
+    assert np.allclose(merged[schema.FLUID_RAW], demo.doses.assign(f=fluid).merge(df[[schema.STAY_ID, schema.HOUR]], on=[schema.STAY_ID, schema.HOUR])["f"])
+    assert np.allclose(merged[schema.VASO_RAW], merged[schema.VASO_RAW + "_h"])
     assert summary["variant"] == "default" and summary["variant_hash"] == config.variant_hash(vcfg)
 
 
@@ -133,20 +138,20 @@ def test_feature_subset_variant(demo_inputs):
     assert summary["variant_hash"] != config.variant_hash(vcfg)
 
 
-def test_four_hour_steps_aggregate(demo_inputs):
-    coh, st, ac, cfg, vcfg = demo_inputs
+def test_four_hour_steps_aggregate(demo_inputs, demo_tuples):
+    coh, rd, iv, cfg, vcfg = demo_inputs
+    hourly = demo_tuples.tuples
     v4 = copy.deepcopy(vcfg)
-    v4["step_hours"] = 4
-    b = tuples.build_tuples(coh, st, ac, cfg, v4)
+    v4["step"]["hours"] = 4
+    b = tuples.build_tuples(coh, rd, iv, cfg, v4)
     df, bins, summary = b.tuples, b.bins, b.summary
-    assert bins["decision_step_hours"] == 4 and summary["decision_step_hours"] == 4
-    traj = st[st[observations.IN_TRAJECTORY]]
-    expected = traj.assign(step=traj["hour"] // 4).groupby(["stay_id", "step"]).ngroups
-    assert len(df) == expected
-    composed = variant.compose_actions(ac, vcfg["actions"])
-    hourly = composed.assign(step=composed["hour"] // 4).groupby(["stay_id", "step"]).agg(
-        fluid=(schema.FLUID_RAW, "sum"), vaso=(schema.VASO_RAW, "max")).reset_index()
-    got = df.assign(step=df["hour"] // 4).merge(hourly, on=["stay_id", "step"])
+    assert bins["step"]["hours"] == 4 and summary["step"]["hours"] == 4
+    # aligned to onset: a 4 h step groups the hourly rows by hour // 4
+    groups = hourly.assign(step=hourly["hour"] // 4).groupby(["stay_id", "step"])
+    assert len(df) == groups.ngroups
+    agg = groups.agg(fluid=(schema.FLUID_RAW, "sum"), vaso=(schema.VASO_RAW, "max"), first=("hour", "min")).reset_index()
+    got = df.assign(step=df["hour"] // 4).merge(agg, on=["stay_id", "step"])
+    assert (got["hour"] == got["first"]).all()
     assert np.allclose(got[schema.FLUID_RAW], got["fluid"]) and np.allclose(got[schema.VASO_RAW], got["vaso"])
     assert (df.groupby(schema.STAY_ID)[schema.DONE].sum() == 1).all()
 
@@ -172,11 +177,11 @@ def test_hourly_intermediates_match_the_tuples(demo_tuples):
     st, ac, df = demo_tuples.states, demo_tuples.actions, demo_tuples.tuples
     assert len(st) == len(ac) == len(df)
     assert states_cols_match(st, df)
-    merged = df.merge(ac, on=[schema.STAY_ID, schema.HOUR], suffixes=("", "_h"))
-    assert np.allclose(merged[schema.VASO_RAW], merged[schema.VASO_RAW + "_h"])
+    merged = df.merge(ac.rename(columns={"t_start": schema.HOUR}), on=[schema.STAY_ID, schema.HOUR], suffixes=("", "_h"))
+    assert len(merged) == len(df) and np.allclose(merged[schema.VASO_RAW], merged[schema.VASO_RAW + "_h"])
     measured = st["lactate_measured"] == 1
     assert np.allclose(st.loc[measured, "lactate"], df.loc[measured, "lactate"])
 
 
 def states_cols_match(st, df):
-    return set(schema.state_columns(df.columns)) == set(st.columns) - set(observations.KEY_COLUMNS)
+    return set(schema.state_columns(df.columns)) == set(st.columns) - {"stay_id", "k", "t_start", "t_end"}

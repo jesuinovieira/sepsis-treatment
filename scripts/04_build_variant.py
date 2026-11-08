@@ -1,11 +1,11 @@
-"""Build one variant's tuple file from the shared hourly files.
+"""Build one variant's tuple file from the facts.
 Usage: python scripts/04_build_variant.py --data demo --variant default"""
 from __future__ import annotations
 
 import argparse
 
 from sepsis_mpc import config
-from sepsis_mpc.data import cohort, doses, observations, tuples
+from sepsis_mpc.data import cohort, facts, tuples
 
 
 def main() -> None:
@@ -17,14 +17,14 @@ def main() -> None:
     cfg = config.load_data_config(args.data)   # refuses credentialed mode inside an AI session
     vcfg = config.load_variant(args.variant)
     coh = cohort.read_cohort(args.data)
-    obs = observations.read_observations(args.data)
-    dos = doses.read_doses(args.data)
+    rd = facts.read_readings(args.data)
+    iv = facts.read_intervals(args.data)
 
-    build = tuples.build_tuples(coh, obs, dos, cfg, vcfg)
+    build = tuples.build_tuples(coh, rd, iv, cfg, vcfg)
     out = tuples.write_tuples(args.data, vcfg, build)
     summary = build.summary
     print(f"[04] variant {summary['variant']} ({summary['variant_hash']}): {summary['n_rows']} rows, "
-          f"{summary['n_stays']} stays, step {summary['decision_step_hours']} h, "
+          f"{summary['n_stays']} stays, step {summary['step']}, "
           f"{summary['n_state_columns']} state columns, split {summary['stays_per_split']} -> {out}")
 
 

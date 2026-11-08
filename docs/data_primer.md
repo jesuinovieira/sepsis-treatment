@@ -181,8 +181,8 @@ cohort.parquet --> readings.parquet       one row per measurement, whole ICU sta
 The second turns them into a learning problem, using the choices in `configs/variants/<name>.yaml`:
 
 ```
-observations + doses --> variants/<name>/states.parquet    hourly; gaps filled, measured flags, the chosen features
-                     --> variants/<name>/actions.parquet   hourly; the two chosen doses
+readings + intervals --> variants/<name>/states.parquet    one row per step; gaps filled, measured flags, the chosen features
+                     --> variants/<name>/actions.parquet   one row per step; the two chosen doses
                      --> variants/<name>/tuples.parquet    one row per decision step; columns fixed by schema.py
 ```
 
@@ -192,9 +192,9 @@ doses), `reward` (0, or +1 / -1 on the last row), `done`, `died_in_hospital`, `s
 every state column. The next state is the next row of the same stay unless `done` is set.
 Missing state values are filled with the training-split median, and the `_measured` flags
 say which values were observed rather than carried. Alongside it: the bin edges, the medians,
-a summary with the variant's name and a hash of its config, and a copy of the config. The two
-hourly files next to it exist so you can see what the variant's choices did before anything
-is grouped or binned.
+a summary with the variant's name and a hash of its config, and a copy of the config. The
+states and actions files next to it exist so you can see what the variant's choices did
+before anything is binned.
 
 Workstream 2 reads a variant's `tuples.parquet` and records the variant name and hash with
 every result. Workstream 3 reads the `stay_id` column of `cohort.parquet` to restrict

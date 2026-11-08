@@ -6,16 +6,14 @@
 mode: demo
 source: https://physionet.org/content/mimic-iv-demo/2.2/
 cohort:
+  # Who is in the study. The whole ICU stay is kept; which part of it a trajectory
+  # uses, and what to do with a comfort-care order, are variant choices (`window:`).
   adults_only: true
   first_icu_stay_only: true
-  window_hours: 72
-  window_hours_before_onset: 24      # hour 0 = onset - 24 h, hour 71 = onset + 47 h
   onset_max_hours_before_icu: 24     # onset often precedes ICU admission (ED antibiotics)
-  clip_trajectory_start_to_icu: true # no vitals or infusions before ICU admission; start there
-  exclude_early_withdrawal_of_care: true   # comfort-measures-only code status inside the window
 observations:
-  # Hours kept before the trajectory start so a variant's carry-forward can seed its first
-  # rows. A variant cap above this is effectively cut to it.
+  # Hours of facts kept before ICU admission (labs drawn in the emergency department) so a
+  # variant's carry-forward can seed its first rows. A cap above this is effectively cut to it.
   lookback_hours: 48
   # The shared superset: every clinically meaningful column of the mimic-code derived
   # tables (sepsis_mpc/data/observations.py POINT_SOURCES). Variants select from it.

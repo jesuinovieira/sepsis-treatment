@@ -1,9 +1,18 @@
 # The variant that reproduces the pipeline as it was before variants existed (2026-11-05):
-# hourly steps, the 46 draft features (docs/data_choices.md B5), the paper's 5 x 5 action
-# grid, +1 / -1 reward. The hourly files hold more than this; a variant selects.
+# the AI Clinician's 72 h window, hourly steps, the 46 draft features (docs/data_choices.md
+# B5), the paper's 5 x 5 action grid, +1 / -1 reward. The facts hold more; a variant selects.
 # Build: python scripts/04_build_variant.py --data demo --variant default
 name: default
-step_hours: 1                       # decision step; the hourly files are aggregated to it
+window:
+  # The part of the stay a trajectory uses, in hours since sepsis onset. null = whole stay.
+  start_hours: -24
+  end_hours: 48
+  start_at_icu: true                # never before the first whole hour after ICU admission
+  comfort_care: exclude             # a comfort-care order inside the window: exclude | truncate | keep
+step:
+  kind: fixed                       # fixed steps of `hours`; event steps to come
+  hours: 1
+  align_to_onset: true              # steps tick at whole multiples of `hours` since onset
 state:
   # Observation columns used as state, in file order; null = every column. Flags follow.
   features: [heart_rate, sbp, dbp, mbp, resp_rate, temperature, spo2,
@@ -34,7 +43,8 @@ state:
     sofa: 2
     urine_output: 1
   measured_flags: true              # <feature>_measured = 1 when measured anywhere in the step
-  aggregate: first                  # state of a step: first | mean | last of its hours
+  aggregate: first                  # the state of a step comes from its first hour | the whole step (mean) | its last hour
+  summary: null                     # per-group rule overrides (mean | last | min | max | sum); null = the mode config's rules
   impute: train_median              # fill NaN left after carry-forward with the training-split median; "none" leaves NaN
 actions:
   # Each action is the sum of the hourly signals in `source`, aggregated over the step,

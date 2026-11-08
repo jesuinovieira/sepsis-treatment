@@ -8,7 +8,7 @@ from __future__ import annotations
 # Identifiers
 SUBJECT_ID = "subject_id"
 STAY_ID = "stay_id"
-HOUR = "hour"              # integer hours since sepsis onset, 0..71
+HOUR = "hour"              # step start in hours since sepsis onset, negative before it; integer on whole-hour clocks
 
 # Action: 5x5 grid of (vasopressor bin, fluid bin) flattened to 0..24
 ACTION = "action"

@@ -17,7 +17,8 @@ def test_one_row_per_stay_hour(demo_observations):
     df, coh, _ = demo_observations
     assert not df.duplicated(["stay_id", "hour"]).any()
     assert set(df["stay_id"]) <= set(coh["stay_id"])
-    assert df.loc[df[observations.IN_TRAJECTORY], "hour"].between(0, 71).all()
+    hours = df.loc[df[observations.IN_TRAJECTORY], "hour"]
+    assert hours.min() < 0 and hours.max() > 48   # sepsis can start after admission; stays run past the old window
 
 
 def test_hours_contiguous_and_within_trajectory(demo_observations):
@@ -27,8 +28,9 @@ def test_hours_contiguous_and_within_trajectory(demo_observations):
     for stay, g in df[df[observations.IN_TRAJECTORY]].groupby("stay_id"):
         h = g["hour"].to_numpy()
         assert (np.diff(h) == 1).all()
-        assert g["hour_start"].min() >= bounds.loc[stay, "trajectory_start"] - hour
-        assert g["hour_start"].max() < min(bounds.loc[stay, "window_end"], bounds.loc[stay, "icu_outtime"])
+        assert g["hour_start"].min() >= bounds.loc[stay, "icu_intime"] - hour
+        assert g["hour_start"].max() < bounds.loc[stay, "icu_outtime"]
+        assert ((g["hour_start"] - bounds.loc[stay, "onset_time"]) / hour == g["hour"]).all()
 
 
 def test_lookback_rows_precede_the_trajectory(demo_observations):
@@ -56,6 +58,7 @@ def test_feature_groups_cover_every_observation_column(demo_observations):
     assert len(listed) == len(set(listed))
     assert listed == [c for c in df.columns if c not in observations.KEY_COLUMNS + [observations.IN_TRAJECTORY]]
     assert len(listed) > 90
+    assert df[observations.IN_TRAJECTORY].sum() > 2 * 2080   # whole stays, not the 72 h window
 
 
 def test_renamed_columns_and_minima(demo_observations):
