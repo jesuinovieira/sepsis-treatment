@@ -1,0 +1,60 @@
+# First event-step variant (2026-11-08): a step whenever something prompted a decision,
+# over the stay from shortly before sepsis onset. For modelling the physician's decision
+# process; see docs/pipeline.md. Build: python scripts/04_build_variant.py --data demo --variant event
+name: event
+window:
+  start_hours: -6                   # a little before onset; the pre-sepsis ICU time is a different phase
+  end_hours: null                   # to ICU discharge
+  start_at_icu: true
+  comfort_care: truncate            # stop the trajectory at a comfort-care order rather than drop the patient
+step:
+  kind: event
+  triggers:
+    readings: [lactate, creatinine, ph, hemoglobin, gcs]   # a result that came back
+    bands:                          # a vital outside its band (null = no bound on that side)
+      mbp: [65, null]
+      sbp: [90, null]
+      heart_rate: [null, 120]
+      spo2: [92, null]
+    dose_change: true               # a vasopressor or fluid segment starting or stopping
+  min_gap_hours: 0.25               # prompts within 15 min are one step
+  max_gap_hours: 6                  # a step at least every 6 h, standing in for rounds
+state:
+  features: [heart_rate, sbp, dbp, mbp, resp_rate, temperature, spo2,
+             gcs,
+             sodium, potassium, chloride, bicarbonate, bun, creatinine, glucose, calcium, aniongap, albumin,
+             hemoglobin, hematocrit, wbc, platelet,
+             inr, pt, ptt,
+             ph, pco2, po2, lactate, baseexcess, pao2fio2ratio,
+             bilirubin_total, ast, alt,
+             sofa_24hours, respiration_24hours, coagulation_24hours, liver_24hours,
+             cardiovascular_24hours, cns_24hours, renal_24hours,
+             urine_output, vent_invasive, weight, age, female]
+  carry_forward_hours:
+    vitals: 6
+    gcs: 12
+    chemistry: 24
+    complete_blood_count: 24
+    blood_differential: 24
+    coagulation: 24
+    bg: 12
+    enzyme: 48
+    cardiac_marker: 48
+    inflammation: 48
+    ventilator_setting: 6
+    oxygen_delivery: 6
+    rrt: 6
+    kdigo_stages: 6
+    sofa: 2
+    urine_output: 1
+  measured_flags: true
+  recency: true                     # <feature>_age_hours: hours since the feature was last read
+  aggregate: first                  # the state of a step comes from its first hour (or the whole step if shorter)
+  impute: train_median
+  summary: null
+actions:
+  vaso:  {source: [vaso_dose], aggregate: max, bins: 5}
+  fluid: {source: [fluid_crystalloid, fluid_bolus, fluid_colloid], aggregate: sum, bins: 5}
+reward:
+  outcome: died_in_hospital
+  scale: 1.0

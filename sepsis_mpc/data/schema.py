@@ -9,6 +9,7 @@ from __future__ import annotations
 SUBJECT_ID = "subject_id"
 STAY_ID = "stay_id"
 HOUR = "hour"              # step start in hours since sepsis onset, negative before it; integer on whole-hour clocks
+DT_HOURS = "dt_hours"      # length of the step in hours: constant on a fixed clock, varying on an event clock
 
 # Action: 5x5 grid of (vasopressor bin, fluid bin) flattened to 0..24
 ACTION = "action"
@@ -29,12 +30,12 @@ N_ACTIONS = 25
 N_VASO_BINS = 5
 N_FLUID_BINS = 5
 WINDOW_HOURS = 72
-GAMMA = 0.99
+GAMMA = 0.99               # per hour; a step discounts by GAMMA ** dt_hours
 
 # State feature columns are chosen by the variant stage at build time and stored as
 # every column not listed here. Keep this list exhaustive for non-state columns.
 NON_STATE_COLUMNS = frozenset({
-    SUBJECT_ID, STAY_ID, HOUR, ACTION, VASO_BIN, FLUID_BIN, VASO_RAW, FLUID_RAW,
+    SUBJECT_ID, STAY_ID, HOUR, DT_HOURS, ACTION, VASO_BIN, FLUID_BIN, VASO_RAW, FLUID_RAW,
     REWARD, DONE, DIED_IN_HOSPITAL, SPLIT,
 })
 

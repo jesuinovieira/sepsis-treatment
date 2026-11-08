@@ -15,7 +15,7 @@ Steps, in ``build_tuples``:
    (``state.impute``), keeping the ``_measured`` indicators.
 
 The next state is the next row of the same stay (rows are sorted by stay and step,
-with no gaps) unless ``done`` is set. Columns follow ``schema.py``; everything not
+with no gaps) unless ``done`` is set; ``dt_hours`` is the time to it, for discounting. Columns follow ``schema.py``; everything not
 listed there is a state feature. Outputs go to ``processed/variants/<name>/`` with the
 resolved variant config and its hash, so a result always names the dataset it used,
 and with the hourly states and actions of step 2 so the variant's choices can be seen
@@ -35,7 +35,7 @@ import pandas as pd
 import yaml
 
 from sepsis_mpc import config, paths
-from sepsis_mpc.data import rewards, schema, variant
+from sepsis_mpc.data import observations, rewards, schema, variant
 
 TUPLES_FILE = "tuples.parquet"
 STATES_FILE = "states.parquet"      # per step, after carry-forward and selection, before bins
@@ -150,7 +150,8 @@ def build_tuples(cohort: pd.DataFrame, readings: pd.DataFrame, intervals: pd.Dat
     split, sources = assign_split(coh, cfg)
     meta = coh[[schema.STAY_ID, schema.DIED_IN_HOSPITAL]].assign(**{schema.SPLIT: split.values})
 
-    steps = variant.make_steps(windows, vcfg["step"], lookback)
+    steps = variant.make_steps(windows, vcfg["step"], lookback, readings, intervals,
+                               observations.feature_groups(cfg))
     st = variant.summarise_state(readings, steps, cfg, vcfg)
     st = variant.context_and_static(intervals, coh, st)
     st = variant.select_features(st, scfg.get("features"), flags)
@@ -159,6 +160,7 @@ def build_tuples(cohort: pd.DataFrame, readings: pd.DataFrame, intervals: pd.Dat
     keys = ["stay_id", "k", "t_start", "t_end"]
     df = st.merge(ac, on=keys, how="left").merge(meta, on=schema.STAY_ID, how="left")
     assert df[variant.DOSE_COLUMNS].notna().all().all(), "doses must cover every step"
+    df[schema.DT_HOURS] = (df["t_end"] - df["t_start"]).astype(float)
     df = df.rename(columns={"t_start": schema.HOUR}).drop(columns=["k", "t_end"])
     df[schema.SUBJECT_ID] = df[schema.STAY_ID].map(coh.set_index(schema.STAY_ID)[schema.SUBJECT_ID])
     if np.allclose(df[schema.HOUR], np.round(df[schema.HOUR])):
@@ -179,8 +181,9 @@ def build_tuples(cohort: pd.DataFrame, readings: pd.DataFrame, intervals: pd.Dat
     elif impute not in (None, False, "none"):
         raise ValueError(f"unknown state.impute {impute!r}")
 
-    fixed = [schema.SUBJECT_ID, schema.STAY_ID, schema.HOUR, schema.ACTION, schema.VASO_BIN, schema.FLUID_BIN,
-             schema.VASO_RAW, schema.FLUID_RAW, schema.REWARD, schema.DONE, schema.DIED_IN_HOSPITAL, schema.SPLIT]
+    fixed = [schema.SUBJECT_ID, schema.STAY_ID, schema.HOUR, schema.DT_HOURS, schema.ACTION, schema.VASO_BIN,
+             schema.FLUID_BIN, schema.VASO_RAW, schema.FLUID_RAW, schema.REWARD, schema.DONE,
+             schema.DIED_IN_HOSPITAL, schema.SPLIT]
     df = df[fixed + schema.state_columns(df.columns)].reset_index(drop=True)
     df[schema.DIED_IN_HOSPITAL] = df[schema.DIED_IN_HOSPITAL].astype(np.int8)
     summary = {"variant": vcfg["name"], "variant_hash": config.variant_hash(vcfg)}
@@ -201,6 +204,8 @@ def _summary(df: pd.DataFrame, sources: dict[str, int], step: dict[str, Any]) ->
         "stays_per_split": {k: int(v) for k, v in by_split.size().items()},
         "mortality_per_split": {k: round(float(v), 3) for k, v in by_split[schema.DIED_IN_HOSPITAL].mean().items()},
         "steps_per_stay": {"min": int(steps.min()), "median": float(steps.median()), "max": int(steps.max())},
+        "dt_hours": {"min": round(float(df[schema.DT_HOURS].min()), 4), "median": round(float(df[schema.DT_HOURS].median()), 4),
+                     "max": round(float(df[schema.DT_HOURS].max()), 4)},
         "vaso_bin_counts": {int(k): int(v) for k, v in df[schema.VASO_BIN].value_counts().sort_index().items()},
         "fluid_bin_counts": {int(k): int(v) for k, v in df[schema.FLUID_BIN].value_counts().sort_index().items()},
         "nan_state_cells": int(df[schema.state_columns(df.columns)].isna().sum().sum()),

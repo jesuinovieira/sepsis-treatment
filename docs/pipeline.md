@@ -59,7 +59,7 @@ Step 04 also reads `configs/variants/<name>.yaml`.
 Step 04, in order:
 
 1. Pick the part of each stay to use (the window), and drop or cut the stays with a comfort-care order, as the variant says.
-2. Lay the clock over it: fixed steps of so many hours, aligned to onset. Event steps come next.
+2. Lay the clock over it. Fixed: steps of so many hours, aligned to onset. Event: a step at every prompt, where a prompt is a listed lab coming back, a listed vital outside its band, or a dose starting or stopping; prompts within a minimum gap merge, and a step is inserted whenever a maximum gap passes with nothing, standing in for rounds.
 3. Give each patient to train, validation or test. Same split for every variant.
 4. Summarise the readings in each step with one rule per measurement type, carry values forward into empty steps for a limited time, and mark each value as measured or carried.
 5. Keep only the measurements this variant uses as state. Build the two actions from the interval records over each step.
@@ -85,7 +85,7 @@ Per variant, in `data/<mode>/processed/variants/<name>/`:
 
 | File | What |
 |---|---|
-| `tuples.parquet` | one row per decision step; columns fixed by `sepsis_mpc/data/schema.py` |
+| `tuples.parquet` | one row per decision step; columns fixed by `sepsis_mpc/data/schema.py`, including `dt_hours`, the step length, for discounting by elapsed time |
 | `states.parquet` | one row per step: the state after summarising, carry-forward, flags and feature selection, before bins |
 | `actions.parquet` | one row per step: the two composed doses before bins |
 | `action_bins.json` | the bin cut points, fitted on training patients |
@@ -103,14 +103,17 @@ Demo, `default` variant: 47 stays, 2,080 rows, 88 state columns.
 
 Everything in `configs/variants/<name>.yaml`. The `default` variant uses the AI Clinician's
 72 h window, hourly steps, the 46 draft features, the 5 x 5 action grid and a +1 / -1 reward.
+The `event` variant uses the stay from 6 h before onset, event steps, the same features plus
+measured flags and recency, for modelling the physician's decision process.
 
 | Key | Choice |
 |---|---|
 | `window` | which part of the stay: start and end in hours since onset (null = the whole stay), and what a comfort-care order does |
-| `step` | the clock: fixed steps of `hours`, aligned to onset; event steps to come |
+| `step` | the clock: `fixed` steps of `hours` aligned to onset, or `event` steps with `triggers` (readings, bands, dose_change), `min_gap_hours` and `max_gap_hours` |
 | `state.features` | which measurements are state (null = all of them) |
 | `state.carry_forward_hours` | per measurement type, how long a value stays valid |
 | `state.measured_flags` | keep a measured / carried mark per feature |
+| `state.recency` | add `<feature>_age_hours`, hours since the feature was last read |
 | `state.aggregate` | state of a multi-hour step: its first hour, the whole step, or its last hour |
 | `state.summary` | per-type rule overrides for turning readings into a step value |
 | `state.impute` | fill gaps with the training median, or leave them |
@@ -124,8 +127,9 @@ split. Those define the population and the facts, and a change goes through
 ## Hand-offs
 
 - **Workstream 2 (Jesuino):** write a variant YAML with your choices, build it, read its
-  `tuples.parquet`. The next state is the next row of the same stay unless `done` is set.
-  Record the variant name and hash with every result.
+  `tuples.parquet`. The next state is the next row of the same stay unless `done` is set,
+  and `dt_hours` is the time to it: discount a step by `GAMMA ** dt_hours`. Record the
+  variant name and hash with every result.
 - **Workstream 3 (Francisco):** the `stay_id` column of `cohort.parquet` says which stays
   to extract for EHR2Path. In return the pipeline needs EHR2Path's released split, the
   `precomputed_data` folder, named by `split.released_lists` in the mode config.
@@ -150,7 +154,7 @@ checked against its supplement yet.
 
 ## Not yet done
 
-- Event steps with a `dt_hours` column (agreed 2026-11-08, `docs/decisions.md`). The facts, the window and the fixed clock are in place; event steps follow on this branch.
+- The behaviour-with-timing analysis on the `event` variant: at each step, the probability that a dose changes given the state and the prompt, to learn which prompts drive decisions and how often decisions happen with no visible trigger.
 - The decisions of 2026-11-05: a 4 h, +/-100 variant as the baseline default; state scaling fitted on train; action components with the action count read from the bins (**schema**); the rule for expanding a step action back into hourly doses for the simulator.
 - Download EHR2Path's `precomputed_data.zip` and point `split.released_lists` at it.
 - Cluster run list for the full data (humans only).

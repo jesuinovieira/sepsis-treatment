@@ -23,9 +23,11 @@ def demo_tuples(demo_inputs):
 
 def test_columns_follow_schema(demo_tuples):
     df = demo_tuples.tuples
-    assert list(df.columns[:12]) == [
-        schema.SUBJECT_ID, schema.STAY_ID, schema.HOUR, schema.ACTION, schema.VASO_BIN, schema.FLUID_BIN,
-        schema.VASO_RAW, schema.FLUID_RAW, schema.REWARD, schema.DONE, schema.DIED_IN_HOSPITAL, schema.SPLIT]
+    assert list(df.columns[:13]) == [
+        schema.SUBJECT_ID, schema.STAY_ID, schema.HOUR, schema.DT_HOURS, schema.ACTION, schema.VASO_BIN,
+        schema.FLUID_BIN, schema.VASO_RAW, schema.FLUID_RAW, schema.REWARD, schema.DONE,
+        schema.DIED_IN_HOSPITAL, schema.SPLIT]
+    assert (df[schema.DT_HOURS] == 1).all()
     assert not {"hour_start", "t_start", "t_end", "k", observations.IN_TRAJECTORY} & set(df.columns)
     assert len(schema.state_columns(df.columns)) > 40
 

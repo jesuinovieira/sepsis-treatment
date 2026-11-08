@@ -187,9 +187,10 @@ readings + intervals --> variants/<name>/states.parquet    one row per step; gap
 ```
 
 In the tuple file each row is one decision step (hourly in the `default` variant). The
-columns are the identifiers, the action (`action` 0..24, its two bins, the two continuous
-doses), `reward` (0, or +1 / -1 on the last row), `done`, `died_in_hospital`, `split`, then
-every state column. The next state is the next row of the same stay unless `done` is set.
+columns are the identifiers, `dt_hours` (the step length, constant on a fixed clock), the
+action (`action` 0..24, its two bins, the two continuous doses), `reward` (0, or +1 / -1 on
+the last row), `done`, `died_in_hospital`, `split`, then every state column. The next state
+is the next row of the same stay unless `done` is set.
 Missing state values are filled with the training-split median, and the `_measured` flags
 say which values were observed rather than carried. Alongside it: the bin edges, the medians,
 a summary with the variant's name and a hash of its config, and a copy of the config. The
