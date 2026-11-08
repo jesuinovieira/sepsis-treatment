@@ -1,6 +1,6 @@
 """Provenance manifests: what a build was made from, so any result traces back to it.
 
-Two levels, each pointing at the one before:
+Three levels, each pointing at the one before:
 
 * ``processed/manifest.json``, written when the shared layer is built
   (``03_build_hourly.py``): every raw file's SHA-256, checked against PhysioNet's
@@ -9,6 +9,10 @@ Two levels, each pointing at the one before:
 * ``processed/variants/<name>/manifest.json``, written with a variant
   (``04_build_variant.py``): the variant hash, the ``data_hash`` of the shared layer it
   was built from, and the rows and SHA-256 of its output files.
+* ``outputs/<mode>/runs/<date>-<name>-<id>/manifest.json``, written by ``start_run``
+  when a model is trained or evaluated: repo commit, ``uv.lock`` hash, seed, the
+  variant and ``data_hash`` it used, and its config hash. ``finish_run`` adds
+  ``metrics.json``; ``collect_results`` turns every run into one table.
 
 ``data_hash`` identifies a shared layer by content: raw checksums, mimic-code commit,
 config hash and output hashes. The build time and the repo commit are recorded beside
@@ -20,12 +24,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pyarrow.parquet as pq
+import yaml
 
 from sepsis_mpc import config, paths
 
@@ -35,6 +43,10 @@ MIMIC_CODE_DIR = paths.REPO_ROOT / "third_party" / "mimic-code"
 # Not hashed: the database is large and its bytes change from build to build; it is
 # fully determined by the raw files and the mimic-code commit, both recorded.
 SKIP_OUTPUTS = {"mimic.duckdb", "mimic.duckdb.wal", MANIFEST_FILE}
+RUN_CONFIG_FILE = "config.yaml"
+METRICS_FILE = "metrics.json"
+RESULTS_FILE = "results.csv"
+_RUN_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
 def short_hash(obj: Any) -> str:
@@ -179,3 +191,73 @@ def write_variant_manifest(mode: paths.Mode, vcfg: dict[str, Any]) -> Path:
     out = folder / MANIFEST_FILE
     out.write_text(json.dumps(manifest, indent=2) + "\n")
     return out
+
+
+# --- runs -----------------------------------------------------------------------------
+
+
+def start_run(
+    mode: paths.Mode,
+    name: str,
+    cfg: dict[str, Any],
+    variant: str | None = None,
+    seed: int | None = None,
+) -> Path:
+    """Create ``outputs/<mode>/runs/<date>-<name>-<id>/`` with the run's config and
+    manifest, and return the folder. Save checkpoints and figures inside it, then call
+    ``finish_run``. ``variant`` names the dataset the run trains or evaluates on."""
+    if not _RUN_NAME.fullmatch(name):
+        raise ValueError(
+            f"run name must be lowercase letters, digits and dashes: {name!r}"
+        )
+    now = datetime.now(timezone.utc)  # noqa: UP017 (3.10 support)
+    run_id = f"{now:%Y-%m-%d}-{name}-{uuid.uuid4().hex[:6]}"
+    folder = paths.outputs_dir(mode, "runs", run_id)
+    folder.mkdir(parents=True)
+    vm = None
+    if variant is not None:
+        f = paths.variant_dir(mode, variant) / MANIFEST_FILE
+        if not f.is_file():
+            raise FileNotFoundError(
+                f"variant {variant!r} has no manifest; build it with 04_build_variant.py"
+            )
+        vm = json.loads(f.read_text())
+    lock = paths.REPO_ROOT / "uv.lock"
+    manifest = {
+        "level": "run",
+        "mode": mode,
+        "run": run_id,
+        "name": name,
+        "seed": seed,
+        "started_at": now.isoformat(timespec="seconds"),
+        "repo": git_state(),
+        "uv_lock_sha256": sha256_file(lock) if lock.is_file() else None,
+        "variant": variant,
+        "variant_hash": vm and vm["variant_hash"],
+        "data_hash": vm and vm["data_hash"],
+        "config_hash": short_hash(cfg),
+    }
+    (folder / RUN_CONFIG_FILE).write_text(yaml.safe_dump(cfg, sort_keys=False))
+    (folder / MANIFEST_FILE).write_text(json.dumps(manifest, indent=2) + "\n")
+    return folder
+
+
+def finish_run(folder: Path, metrics: dict[str, float]) -> Path:
+    """Write the run's final metrics (aggregates only, never per-patient values)."""
+    out = folder / METRICS_FILE
+    out.write_text(json.dumps(metrics, indent=2) + "\n")
+    return out
+
+
+def collect_results(mode: paths.Mode) -> pd.DataFrame:
+    """One row per run: its manifest fields and its metrics (NaN when unfinished)."""
+    rows = []
+    for f in sorted(paths.outputs_dir(mode, "runs").glob(f"*/{MANIFEST_FILE}")):
+        m = json.loads(f.read_text())
+        repo = m.pop("repo") or {}
+        row = {**m, "commit": repo.get("commit"), "dirty": repo.get("dirty")}
+        metrics = f.parent / METRICS_FILE
+        if metrics.is_file():
+            row.update(json.loads(metrics.read_text()))
+        rows.append(row)
+    return pd.DataFrame(rows)

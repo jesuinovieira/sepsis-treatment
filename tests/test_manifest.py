@@ -79,3 +79,32 @@ def test_data_manifest_on_demo_is_stable():
         ),
     )
     assert manifest.data_manifest("demo", other)["data_hash"] != m1["data_hash"]
+
+
+def test_run_lifecycle_and_results_table(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "OUTPUTS_ROOT", tmp_path / "outputs")
+    monkeypatch.setattr(paths, "DATA_ROOT", tmp_path / "data")
+    vdir = paths.variant_dir("demo", "toy")
+    vdir.mkdir(parents=True)
+    (vdir / manifest.MANIFEST_FILE).write_text(
+        json.dumps({"variant_hash": "v123", "data_hash": "d456"})
+    )
+
+    with pytest.raises(ValueError):
+        manifest.start_run("demo", "Bad_Name", {})
+    with pytest.raises(FileNotFoundError):
+        manifest.start_run("demo", "cql", {}, variant="missing")
+
+    run = manifest.start_run("demo", "cql", {"alpha": 1.0}, variant="toy", seed=0)
+    assert run.parent == paths.outputs_dir("demo", "runs")
+    assert run.name.endswith("-cql-" + run.name.split("-")[-1])
+    m = json.loads((run / manifest.MANIFEST_FILE).read_text())
+    assert (m["variant_hash"], m["data_hash"], m["seed"]) == ("v123", "d456", 0)
+    assert (run / manifest.RUN_CONFIG_FILE).is_file()
+
+    manifest.finish_run(run, {"wis": 0.5})
+    unfinished = manifest.start_run("demo", "fqi", {}, seed=1)
+    df = manifest.collect_results("demo").set_index("name")
+    assert df.loc["cql", "wis"] == 0.5 and pd.isna(df.loc["fqi", "wis"])
+    assert df.loc["cql", "data_hash"] == "d456" and "repo" not in df.columns
+    assert unfinished.is_dir()
