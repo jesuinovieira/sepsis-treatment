@@ -9,12 +9,8 @@ from sepsis_mpc.data import build_db, cohort, observations
 
 
 @pytest.fixture(scope="module")
-def demo_observations():
-    if not build_db.db_path("demo").is_file():
-        pytest.skip("demo database not built; run scripts/01_build_db.py --data demo")
-    cfg = config.load_data_config("demo")
-    coh, _ = cohort.build_cohort("demo", cfg)
-    return observations.build_observations("demo", coh, cfg), coh, cfg
+def demo_observations(demo):
+    return demo.obs, demo.cohort, demo.cfg
 
 
 def test_one_row_per_stay_hour(demo_observations):

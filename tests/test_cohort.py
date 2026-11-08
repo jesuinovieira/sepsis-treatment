@@ -7,12 +7,8 @@ from sepsis_mpc.data import build_db, cohort
 
 
 @pytest.fixture(scope="module")
-def demo_cohort():
-    if not build_db.db_path("demo").is_file():
-        pytest.skip("demo database not built; run scripts/01_build_db.py --data demo")
-    cfg = config.load_data_config("demo")
-    df, summary = cohort.build_cohort("demo", cfg)
-    return df, summary, cfg
+def demo_cohort(demo):
+    return demo.cohort, demo.cohort_summary, demo.cfg
 
 
 def test_runs_and_nonempty(demo_cohort):

@@ -172,8 +172,10 @@ hourly column, so whether blood products count is a variant choice (C2).
 Two scripts. The first writes the facts, once per dataset:
 
 ```
-cohort.parquet --> observations.parquet   one row per patient-hour, ~100 measurements, empty when nothing was measured
-               --> doses.parquet          one row per patient-hour: vasopressor rates, antibiotic flag, fluid per category
+cohort.parquet --> readings.parquet       one row per measurement, whole ICU stay: time, feature, value
+               --> intervals.parquet      one row per infusion or status record: signal, start, end, value
+               --> observations.parquet   the readings per patient-hour, ~100 columns, empty when nothing was measured
+               --> doses.parquet          the intervals per patient-hour: vasopressor rates, antibiotic flag, fluid per category
 ```
 
 The second turns them into a learning problem, using the choices in `configs/variants/<name>.yaml`:

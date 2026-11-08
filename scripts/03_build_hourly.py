@@ -1,11 +1,11 @@
-"""Build the shared hourly files: observations and dose signals.
+"""Build the shared facts and the hourly views of them.
 Usage: python scripts/03_build_hourly.py --data demo"""
 from __future__ import annotations
 
 import argparse
 
 from sepsis_mpc import config
-from sepsis_mpc.data import cohort, doses, observations
+from sepsis_mpc.data import cohort, doses, facts, observations
 
 
 def main() -> None:
@@ -16,13 +16,21 @@ def main() -> None:
     cfg = config.load_data_config(args.data)   # refuses credentialed mode inside an AI session
     coh = cohort.read_cohort(args.data)
 
-    obs = observations.build_observations(args.data, coh, cfg)
+    rd = facts.build_readings(args.data, coh, cfg)
+    out = facts.write_readings(args.data, rd)
+    print(f"[03] readings: {len(rd)} rows, {rd['feature'].nunique()} features, {rd['stay_id'].nunique()} stays -> {out}")
+
+    iv = facts.build_intervals(args.data, coh, cfg)
+    out = facts.write_intervals(args.data, iv)
+    print(f"[03] intervals: {len(iv)} rows, {iv['signal'].nunique()} signals -> {out}")
+
+    obs = observations.build_observations(coh, rd, iv, cfg)
     out = observations.write_observations(args.data, obs)
     n_obs = len([c for c in obs.columns if c not in observations.KEY_COLUMNS + [observations.IN_TRAJECTORY]])
     print(f"[03] observations: {int(obs[observations.IN_TRAJECTORY].sum())} stay-hours, {obs['stay_id'].nunique()} stays, "
           f"{n_obs} observation columns -> {out}")
 
-    dos = doses.build_doses(args.data, obs, cfg)
+    dos = doses.build_doses(obs, iv, cfg)
     out = doses.write_doses(args.data, dos)
     signals = doses.signal_columns(cfg)
     positive = ", ".join(f"{c}>0 in {(dos[c] > 0).mean():.0%}" for c in signals)

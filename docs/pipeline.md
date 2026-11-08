@@ -52,7 +52,8 @@ Step 04 also reads `configs/variants/<name>.yaml`.
 | 00 | Download | Gets the public demo and checks the tables we need are there. For the real data a human copies it to the cluster. | `scripts/00_download_demo.py` |
 | 01 | Database | Loads every CSV into one DuckDB file and runs the mimic-code recipes, the community's standard way of turning raw charting into clean tables. | `data/build_db.py` |
 | 02 | Cohort | Picks the patients: adults with Sepsis-3 sepsis, first ICU stay, a 72 h window starting 24 h before onset, no switch to comfort care inside it. | `data/cohort.py` |
-| 03 | Hourly facts | For every patient and hour, what was measured (`observations.parquet`, about 100 columns) and what was given (`doses.parquet`, 13 signals). Impossible readings are dropped first. Each measurement type has its own hourly rule: average for monitored vitals, latest value for labs, worst value for the coma score, total for urine. Empty cell = nothing measured. | `data/observations.py`, `data/doses.py` |
+| 03 | Facts | Every measurement with its timestamp (`readings.parquet`) and every infusion or status record with its start and end (`intervals.parquet`), over the whole ICU stay plus 48 h before admission. Impossible readings are dropped here. | `data/facts.py` |
+| 03 | Hourly views | The facts summarised per patient-hour: what was measured (`observations.parquet`, about 100 columns) and what was given (`doses.parquet`, 13 signals). Each measurement type has its own hourly rule: average for monitored vitals, latest value for labs, worst value for the coma score, total for urine. Empty cell = nothing measured. Today these cover the 72 h window; the window becomes a variant choice in the next step. | `data/observations.py`, `data/doses.py` |
 | 04 | Variant | Turns the facts into one learning problem, see below. | `data/variant.py`, `data/tuples.py`, `data/rewards.py` |
 
 Step 04, in order:
@@ -74,9 +75,11 @@ Shared, in `data/<mode>/processed/`:
 | File | What |
 |---|---|
 | `mimic.duckdb` | the database |
-| `cohort.parquet`, `cohort_summary.json` | one row per patient with window times and outcome |
-| `observations.parquet` | one row per patient-hour, what was measured; includes up to 48 hours before the window so step 04 can carry values forward into the first hours |
-| `doses.parquet` | one row per patient-hour, what was given |
+| `cohort.parquet`, `cohort_summary.json` | one row per patient with onset, ICU times, window, outcome, comfort-care time, height and comorbidity index |
+| `readings.parquet` | one row per measurement: patient, time, hours since onset, feature, value |
+| `intervals.parquet` | one row per infusion or status record: patient, signal, start, end, value |
+| `observations.parquet` | the readings per patient-hour; includes up to 48 hours before the window so step 04 can carry values forward into the first hours |
+| `doses.parquet` | the intervals per patient-hour: rates, volumes, flags |
 
 Per variant, in `data/<mode>/processed/variants/<name>/`:
 
@@ -145,6 +148,7 @@ checked against its supplement yet.
 
 ## Not yet done
 
+- Event-based steps (agreed 2026-11-08, `docs/decisions.md`): the window and the clock become variant choices, then event steps with a `dt_hours` column. The facts files are in place; the rest follows on this branch.
 - The decisions of 2026-11-05: a 4 h, +/-100 variant as the baseline default; state scaling fitted on train; action components with the action count read from the bins (**schema**); the rule for expanding a step action back into hourly doses for the simulator.
 - Download EHR2Path's `precomputed_data.zip` and point `split.released_lists` at it.
 - Cluster run list for the full data (humans only).

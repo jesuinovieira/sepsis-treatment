@@ -9,15 +9,8 @@ from sepsis_mpc.data import build_db, cohort, doses, observations, schema, varia
 
 
 @pytest.fixture(scope="module")
-def demo_hourly():
-    if not build_db.db_path("demo").is_file():
-        pytest.skip("demo database not built; run scripts/01_build_db.py --data demo")
-    cfg = config.load_data_config("demo")
-    vcfg = config.load_variant("default")
-    coh, _ = cohort.build_cohort("demo", cfg)
-    st = observations.build_observations("demo", coh, cfg)
-    ac = doses.build_doses("demo", st, cfg)
-    return st, ac, cfg, vcfg
+def demo_hourly(demo):
+    return demo.obs, demo.doses, demo.cfg, demo.vcfg
 
 
 def _carried(demo_hourly, flags=True):

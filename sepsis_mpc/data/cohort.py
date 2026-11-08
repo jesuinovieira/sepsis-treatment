@@ -27,6 +27,8 @@ COHORT_COLUMNS = [
     "admittime", "dischtime", "deathtime", "dod", "icu_intime", "icu_outtime",
     "onset_time", "sofa_time", "sofa_at_onset", "window_start", "window_end",
     "trajectory_start", "died_in_hospital",
+    "cmo_time",            # first comfort-measures-only order, NaT when none
+    "height", "charlson",  # per-stay static facts for the state
 ]
 
 _CANDIDATES_SQL = """
@@ -37,10 +39,13 @@ SELECT
     d.icu_intime, d.icu_outtime, d.first_icu_stay,
     s.suspected_infection_time AS onset_time,
     s.sofa_time, s.sofa_score AS sofa_at_onset,
-    d.hospital_expire_flag::INTEGER AS died_in_hospital
+    d.hospital_expire_flag::INTEGER AS died_in_hospital,
+    h.height, c.charlson_comorbidity_index AS charlson
 FROM mimiciv_derived.sepsis3 s
 JOIN mimiciv_derived.icustay_detail d USING (stay_id)
 JOIN mimiciv_hosp.admissions a USING (hadm_id)
+LEFT JOIN mimiciv_derived.first_day_height h ON h.stay_id = d.stay_id
+LEFT JOIN mimiciv_derived.charlson c ON c.hadm_id = d.hadm_id
 WHERE s.sepsis3
 """
 
@@ -80,12 +85,13 @@ def _apply_filters(df: pd.DataFrame, cmo: pd.DataFrame, cfg: dict[str, Any]) -> 
         df = df.assign(trajectory_start=df[["window_start", "icu_intime"]].max(axis=1))
     else:
         df = df.assign(trajectory_start=df["window_start"])
+    df = df.merge(cmo, on="stay_id", how="left")   # cmo_time is a fact; the filter below is a choice
     if c["exclude_early_withdrawal_of_care"]:
-        df = df.merge(cmo, on="stay_id", how="left")
         df = df[~(df["cmo_time"] < df["window_end"])]
         counts["no_comfort_measures_in_window"] = len(df)
 
     df = df.sort_values("stay_id").reset_index(drop=True)
+    df["height"] = df["height"].astype(float)
     return df[COHORT_COLUMNS], counts
 
 

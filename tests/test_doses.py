@@ -8,17 +8,10 @@ from sepsis_mpc.data import build_db, cohort, doses, observations, schema, varia
 
 
 @pytest.fixture(scope="module")
-def demo_doses():
-    if not build_db.db_path("demo").is_file():
-        pytest.skip("demo database not built; run scripts/01_build_db.py --data demo")
-    cfg = config.load_data_config("demo")
-    vcfg = config.load_variant("default")
-    coh, _ = cohort.build_cohort("demo", cfg)
-    obs = observations.build_observations("demo", coh, cfg)
-    dos = doses.build_doses("demo", obs, cfg)
-    composed = variant.compose_actions(dos, vcfg["actions"])
-    bins = variant.fit_bins(composed, vcfg)
-    return variant.apply_bins(composed, bins), dos, obs, bins, cfg
+def demo_doses(demo):
+    composed = variant.compose_actions(demo.doses, demo.vcfg["actions"])
+    bins = variant.fit_bins(composed, demo.vcfg)
+    return variant.apply_bins(composed, bins), demo.doses, demo.obs, bins, demo.cfg
 
 
 def test_rows_align_with_trajectory_states(demo_doses):
