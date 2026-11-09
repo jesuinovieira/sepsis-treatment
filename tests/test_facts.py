@@ -78,6 +78,21 @@ def test_intervals_shape_and_signals(demo):
     )
 
 
+def test_antibiotics_started_before_icu_are_kept(demo):
+    """Orders begun in the ED or on the ward have no stay_id in mimic-code's table; the
+    hadm_id join keeps them. On the demo several run on into the ICU stay."""
+    iv, coh = demo.intervals, demo.cohort
+    abx = iv[iv["signal"] == facts.ANTIBIOTIC_SIGNAL].merge(
+        coh[["stay_id", "icu_intime"]], on="stay_id"
+    )
+    before = abx[abx["starttime"] < abx["icu_intime"]]
+    assert len(before) > 0
+    assert (before["endtime"] > before["icu_intime"]).any()
+    # the hadm_id join cannot duplicate an order only while the cohort has one
+    # ICU stay per admission (two drugs ordered at the same times are two rows)
+    assert coh["hadm_id"].is_unique
+
+
 def test_hourly_mean_matches_readings(demo):
     """The hourly observations are a view of the readings: the vitals mean per hour agrees."""
     rd, obs = demo.readings, demo.obs

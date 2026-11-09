@@ -291,11 +291,17 @@ def _fluid_intervals(
 
 
 def _antibiotic_intervals(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """Antibiotic orders overlapping the span, joined on the hospital admission.
+
+    mimic-code's ``antibiotic`` table only carries a ``stay_id`` when the order *starts*
+    inside the ICU stay, so an order begun in the emergency department or on the ward
+    has none even while it keeps running in the ICU. The cohort has one ICU stay per
+    admission, so the ``hadm_id`` join cannot duplicate an order."""
     return con.execute(f"""
         SELECT s.stay_id, '{ANTIBIOTIC_SIGNAL}' AS signal, 'flag' AS kind, t.starttime, t.stoptime AS endtime, 1.0 AS value
         FROM spans s
         JOIN mimiciv_derived.antibiotic t
-          ON t.stay_id = s.stay_id
+          ON t.hadm_id = s.hadm_id
          AND t.starttime < s.span_end AND t.stoptime > s.span_start
     """).df()
 
