@@ -180,11 +180,7 @@ Two scripts. The first writes the facts, once per dataset:
 ```
 cohort.parquet --> readings.parquet       one row per measurement, whole ICU stay: time, feature, value
                --> intervals.parquet      one row per infusion or status record: signal, start, end, value
-               --> observations.parquet   the readings per patient-hour, ~100 columns, empty when nothing was measured
-               --> doses.parquet          the intervals per patient-hour: vasopressor rates, antibiotic flag, fluid per category
 ```
-
-The last two are views to look at; nothing downstream reads them.
 
 The second turns them into a learning problem, using the choices in `configs/variants/<name>.yaml`:
 

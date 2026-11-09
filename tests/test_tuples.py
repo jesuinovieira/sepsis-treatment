@@ -8,12 +8,7 @@ import pandas as pd
 import pytest
 
 from sepsis_mpc import config, paths
-from sepsis_mpc.data import (
-    observations,
-    schema,
-    tuples,
-    variant,
-)
+from sepsis_mpc.data import schema, tuples, variant
 
 
 @pytest.fixture(scope="module")
@@ -50,28 +45,34 @@ def test_columns_follow_schema(demo_tuples):
         "t_start",
         "t_end",
         "k",
-        observations.IN_TRAJECTORY,
+        "in_trajectory",
     } & set(df.columns)
     assert len(schema.state_columns(df.columns)) > 40
 
 
-def test_default_is_the_72h_window_on_an_hourly_clock(demo_tuples, demo_inputs, demo):
+def test_default_is_the_72h_window_on_an_hourly_clock(demo_tuples, demo_inputs):
     df, summary = demo_tuples.tuples, demo_tuples.summary
-    coh, _, _, _, vcfg = demo_inputs
+    _, _, iv, _, vcfg = demo_inputs
     assert df[schema.HOUR].between(-24, 47).all() and df[schema.HOUR].dtype.kind == "i"
     for _, g in df.groupby(schema.STAY_ID):
         assert (np.diff(g[schema.HOUR].to_numpy()) == 1).all()
-    # the hourly doses view and the variant's 1 h actions agree on the shared hours
-    merged = df.merge(demo.doses, on=[schema.STAY_ID, schema.HOUR], suffixes=("", "_h"))
-    assert len(merged) == len(df)
-    fluid = demo.doses[vcfg["actions"]["fluid"]["source"]].sum(axis=1)
-    assert np.allclose(
-        merged[schema.FLUID_RAW],
-        demo.doses.assign(f=fluid).merge(
-            df[[schema.STAY_ID, schema.HOUR]], on=[schema.STAY_ID, schema.HOUR]
-        )["f"],
-    )
-    assert np.allclose(merged[schema.VASO_RAW], merged[schema.VASO_RAW + "_h"])
+    # 1 h steps aligned to onset, so step k covers [hour, hour + 1): the actions must be
+    # the interval records prorated (fluid) or maxed (vaso) over that hour, directly
+    key = [schema.STAY_ID, schema.HOUR]
+    rows = pd.MultiIndex.from_frame(df[key])
+    fl = iv[iv["signal"].isin(vcfg["actions"]["fluid"]["source"])]
+    m = df[key].merge(fl, on=schema.STAY_ID)
+    lo = np.maximum(m["start_hours"], m[schema.HOUR])
+    hi = np.minimum(m["end_hours"], m[schema.HOUR] + 1)
+    dur = np.maximum(m["end_hours"] - m["start_hours"], 1 / 3600)
+    m["f"] = np.where(hi > lo, m["value"] * (hi - lo) / dur, 0.0)
+    fluid = m.groupby(key)["f"].sum().reindex(rows).fillna(0.0)
+    assert np.allclose(df[schema.FLUID_RAW].to_numpy(), fluid.to_numpy())
+    va = iv[iv["signal"].isin(vcfg["actions"]["vaso"]["source"])]
+    m = df[key].merge(va, on=schema.STAY_ID)
+    m = m[(m["start_hours"] < m[schema.HOUR] + 1) & (m["end_hours"] > m[schema.HOUR])]
+    vaso = m.groupby(key)["value"].max().reindex(rows).fillna(0.0)
+    assert np.allclose(df[schema.VASO_RAW].to_numpy(), vaso.to_numpy())
     assert summary["variant"] == "default" and summary[
         "variant_hash"
     ] == config.variant_hash(vcfg)

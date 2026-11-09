@@ -50,7 +50,7 @@ Then, in pipeline order:
 uv run python scripts/00_download_demo.py  --data demo   # open demo into data/demo/raw/
 uv run python scripts/01_build_db.py       --data demo   # DuckDB + mimic-code concepts
 uv run python scripts/02_extract_cohort.py --data demo
-uv run python scripts/03_build_hourly.py   --data demo
+uv run python scripts/03_build_facts.py    --data demo
 uv run python scripts/04_build_variant.py  --data demo --variant default
 uv run pytest
 ```

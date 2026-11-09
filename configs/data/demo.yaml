@@ -16,7 +16,7 @@ observations:
   # variant's carry-forward can seed its first rows. A cap above this is effectively cut to it.
   lookback_hours: 48
   # The shared superset: every clinically meaningful column of the mimic-code derived
-  # tables (sepsis_mpc/data/observations.py POINT_SOURCES). Variants select from it.
+  # tables (sepsis_mpc/data/facts.py POINT_SOURCES). Variants select from it.
   # Per group: `source` (a POINT_SOURCES name; defaults to the group name), `rule` for
   # turning the hour's readings into one value, `columns` as the table's own names or
   # {output_name: source_column} when renamed, and optional `minima`, extra <col>_min

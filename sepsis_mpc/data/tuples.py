@@ -36,7 +36,7 @@ import pandas as pd
 import yaml
 
 from sepsis_mpc import config, paths
-from sepsis_mpc.data import observations, rewards, schema, variant
+from sepsis_mpc.data import facts, rewards, schema, variant
 
 TUPLES_FILE = "tuples.parquet"
 # per step, after carry-forward and selection, before bins
@@ -179,7 +179,7 @@ def build_tuples(
         lookback,
         readings,
         intervals,
-        observations.feature_groups(cfg),
+        facts.feature_groups(cfg),
     )
     st = variant.summarise_state(readings, steps, cfg, vcfg)
     st = variant.context_and_static(intervals, coh, st)

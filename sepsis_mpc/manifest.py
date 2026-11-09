@@ -3,7 +3,7 @@
 Three levels, each pointing at the one before:
 
 * ``processed/manifest.json``, written when the shared layer is built
-  (``03_build_hourly.py``): every raw file's SHA-256, checked against PhysioNet's
+  (``03_build_facts.py``): every raw file's SHA-256, checked against PhysioNet's
   ``SHA256SUMS.txt`` when the download has one; the mimic-code commit; the shared-layer
   config hash; and the rows and SHA-256 of every output file.
 * ``processed/variants/<name>/manifest.json``, written with a variant

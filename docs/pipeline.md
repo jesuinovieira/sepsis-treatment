@@ -27,8 +27,6 @@ flowchart LR
     readings -->|04| tuples[variants/name/tuples.parquet]
     intervals -->|04| tuples
     cohort -->|04 split| tuples
-    readings -.->|03 views| views[observations.parquet<br/>doses.parquet<br/>per patient-hour, to look at]
-    intervals -.-> views
     tuples --> ws2[workstream 2: baselines]
     cohort --> ws3[workstream 3: EHR2Path]
 ```
@@ -39,7 +37,7 @@ flowchart LR
 uv run python scripts/00_download_demo.py  --data demo
 uv run python scripts/01_build_db.py       --data demo
 uv run python scripts/02_extract_cohort.py --data demo
-uv run python scripts/03_build_hourly.py   --data demo
+uv run python scripts/03_build_facts.py    --data demo
 uv run python scripts/04_build_variant.py  --data demo --variant default
 uv run pytest
 ```
@@ -55,7 +53,6 @@ Step 04 also reads `configs/variants/<name>.yaml`.
 | 01 | Database | Loads every CSV into one DuckDB file and runs the mimic-code recipes, the community's standard way of turning raw charting into clean tables. | `data/build_db.py` |
 | 02 | Cohort | Picks the patients: adults with Sepsis-3 sepsis, first ICU stay, onset no more than 24 h before ICU admission. The whole stay is kept; the time of a comfort-care order is recorded so a variant can decide what to do with it. | `data/cohort.py` |
 | 03 | Facts | Every measurement with its timestamp (`readings.parquet`) and every infusion or status record with its start and end (`intervals.parquet`), over the whole ICU stay plus 48 h before admission. Impossible readings are dropped here. | `data/facts.py` |
-| 03 | Hourly views | The facts summarised per patient-hour, to look at: what was measured (`observations.parquet`, about 100 columns) and what was given (`doses.parquet`, 13 signals). Each measurement type has its own hourly rule: average for monitored vitals, latest value for labs, worst value for the coma score, total for urine. Empty cell = nothing measured. Whole stay, hours counted from sepsis onset. Nothing downstream reads them; variants summarise the facts on their own clock. | `data/observations.py`, `data/doses.py` |
 | 04 | Variant | Turns the facts into one learning problem, see below. | `data/variant.py`, `data/tuples.py`, `data/rewards.py` |
 
 Step 04, in order:
@@ -80,8 +77,6 @@ Shared, in `data/<mode>/processed/`:
 | `cohort.parquet`, `cohort_summary.json` | one row per patient with onset, ICU times, outcome, comfort-care time, height and comorbidity index |
 | `readings.parquet` | one row per measurement: patient, time, hours since onset, feature, value |
 | `intervals.parquet` | one row per infusion or status record: patient, signal, start, end, value |
-| `observations.parquet` | the readings per patient-hour, whole stay plus 48 h before admission; a view to look at, not read by step 04 |
-| `doses.parquet` | the intervals per patient-hour: rates, volumes, flags; same status |
 | `manifest.json` | provenance: raw-file checksums, mimic-code and repo commits, config hash, each output's rows and checksum, and the `data_hash` that names this build |
 
 Per variant, in `data/<mode>/processed/variants/<name>/`:
@@ -100,7 +95,8 @@ Per variant, in `data/<mode>/processed/variants/<name>/`:
 The variant hash and the `data_hash` together say exactly which dataset a result was trained
 on: the variant hash alone does not change when the shared layer does. Record both with
 every result. The states and actions files are there to look at: open them to see what the
-variant's choices did before anything is binned.
+variant's choices did before anything is binned. To see a patient's stay on an hourly grid,
+build a variant with `step: {kind: fixed, hours: 1}` and a whole-stay window.
 
 Demo, `default` variant: 47 stays, 2,080 rows, 88 state columns.
 

@@ -19,7 +19,9 @@ Infusion segments are kept as mimic-code keeps them: a dose change is the end of
 segment and the start of the next, and no segment is dropped for its status. The only
 records dropped are those whose end precedes their start.
 
-The hourly files (``observations.py``, ``doses.py``) are views built from these two.
+Which features exist, by group, is ``feature_groups``: the config groups plus the
+built-in ``sofa``, ``urine_output``, ``intervals`` and ``static`` groups. The variant
+stage (``variant.py``) summarises these files on its own clock; nothing else reads them.
 Where the facts come from and how they are cleaned: ``configs/data/<mode>.yaml``,
 ``observations:`` and ``doses:``.
 """
@@ -85,6 +87,19 @@ VENT_SIGNALS = {
 }
 ANTIBIOTIC_SIGNAL = "antibiotic_active"
 WEIGHT_SIGNAL = "weight"
+# Feature groups built in code rather than from ``observations.groups``.
+URINE_FEATURES = [URINE_COLUMN]
+INTERVAL_FEATURES = list(VENT_SIGNALS) + [WEIGHT_SIGNAL]
+STATIC_FEATURES = ["age", "female", "height", "charlson"]
+BUILTIN_GROUPS = {
+    "sofa": SOFA_COLUMNS,
+    "urine_output": URINE_FEATURES,
+    "intervals": INTERVAL_FEATURES,
+    "static": STATIC_FEATURES,
+}
+# Suffixes of the columns the variant stage derives; defined here so every consumer agrees.
+MEASURED_SUFFIX = "_measured"
+MIN_SUFFIX = "_min"
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
@@ -101,6 +116,21 @@ def columns(spec: list[Any]) -> list[tuple[str, str]]:
         else:
             out.append((str(entry), str(entry)))
     return out
+
+
+def feature_groups(cfg: dict[str, Any]) -> dict[str, list[str]]:
+    """Feature names by group, in file order: the config groups (with their ``_min``
+    extras), then ``sofa``, ``urine_output``, ``intervals`` and ``static``. A variant
+    names the groups it carries forward; ``intervals`` and ``static`` are complete at
+    every step and never carried."""
+    groups: dict[str, list[str]] = {}
+    for group, spec in cfg["observations"]["groups"].items():
+        names = [name for name, _ in columns(spec["columns"])]
+        names += [c + MIN_SUFFIX for c in spec.get("minima", [])]
+        groups[group] = names
+    for group, cols in BUILTIN_GROUPS.items():
+        groups[group] = list(cols)
+    return groups
 
 
 def stay_spans(cohort: pd.DataFrame, lookback_hours: int) -> pd.DataFrame:

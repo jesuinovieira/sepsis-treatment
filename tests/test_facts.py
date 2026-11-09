@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from sepsis_mpc.data import facts, observations
+from sepsis_mpc.data import facts
 
 
 def test_readings_shape_and_coverage(demo):
@@ -12,17 +12,20 @@ def test_readings_shape_and_coverage(demo):
     assert rd["value"].notna().all()
     expected = {
         name
-        for cols in observations.feature_groups(cfg).values()
+        for cols in facts.feature_groups(cfg).values()
         for name in cols
-        if not name.endswith(observations.MIN_SUFFIX)
+        if not name.endswith(facts.MIN_SUFFIX)
     }
-    expected -= set(observations.INTERVAL_COLUMNS) | set(observations.STATIC_COLUMNS)
+    expected -= set(facts.INTERVAL_FEATURES) | set(facts.STATIC_FEATURES)
     assert set(rd["feature"]) <= expected
     # d_dimer, methemoglobin, ggt never on the demo
     assert len(expected - set(rd["feature"])) <= 3
     assert set(rd["stay_id"]) <= set(coh["stay_id"])
-    # many readings per stay-hour across ~100 features
-    assert len(rd) > 10 * len(demo.obs)
+    # many readings per ICU hour across ~100 features
+    icu_hours = (
+        (coh["icu_outtime"] - coh["icu_intime"]).dt.total_seconds() / 3600
+    ).sum()
+    assert len(rd) > 10 * icu_hours
 
 
 def test_readings_span_and_time_since_onset(demo):
@@ -91,20 +94,3 @@ def test_antibiotics_started_before_icu_are_kept(demo):
     # the hadm_id join cannot duplicate an order only while the cohort has one
     # ICU stay per admission (two drugs ordered at the same times are two rows)
     assert coh["hadm_id"].is_unique
-
-
-def test_hourly_mean_matches_readings(demo):
-    """The hourly observations are a view of the readings: the vitals mean per hour agrees."""
-    rd, obs = demo.readings, demo.obs
-    hr = rd[rd["feature"] == "heart_rate"].merge(
-        obs[["stay_id", "hour", "hour_start"]], on="stay_id"
-    )
-    hour = pd.Timedelta(hours=1)
-    inside = hr[
-        (hr["charttime"] >= hr["hour_start"])
-        & (hr["charttime"] < hr["hour_start"] + hour)
-    ]
-    expected = inside.groupby(["stay_id", "hour"])["value"].mean()
-    got = obs.set_index(["stay_id", "hour"])["heart_rate"].reindex(expected.index)
-    assert len(expected) > 100 and np.allclose(got, expected)
-    assert obs["heart_rate"].notna().sum() == len(expected)

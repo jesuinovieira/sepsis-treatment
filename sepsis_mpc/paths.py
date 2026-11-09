@@ -71,7 +71,7 @@ def raw_dir(mode: Mode) -> Path:
 
 
 def processed_dir(mode: Mode) -> Path:
-    """Shared pipeline outputs: database, cohort table, hourly observations and doses."""
+    """Shared pipeline outputs: database, cohort table, facts (readings, intervals), manifest."""
     return data_dir(mode) / "processed"
 
 

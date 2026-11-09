@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 
 from sepsis_mpc import paths
-from sepsis_mpc.data import facts, observations, schema
+from sepsis_mpc.data import facts, schema
 
 # the composed pair every variant ends with
 DOSE_COLUMNS = [schema.VASO_RAW, schema.FLUID_RAW]
@@ -283,12 +283,12 @@ def _summaries(
         SELECT stay_id, k, feature, {_RULES[rule]} AS value, min(value) AS vmin
         FROM timed GROUP BY stay_id, k, feature
     """).df()
-    cols = names + [c + observations.MIN_SUFFIX for c in minima]
+    cols = names + [c + facts.MIN_SUFFIX for c in minima]
     if long.empty:
         return pd.DataFrame(columns=["stay_id", "k"] + cols)
     wide = long.pivot(index=["stay_id", "k"], columns="feature", values="value")
     for c in minima:
-        wide[c + observations.MIN_SUFFIX] = long[long["feature"] == c].set_index(
+        wide[c + facts.MIN_SUFFIX] = long[long["feature"] == c].set_index(
             ["stay_id", "k"]
         )["vmin"]
     for c in cols:
@@ -321,7 +321,7 @@ def summarise_state(
     recency = bool(scfg.get("recency", False))
     caps: dict[str, Any] = scfg["carry_forward_hours"]
     overrides: dict[str, str] = scfg.get("summary") or {}
-    groups = observations.feature_groups(cfg)
+    groups = facts.feature_groups(cfg)
     unknown = set(caps) - set(groups)
     if unknown:
         raise ValueError(f"carry_forward_hours names unknown groups: {sorted(unknown)}")
@@ -345,7 +345,7 @@ def summarise_state(
         values.append(
             _summaries(
                 con,
-                observations.SOFA_COLUMNS,
+                facts.SOFA_COLUMNS,
                 overrides.get("sofa", "max"),
                 [],
                 True,
@@ -353,14 +353,12 @@ def summarise_state(
             )
         )
         measured.append(
-            _summaries(
-                con, observations.SOFA_COLUMNS, "max", [], True, ("t_start", "t_end")
-            )
+            _summaries(con, facts.SOFA_COLUMNS, "max", [], True, ("t_start", "t_end"))
         )
         values.append(
             _summaries(
                 con,
-                observations.URINE_COLUMNS,
+                facts.URINE_FEATURES,
                 overrides.get("urine_output", "sum"),
                 [],
                 False,
@@ -369,7 +367,7 @@ def summarise_state(
         )
         measured.append(
             _summaries(
-                con, observations.URINE_COLUMNS, "sum", [], False, ("t_start", "t_end")
+                con, facts.URINE_FEATURES, "sum", [], False, ("t_start", "t_end")
             )
         )
     finally:
@@ -384,7 +382,7 @@ def summarise_state(
                 for g, cols in groups.items()
                 if g in caps
                 for c in cols
-                if not c.endswith(observations.MIN_SUFFIX)
+                if not c.endswith(facts.MIN_SUFFIX)
             ],
         )
         if recency
@@ -394,14 +392,14 @@ def summarise_state(
     for piece in values:
         df = df.merge(piece, on=["stay_id", "k"], how="left")
     ranges = cfg["observations"].get("plausible_ranges") or {}
-    for c in observations.URINE_COLUMNS:
+    for c in facts.URINE_FEATURES:
         if c in ranges:
             df[c] = df[c].where(df[c].between(*ranges[c]))
     flag_frame = steps[["stay_id", "k"]].copy()
     for piece in measured:
         flag_frame = flag_frame.merge(piece, on=["stay_id", "k"], how="left")
     # a total outside its range counts as not measured
-    for c in observations.URINE_COLUMNS:
+    for c in facts.URINE_FEATURES:
         if c in ranges:
             flag_frame[c] = flag_frame[c].where(flag_frame[c].between(*ranges[c]))
 
@@ -419,13 +417,13 @@ def summarise_state(
             df = _carry(df, cols, caps[group])
         ordered += cols
         if flags and group in caps:
-            for c in [c for c in cols if not c.endswith(observations.MIN_SUFFIX)]:
-                new_flags[c + observations.MEASURED_SUFFIX] = (
+            for c in [c for c in cols if not c.endswith(facts.MIN_SUFFIX)]:
+                new_flags[c + facts.MEASURED_SUFFIX] = (
                     flag_frame[c].notna().to_numpy().astype(np.int8)
                 )
-                ordered.append(c + observations.MEASURED_SUFFIX)
+                ordered.append(c + facts.MEASURED_SUFFIX)
         if recency and group in caps:
-            for c in [c for c in cols if not c.endswith(observations.MIN_SUFFIX)]:
+            for c in [c for c in cols if not c.endswith(facts.MIN_SUFFIX)]:
                 new_flags[c + AGE_SUFFIX] = (
                     ages[c].to_numpy()
                     if c in ages.columns
@@ -478,7 +476,7 @@ def context_and_static(
         )
         exprs = ", ".join(
             f"max(CASE WHEN i.signal = '{s}' THEN i.value END) AS {s}"
-            for s in observations.INTERVAL_COLUMNS
+            for s in facts.INTERVAL_FEATURES
         )
         ctx = con.execute(f"""
             SELECT s.stay_id, s.k, {exprs}
@@ -498,7 +496,7 @@ def context_and_static(
         female=lambda d: (d["gender"] == "F").astype(np.int8)
     )
     return df.merge(
-        static[["stay_id"] + observations.STATIC_COLUMNS], on="stay_id", how="left"
+        static[["stay_id"] + facts.STATIC_FEATURES], on="stay_id", how="left"
     )
 
 
@@ -514,7 +512,7 @@ def select_features(
         raise ValueError(f"state.features not in the facts: {missing}")
     keep = (
         set(features)
-        | {f + observations.MEASURED_SUFFIX for f in features}
+        | {f + facts.MEASURED_SUFFIX for f in features}
         | {f + AGE_SUFFIX for f in features}
     )
     return df[keys + [c for c in df.columns if c in keep]]

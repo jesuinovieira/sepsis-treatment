@@ -6,13 +6,13 @@ import numpy as np
 import pytest
 
 from sepsis_mpc import config
-from sepsis_mpc.data import observations, schema, tuples, variant
+from sepsis_mpc.data import facts, schema, tuples, variant
 
 
 @pytest.fixture(scope="module")
 def event(demo):
     vcfg = config.load_variant("event")
-    groups = observations.feature_groups(demo.cfg)
+    groups = facts.feature_groups(demo.cfg)
     windows = variant.stay_windows(demo.cohort, vcfg["window"])
     steps = variant.make_steps(
         windows,
@@ -88,7 +88,7 @@ def test_prompts_become_steps(event, demo):
 
 
 def test_bands_only_trigger_outside_them(demo):
-    groups = observations.feature_groups(demo.cfg)
+    groups = facts.feature_groups(demo.cfg)
     windows = variant.stay_windows(
         demo.cohort, {"start_hours": -6, "end_hours": None, "comfort_care": "keep"}
     )
@@ -121,7 +121,7 @@ def test_bands_only_trigger_outside_them(demo):
 
 
 def test_max_gap_inserts_steps_in_quiet_stretches(demo):
-    groups = observations.feature_groups(demo.cfg)
+    groups = facts.feature_groups(demo.cfg)
     windows = variant.stay_windows(
         demo.cohort, {"start_hours": 0, "end_hours": None, "comfort_care": "keep"}
     )
@@ -156,7 +156,7 @@ def test_event_variant_builds_with_dt_and_recency(demo):
         assert g[schema.DONE].iloc[-1] == 1 and g[schema.DONE].sum() == 1
     ages = [c for c in df.columns if c.endswith(variant.AGE_SUFFIX)]
     assert "lactate_age_hours" in ages and len(ages) == sum(
-        1 for c in df.columns if c.endswith(observations.MEASURED_SUFFIX)
+        1 for c in df.columns if c.endswith(facts.MEASURED_SUFFIX)
     )
     measured = df["lactate_measured"] == 1
     assert (df.loc[measured, "lactate_age_hours"] == 0).all()

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from sepsis_mpc import config
-from sepsis_mpc.data import observations, schema, variant
+from sepsis_mpc.data import facts, schema, variant
 
 
 @pytest.fixture(scope="module")
@@ -116,11 +116,11 @@ def test_state_flags_caps_and_seeding(demo_build, demo):
     cfg, vcfg = demo.cfg, demo.vcfg
     assert (state["t_end"] - state["t_start"] == 1).all()
     draft = set(vcfg["state"]["features"])
-    for group, cols in observations.feature_groups(cfg).items():
+    for group, cols in facts.feature_groups(cfg).items():
         if group not in vcfg["state"]["carry_forward_hours"]:
             continue
-        for c in [c for c in cols if not c.endswith(observations.MIN_SUFFIX)]:
-            flag = state[c + observations.MEASURED_SUFFIX]
+        for c in [c for c in cols if not c.endswith(facts.MIN_SUFFIX)]:
+            flag = state[c + facts.MEASURED_SUFFIX]
             assert flag.isin([0, 1]).all()
             assert state.loc[flag == 1, c].notna().all(), c
             assert flag.sum() > 0 or c not in draft, f"{c} never measured on demo"
@@ -142,7 +142,7 @@ def test_state_flags_caps_and_seeding(demo_build, demo):
         c
         for c in state.columns
         if c not in ("stay_id", "k", "t_start", "t_end")
-        and not c.endswith(observations.MEASURED_SUFFIX)
+        and not c.endswith(facts.MEASURED_SUFFIX)
     ]
     assert state[cols].notna().sum().sum() > unseeded[cols].notna().sum().sum()
 
@@ -233,17 +233,14 @@ def test_select_features_subset_and_unknown(demo_build, demo):
 # --- actions --------------------------------------------------------------------------
 
 
-def test_hourly_actions_match_the_doses_view(demo_build, demo):
+def test_actions_compose_sources_and_validate(demo_build, demo):
+    """The values themselves are checked against the interval records in test_tuples."""
     _, steps, _, actions = demo_build
-    dos, vcfg = demo.doses, demo.vcfg
-    m = actions.rename(columns={"t_start": "hour"}).merge(
-        dos, on=["stay_id", "hour"], suffixes=("", "_h")
-    )
-    assert len(m) == len(actions)
-    assert np.allclose(m[schema.VASO_RAW], m[schema.VASO_RAW + "_h"])
-    assert np.allclose(
-        m[schema.FLUID_RAW], m[vcfg["actions"]["fluid"]["source"]].sum(axis=1)
-    )
+    vcfg = demo.vcfg
+    assert (actions[[schema.VASO_RAW, schema.FLUID_RAW]] >= 0).all().all()
+    assert (actions[schema.FLUID_RAW] > 0).any() and (
+        actions[schema.VASO_RAW] > 0
+    ).any()
     with_blood = copy.deepcopy(vcfg["actions"])
     with_blood["fluid"]["source"].append("fluid_blood")
     more = variant.summarise_actions(

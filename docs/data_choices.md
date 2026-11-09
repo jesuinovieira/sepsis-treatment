@@ -104,7 +104,7 @@ version is `docs/pipeline.md`.
 - **Alternatives.** Last reading in the hour (state at decision time); mean plus min/max of
   selected vitals (useful for the phase 2 counterfactual check on MAP; adds columns).
 - **Papers.** AIC averaged or summed within each 4 h block *(verify)*.
-- **Change.** `_hourly_means` in `observations.py`; min/max would be additional columns.
+- **Change.** The per-group rule (`state.summary` in a variant); min/max would be additional columns.
 
 ### B3. Carry-forward with a cap per feature group
 - **Choice.** Config `states.locf_hours`: vitals 6, GCS 12, blood gas 12, chemistry /
@@ -210,7 +210,7 @@ version is `docs/pipeline.md`.
 - **Papers.** AIC: z-scored and log-transformed skewed features, kNN imputation *(verify)*.
 
 ### B8. Shared superset, one hourly rule per group, plausible ranges
-Built 2026-11-07 in `sepsis_mpc/data/observations.py`; keys under `observations:` in the mode configs.
+Built 2026-11-07; the superset and ranges are keys under `observations:` in the mode configs (`facts.py`), the per-group rule is applied per step by `variant.py`.
 - **Choice.** The hourly file holds every clinically meaningful column of the mimic-code derived
   tables (100 on the demo), not one paper's list; a variant selects (`state.features`). Rule per
   group: mean for monitored vitals, `last` for labs and settings (the value at the hour's latest
@@ -229,7 +229,7 @@ Built 2026-11-07 in `sepsis_mpc/data/observations.py`; keys under `observations:
 
 ## C. Actions
 
-Built 2026-11-01 in what is now `sepsis_mpc/data/doses.py` (hourly signals; keys under `doses:` in the
+Built 2026-11-01 in what is now `sepsis_mpc/data/facts.py` (interval records; keys under `doses:` in the
 mode configs) and `variant.py` (composition and bins; keys under `actions:` in the variant).
 What the action space represents, and why only these two levers: `docs/data_primer.md` section 5.
 
