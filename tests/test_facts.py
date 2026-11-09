@@ -81,6 +81,26 @@ def test_intervals_shape_and_signals(demo):
     )
 
 
+def test_labs_drawn_before_admission_are_kept(demo):
+    """Emergency-department labs carry no hadm_id; the subject_id join keeps them. On the
+    demo about half the stays have such draws, all inside the 48 h lookback."""
+    rd, coh, cfg = demo.readings, demo.cohort, demo.cfg
+    lab_groups = {
+        g
+        for g, spec in cfg["observations"]["groups"].items()
+        if facts.POINT_SOURCES[spec.get("source", g)][1] == "subject_id"
+    }
+    labs = rd[rd["group"].isin(lab_groups)].merge(
+        coh[["stay_id", "icu_intime"]], on="stay_id"
+    )
+    before = labs[labs["charttime"] < labs["icu_intime"]]
+    assert before["stay_id"].nunique() >= 10
+    assert {"creatinine", "lactate", "wbc"} <= set(before["feature"])
+    # the subject_id join cannot duplicate a reading only while the cohort has one stay
+    # per subject
+    assert coh["subject_id"].is_unique
+
+
 def test_antibiotics_started_before_icu_are_kept(demo):
     """Orders begun in the ED or on the ward have no stay_id in mimic-code's table; the
     hadm_id join keeps them. On the demo several run on into the ICU stay."""

@@ -53,18 +53,22 @@ INTERVAL_COLUMNS = [
 ]
 
 # Point-in-time sources a config group may draw from: name -> (derived table, join key,
-# extra WHERE clause on alias ``t``). Rows carry a ``charttime``.
+# extra WHERE clause on alias ``t``). Rows carry a ``charttime``. ICU-charted tables join
+# on ``stay_id``. Hospital lab tables join on ``subject_id`` plus the span's time window:
+# labs drawn in the emergency department have no ``hadm_id`` yet, and a ``hadm_id`` join
+# would lose them (mimic-code's ``first_day_lab`` joins the same way). The cohort has one
+# stay per subject, so the join cannot duplicate a reading.
 POINT_SOURCES: dict[str, tuple[str, str, str]] = {
     "vitalsign": ("vitalsign", "stay_id", ""),
     "gcs": ("gcs", "stay_id", ""),
-    "chemistry": ("chemistry", "hadm_id", ""),
-    "complete_blood_count": ("complete_blood_count", "hadm_id", ""),
-    "blood_differential": ("blood_differential", "hadm_id", ""),
-    "coagulation": ("coagulation", "hadm_id", ""),
-    "bg": ("bg", "hadm_id", "AND t.specimen = 'ART.'"),
-    "enzyme": ("enzyme", "hadm_id", ""),
-    "cardiac_marker": ("cardiac_marker", "hadm_id", ""),
-    "inflammation": ("inflammation", "hadm_id", ""),
+    "chemistry": ("chemistry", "subject_id", ""),
+    "complete_blood_count": ("complete_blood_count", "subject_id", ""),
+    "blood_differential": ("blood_differential", "subject_id", ""),
+    "coagulation": ("coagulation", "subject_id", ""),
+    "bg": ("bg", "subject_id", "AND t.specimen = 'ART.'"),
+    "enzyme": ("enzyme", "subject_id", ""),
+    "cardiac_marker": ("cardiac_marker", "subject_id", ""),
+    "inflammation": ("inflammation", "subject_id", ""),
     "ventilator_setting": ("ventilator_setting", "stay_id", ""),
     "oxygen_delivery": ("oxygen_delivery", "stay_id", ""),
     "rrt": ("rrt", "stay_id", ""),
@@ -140,6 +144,7 @@ def stay_spans(cohort: pd.DataFrame, lookback_hours: int) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "stay_id": cohort["stay_id"],
+            "subject_id": cohort["subject_id"],
             "hadm_id": cohort["hadm_id"],
             "onset_time": cohort["onset_time"],
             "span_start": cohort["icu_intime"] - pd.Timedelta(hours=lookback_hours),
