@@ -8,9 +8,9 @@ when: `docs/decisions.md`. How to install: `README.md`.
 
 The pipeline has two parts.
 
-The first part records **facts**: which patients are in the study, what was measured each
-hour, what was given each hour, and which patients are held out for testing. It is built
-once per dataset (demo or full) and shared by everyone.
+The first part records **facts**: which patients are in the study, every measurement with
+its time, every infusion with its start and end, and which patients are held out for
+testing. It is built once per dataset (demo or full) and shared by everyone.
 
 The second part turns the facts into a **learning problem**: which measurements are the
 state, how empty hours are filled, which doses are the actions, how long a decision step
@@ -22,11 +22,13 @@ command, and every method in a comparison reads the same variant.
 flowchart LR
     raw[(raw CSVs)] -->|01| db[(mimic.duckdb)]
     db -->|02| cohort[cohort.parquet]
-    cohort -->|03| obs[observations.parquet<br/>what was measured]
-    cohort -->|03| doses[doses.parquet<br/>what was given]
-    obs -->|04| tuples[variants/name/tuples.parquet]
-    doses -->|04| tuples
+    cohort -->|03| readings[readings.parquet<br/>what was measured, when]
+    cohort -->|03| intervals[intervals.parquet<br/>what was given, from when to when]
+    readings -->|04| tuples[variants/name/tuples.parquet]
+    intervals -->|04| tuples
     cohort -->|04 split| tuples
+    readings -.->|03 views| views[observations.parquet<br/>doses.parquet<br/>per patient-hour, to look at]
+    intervals -.-> views
     tuples --> ws2[workstream 2: baselines]
     cohort --> ws3[workstream 3: EHR2Path]
 ```
@@ -51,9 +53,9 @@ Step 04 also reads `configs/variants/<name>.yaml`.
 |---|---|---|---|
 | 00 | Download | Gets the public demo and checks the tables we need are there. For the real data a human copies it to the cluster. | `scripts/00_download_demo.py` |
 | 01 | Database | Loads every CSV into one DuckDB file and runs the mimic-code recipes, the community's standard way of turning raw charting into clean tables. | `data/build_db.py` |
-| 02 | Cohort | Picks the patients: adults with Sepsis-3 sepsis, first ICU stay, a 72 h window starting 24 h before onset, no switch to comfort care inside it. | `data/cohort.py` |
+| 02 | Cohort | Picks the patients: adults with Sepsis-3 sepsis, first ICU stay, onset no more than 24 h before ICU admission. The whole stay is kept; the time of a comfort-care order is recorded so a variant can decide what to do with it. | `data/cohort.py` |
 | 03 | Facts | Every measurement with its timestamp (`readings.parquet`) and every infusion or status record with its start and end (`intervals.parquet`), over the whole ICU stay plus 48 h before admission. Impossible readings are dropped here. | `data/facts.py` |
-| 03 | Hourly views | The facts summarised per patient-hour: what was measured (`observations.parquet`, about 100 columns) and what was given (`doses.parquet`, 13 signals). Each measurement type has its own hourly rule: average for monitored vitals, latest value for labs, worst value for the coma score, total for urine. Empty cell = nothing measured. They cover the whole stay, hours counted from sepsis onset. Variants do not read them; they summarise the facts on their own clock. | `data/observations.py`, `data/doses.py` |
+| 03 | Hourly views | The facts summarised per patient-hour, to look at: what was measured (`observations.parquet`, about 100 columns) and what was given (`doses.parquet`, 13 signals). Each measurement type has its own hourly rule: average for monitored vitals, latest value for labs, worst value for the coma score, total for urine. Empty cell = nothing measured. Whole stay, hours counted from sepsis onset. Nothing downstream reads them; variants summarise the facts on their own clock. | `data/observations.py`, `data/doses.py` |
 | 04 | Variant | Turns the facts into one learning problem, see below. | `data/variant.py`, `data/tuples.py`, `data/rewards.py` |
 
 Step 04, in order:
@@ -75,11 +77,11 @@ Shared, in `data/<mode>/processed/`:
 | File | What |
 |---|---|
 | `mimic.duckdb` | the database |
-| `cohort.parquet`, `cohort_summary.json` | one row per patient with onset, ICU times, window, outcome, comfort-care time, height and comorbidity index |
+| `cohort.parquet`, `cohort_summary.json` | one row per patient with onset, ICU times, outcome, comfort-care time, height and comorbidity index |
 | `readings.parquet` | one row per measurement: patient, time, hours since onset, feature, value |
 | `intervals.parquet` | one row per infusion or status record: patient, signal, start, end, value |
-| `observations.parquet` | the readings per patient-hour; includes up to 48 hours before the window so step 04 can carry values forward into the first hours |
-| `doses.parquet` | the intervals per patient-hour: rates, volumes, flags |
+| `observations.parquet` | the readings per patient-hour, whole stay plus 48 h before admission; a view to look at, not read by step 04 |
+| `doses.parquet` | the intervals per patient-hour: rates, volumes, flags; same status |
 | `manifest.json` | provenance: raw-file checksums, mimic-code and repo commits, config hash, each output's rows and checksum, and the `data_hash` that names this build |
 
 Per variant, in `data/<mode>/processed/variants/<name>/`:
@@ -123,7 +125,7 @@ measured flags and recency, for modelling the physician's decision process.
 | `actions.vaso`, `actions.fluid` | which dose columns add up to each action, how they aggregate over a step, how many bins |
 | `reward.outcome`, `reward.scale` | what decides the sign, and its size |
 
-What a variant cannot change: the cohort, how the hourly facts are extracted, and the
+What a variant cannot change: the cohort, how the facts are extracted, and the
 split. Those define the population and the facts, and a change goes through
 `docs/decisions.md`.
 

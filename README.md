@@ -14,7 +14,7 @@ Pipeline choices under review: [`docs/data_choices.md`](docs/data_choices.md).
 
 | # | Step | Package | Status |
 |---|---|---|---|
-| 1 | Data pipeline: Sepsis-3 cohort, hourly facts (what was measured, what was given), variant configs that turn them into `(s, a, r, s', done)` tuples | `sepsis_mpc/data/` | runs on the demo |
+| 1 | Data pipeline: Sepsis-3 cohort, facts (what was measured and when, what was given and for how long), variant configs that turn them into `(s, a, r, s', done)` tuples | `sepsis_mpc/data/` | runs on the demo |
 | 2 | AI Clinician baseline: FQI with CQL penalty, behavior-policy classifier | `sepsis_mpc/baselines/` | hand-off README |
 | 3 | EHR2Path: cohort-restricted extraction, port off Unsloth, reproduce paper metrics | `sepsis_mpc/ehr2path/` | hand-off README |
 
@@ -78,7 +78,7 @@ run = manifest.start_run(
 ```
 sepsis_mpc/        the package
   paths.py         demo/full resolution and the AI-session guard
-  data/            step 1: cohort -> hourly observations and doses -> variant -> tuples (schema.py is the contract)
+  data/            step 1: cohort -> facts (readings, intervals) -> variant -> tuples (schema.py is the contract)
   baselines/       step 2: FQI + CQL, behavior policy
   ehr2path/        step 3: extraction, Unsloth-free port, paper-metric check
 scripts/           numbered CLI entry points, all take --data demo|full

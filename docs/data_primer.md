@@ -108,21 +108,26 @@ decision is logged. The alternative is the time the SOFA criterion was met.
 | 0 | Sepsis-3 positive (`sepsis3` table) | the population of interest | 62 |
 | 1 | Age 18 or over | MIMIC includes neonatal and pediatric ICUs; every sepsis RL paper drops them | 62 |
 | 2 | Earliest Sepsis-3 ICU stay per patient | one trajectory per person, so the split by `subject_id` cannot leak; later stays are correlated with the first. Note mimic-code's `first_icu_stay` flag is per *admission*, which is why we do not use it | 47 |
-| 3 | Onset between 24 h before ICU admission and ICU discharge | we only have hourly vitals and infusions inside the ICU. Onset often precedes admission because antibiotics start in the emergency department (43% of demo stays), so a strict inside-the-stay rule would discard real cases | 47 |
-| 4 | No comfort-measures-only code status inside the window | after a switch to comfort care, vasopressors stop regardless of blood pressure and the patient usually dies. Left in, a learner concludes that stopping vasopressors causes death | 47 |
+| 3 | Onset between 24 h before ICU admission and ICU discharge | vitals and infusions are only charted inside the ICU. Onset often precedes admission because antibiotics start in the emergency department (43% of demo stays), so a strict inside-the-stay rule would discard real cases | 47 |
 
-**The 72 h window.** Hour 0 is 24 h before onset, hour 71 is 47 h after. The day before
-captures the deterioration leading to the diagnosis; the two days after cover the period
-where fluid and vasopressor decisions matter most. A patient discharged or dying at hour
-40 has a 40-step trajectory ending with the terminal reward.
+**Not a filter: comfort care.** After a switch to comfort-measures-only, vasopressors stop
+regardless of blood pressure and the patient usually dies. Left in, a learner concludes that
+stopping vasopressors causes death. The cohort records the time of the first such order
+(`cmo_time`) and keeps the stay; each variant says whether to exclude the patient, truncate
+the trajectory there, or keep it (`window.comfort_care`).
 
-**Trajectories start at ICU admission when onset preceded it** (`trajectory_start` in the
-cohort file, flag `clip_trajectory_start_to_icu`). Before the ICU there are no vitals
-(`chartevents` is ICU-only) and no infusion records (`inputevents` too), so those hours would
-show a deteriorating patient with a false zero vasopressor dose, and a learner would read the
-later dose start as the cause of stabilization. Hour numbering still counts from
-`window_start`, so hour *h* means the same time since onset for every stay; an ED-onset
-patient simply has no rows for the early hours.
+**The window is a variant choice.** The cohort keeps the whole ICU stay. A variant picks the
+part to use in hours since onset (`window.start_hours`, `window.end_hours`): the `default`
+variant takes the AI Clinician's 72 h, from 24 h before onset to 48 h after; the `event`
+variant runs from 6 h before onset to discharge. A patient discharged or dying before the
+window ends has a shorter trajectory ending with the terminal reward.
+
+**Trajectories start at ICU admission when onset preceded it** (`window.start_at_icu`).
+Before the ICU there are no vitals (`chartevents` is ICU-only) and no infusion records
+(`inputevents` too), so those hours would show a deteriorating patient with a false zero
+vasopressor dose, and a learner would read the later dose start as the cause of
+stabilization. Time is always counted from onset, so hour *h* means the same thing for every
+stay; an ED-onset patient simply has no rows for the early hours.
 
 **Outcome.** `died_in_hospital` from `admissions.hospital_expire_flag`, the reward the
 proposal specifies. `dod` (date of death, any cause) is carried so 90-day mortality can be
@@ -132,8 +137,8 @@ computed later without a rebuild.
 
 `cohort.parquet`, one row per included stay, columns in `cohort.COHORT_COLUMNS`:
 identifiers, `gender`, `age`, admission and ICU times, `onset_time`, `sofa_at_onset`,
-`window_start`, `window_end`, `died_in_hospital`. It holds no vitals, labs, or doses; it is
-the index the later stages expand.
+`died_in_hospital`, `cmo_time`, `height`, `charlson`. It holds no vitals, labs, or doses; it
+is the index the later stages expand.
 
 `cohort_summary.json`, aggregates only: counts after each filter, age, sex, mortality,
 fraction of onsets before ICU admission. This is the one artifact safe to paste into a chat,
@@ -147,15 +152,16 @@ only the last one, the two levers a clinician adjusts hour by hour to keep blood
 and organ perfusion up:
 
 - **Intravenous fluids** raise the volume in the circulation. Measured as millilitres given
-  in the hour.
+  in the decision step.
 - **Vasopressors** constrict blood vessels to raise pressure when fluid alone is not enough.
-  Measured as the norepinephrine-equivalent rate (mcg/kg/min) in the hour.
+  Measured as the norepinephrine-equivalent rate (mcg/kg/min) over the step.
 
 This is the choice the AI Clinician studied and the proposal mirrors. These two are frequent,
 continuous, and genuinely debated in practice (how much fluid, how early to start pressors),
 so there is a policy worth learning. Antibiotics are given to essentially every sepsis patient
-and have no hourly dose question, so they are not an action; the hourly files still record
-whether one was running, as context. Ventilation and dialysis appear in the state the same way.
+and have no dose question at the step level, so they are not an action; the facts still
+record when one was running, as context. Ventilation and dialysis appear in the state the
+same way.
 
 Each lever is cut into five levels (zero plus quartiles of the non-zero doses), giving a
 5 x 5 grid of 25 discrete actions.
@@ -165,9 +171,9 @@ tube: resuscitation fluids, but also drug carriers, blood, feeds, drinks, and lu
 charted on arrival from the operating room. Only crystalloids, IV boluses and colloids count,
 selected by MIMIC's own order category with a few item exclusions. The full per-category
 table with reasons is in `docs/data_choices.md`, C2. Each category is stored as its own
-hourly column, so whether blood products count is a variant choice (C2).
+signal, so whether blood products count is a variant choice (C2).
 
-## 6. From hourly facts to the tuple file
+## 6. From facts to the tuple file
 
 Two scripts. The first writes the facts, once per dataset:
 
@@ -177,6 +183,8 @@ cohort.parquet --> readings.parquet       one row per measurement, whole ICU sta
                --> observations.parquet   the readings per patient-hour, ~100 columns, empty when nothing was measured
                --> doses.parquet          the intervals per patient-hour: vasopressor rates, antibiotic flag, fluid per category
 ```
+
+The last two are views to look at; nothing downstream reads them.
 
 The second turns them into a learning problem, using the choices in `configs/variants/<name>.yaml`:
 
