@@ -166,7 +166,7 @@ observations:
 doses:
   # vaso_dose: max norepinephrine-equivalent rate (mcg/kg/min) overlapping the hour.
   # vaso_<drug>: max rate of each agent overlapping the hour, in mimic-code's unit for
-  # that agent (vasopressin is units/min, the others mcg/kg/min).
+  # that agent (vasopressin is units/hour, as mimic-code converts it; the others mcg/kg/min).
   vasoactive_agents: [norepinephrine, epinephrine, dopamine, phenylephrine, vasopressin, dobutamine, milrinone]
   antibiotic_flag: true                         # antibiotic_active = 1 when an antibiotic order overlaps the hour
   fluids:
