@@ -4,6 +4,7 @@ import copy
 from itertools import pairwise
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from sepsis_mpc import config
@@ -260,6 +261,67 @@ def test_actions_compose_sources_and_validate(demo_build, demo):
         bad = copy.deepcopy(vcfg["actions"])
         bad["vaso"]["aggregate"] = "min"
         variant.summarise_actions(demo.intervals, steps, bad)
+    with pytest.raises(ValueError):
+        bad = copy.deepcopy(vcfg["actions"])
+        bad["fluid"]["aggregate"] = "max"  # silently ignored before 2026-11-09
+        variant.summarise_actions(demo.intervals, steps, bad)
+
+
+def test_fluid_rate_is_volume_per_hour_of_step(demo_build, demo):
+    _, steps, _, actions = demo_build
+    as_rate = copy.deepcopy(demo.vcfg["actions"])
+    as_rate["fluid"]["aggregate"] = "rate"
+    rate = variant.summarise_actions(demo.intervals, steps[steps["in_window"]], as_rate)
+    dt = (rate["t_end"] - rate["t_start"]).to_numpy()
+    assert np.allclose(rate[schema.FLUID_RAW] * dt, actions[schema.FLUID_RAW])
+    assert np.allclose(rate[schema.VASO_RAW], actions[schema.VASO_RAW])
+
+
+def test_steady_drip_is_step_length_invariant_as_rate():
+    """One 100 mL/h infusion over 10 h, cut into steps of 0.25, 1, 2.75 and 6 h."""
+    iv = pd.DataFrame(
+        {
+            "stay_id": [1],
+            "signal": ["fluid_crystalloid"],
+            "kind": ["amount"],
+            "start_hours": [0.0],
+            "end_hours": [10.0],
+            "value": [1000.0],
+        }
+    )
+    edges = [0.0, 0.25, 1.25, 4.0, 10.0]
+    steps = pd.DataFrame(
+        {
+            "stay_id": 1,
+            "k": range(4),
+            "t_start": edges[:-1],
+            "t_end": edges[1:],
+        }
+    )
+    acfg = {
+        "vaso": {"source": ["vaso_dose"], "aggregate": "max"},
+        "fluid": {"source": ["fluid_crystalloid"], "aggregate": "rate"},
+    }
+    iv = pd.concat(
+        [
+            iv,
+            pd.DataFrame(
+                {
+                    "stay_id": [1],
+                    "signal": ["vaso_dose"],
+                    "kind": ["rate"],
+                    "start_hours": [0.0],
+                    "end_hours": [10.0],
+                    "value": [0.1],
+                }
+            ),
+        ]
+    )
+    out = variant.summarise_actions(iv, steps, acfg)
+    assert np.allclose(out[schema.FLUID_RAW], 100.0)
+    acfg["fluid"]["aggregate"] = "sum"
+    out = variant.summarise_actions(iv, steps, acfg)
+    assert np.allclose(out[schema.FLUID_RAW], [25.0, 100.0, 275.0, 600.0])
 
 
 def test_four_hour_actions_sum_and_max_the_hourly_ones(demo_build, demo):

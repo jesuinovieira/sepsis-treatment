@@ -19,8 +19,11 @@ variant (``configs/variants/<name>.yaml``) turns them into a trajectory per stay
    ``<feature>_age_hours`` (``recency``: hours since the feature was last read) and an
    optional subset of features. ``aggregate`` says which part of a multi-hour step the
    state comes from: its ``first`` hour, the whole step (``mean``), or its ``last`` hour.
-4. ``actions``: each dose is the sum of hourly signals; a ``rate`` signal is the maximum
-   over the step, an ``amount`` the volume given in it, prorated by overlap.
+4. ``actions``: each dose is the sum of its source signals over the step. A ``rate``
+   signal is aggregated by the component's rule (``max`` / ``mean`` / ``sum``); an
+   ``amount`` signal is the volume given in the step, prorated by overlap, either as is
+   (``sum``, mL) or divided by the step length (``rate``, mL/h), so on an event clock a
+   steady drip reads the same whatever the step length.
 5. Bins: level 0 is a zero dose, levels 1..n-1 quantile bins of the non-zero doses,
    fitted on training rows; ``action = vaso_bin * n_fluid + fluid_bin``.
 
@@ -47,7 +50,9 @@ BIN_EDGES_FILE = "action_bins.json"
 # doses and edges are rounded to this before binning, so summation order cannot flip a bin
 BIN_DECIMALS = 9
 STATE_AGGREGATES = ("first", "mean", "last")
-DOSE_AGGREGATES = ("sum", "max", "mean")
+RATE_AGGREGATES = ("sum", "max", "mean")  # for rate signals (vasopressors)
+AMOUNT_AGGREGATES = ("sum", "rate")  # for amount signals (fluids): mL, or mL per hour
+DOSE_AGGREGATES = RATE_AGGREGATES  # kept for callers that still import it
 COMFORT_CARE = ("exclude", "truncate", "keep")
 STEP_KINDS = ("fixed", "event")
 AGE_SUFFIX = "_age_hours"
@@ -525,12 +530,17 @@ def summarise_actions(
     intervals: pd.DataFrame, steps: pd.DataFrame, acfg: dict[str, Any]
 ) -> pd.DataFrame:
     """Per step: the two composed doses. Each source signal is aggregated over the step
-    by its kind (rates by the component's rule, amounts prorated), then sources are summed."""
+    by its kind, then sources are summed. Rate signals (``vaso``) follow the component's
+    rule. Amount signals (``fluid``) are prorated to the step: ``sum`` keeps the mL,
+    ``rate`` divides by the step length so a steady drip is step-length invariant."""
     rules = {k: acfg[k]["aggregate"] for k in ("vaso", "fluid")}
-    bad = {k: v for k, v in rules.items() if v not in DOSE_AGGREGATES}
-    if bad:
+    if rules["vaso"] not in RATE_AGGREGATES:
         raise ValueError(
-            f"action aggregate must be one of {DOSE_AGGREGATES}, got {bad}"
+            f"actions.vaso.aggregate must be one of {RATE_AGGREGATES}, got {rules['vaso']!r}"
+        )
+    if rules["fluid"] not in AMOUNT_AGGREGATES:
+        raise ValueError(
+            f"actions.fluid.aggregate must be one of {AMOUNT_AGGREGATES}, got {rules['fluid']!r}"
         )
     wanted = {s for k in ("vaso", "fluid") for s in acfg[k]["source"]}
     missing = wanted - set(intervals["signal"])
@@ -551,16 +561,22 @@ def summarise_actions(
             "mean": "avg(i.value)",
             "sum": "sum(i.value)",
         }
+        # mL in the step, or mL per hour of step (a step is never shorter than a second)
+        per_hour = (
+            "/ greatest(s.t_end - s.t_start, 1.0 / 3600)"
+            if rules["fluid"] == "rate"
+            else ""
+        )
         long = con.execute(f"""
             SELECT s.stay_id, s.k, i.signal,
                    CASE WHEN i.kind = 'amount'
                         THEN sum(i.value * (least(i.end_hours, s.t_end) - greatest(i.start_hours, s.t_start))
-                                 / greatest(i.end_hours - i.start_hours, 1.0 / 3600))
+                                 / greatest(i.end_hours - i.start_hours, 1.0 / 3600)) {per_hour}
                         ELSE {rate_rule[rules["vaso"]]} END AS value
             FROM steps s
             JOIN intervals i ON i.stay_id = s.stay_id AND i.start_hours < s.t_end AND i.end_hours > s.t_start
             WHERE i.signal IN (SELECT signal FROM wanted)
-            GROUP BY s.stay_id, s.k, i.signal, i.kind
+            GROUP BY s.stay_id, s.k, s.t_start, s.t_end, i.signal, i.kind
         """).df()
     finally:
         con.close()

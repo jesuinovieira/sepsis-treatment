@@ -47,8 +47,10 @@ state:
   summary: null                     # per-group rule overrides (mean | last | min | max | sum); null = the mode config's rules
   impute: train_median              # fill NaN left after carry-forward with the training-split median; "none" leaves NaN
 actions:
-  # Each action is the sum of the hourly signals in `source`, aggregated over the step,
-  # then binned: level 0 = zero dose, levels 1..bins-1 = quantiles of the non-zero doses.
+  # Each action is the sum of the signals in `source` over the step, then binned: level 0 =
+  # zero dose, levels 1..bins-1 = quantiles of the non-zero doses. vaso aggregate: max |
+  # mean | sum of the rate. fluid aggregate: sum (mL in the step, the AI Clinician's
+  # quantity on a fixed clock) | rate (mL per hour of step).
   vaso:  {source: [vaso_dose], aggregate: max, bins: 5}
   fluid: {source: [fluid_crystalloid, fluid_bolus, fluid_colloid], aggregate: sum, bins: 5}
 reward:

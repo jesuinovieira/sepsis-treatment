@@ -118,7 +118,7 @@ measured flags and recency, for modelling the physician's decision process.
 | `state.aggregate` | state of a multi-hour step: its first hour, the whole step, or its last hour |
 | `state.summary` | per-type rule overrides for turning readings into a step value |
 | `state.impute` | fill gaps with the training median, or leave them |
-| `actions.vaso`, `actions.fluid` | which dose columns add up to each action, how they aggregate over a step, how many bins |
+| `actions.vaso`, `actions.fluid` | which dose signals add up to each action, how they aggregate over a step (vaso: max, mean or sum of the rate; fluid: mL in the step or mL per hour of step), how many bins |
 | `reward.outcome`, `reward.scale` | what decides the sign, and its size |
 
 What a variant cannot change: the cohort, how the facts are extracted, and the
@@ -145,6 +145,7 @@ Each is a YAML edit and a rebuild unless marked **schema**, which needs all thre
 | B4 | keep the near-constant vital flags? | B4 |
 | B8 | plausible ranges are a draft; need a clinical read | B8 |
 | C2 | blood products in or out of the fluid action? (a variant choice: add `fluid_blood`) | C2 |
+| C4 | fluid action on the event clock: bolus volume and maintenance rate as two components, or boluses as the action and maintenance in the state? (**schema**) | C4 |
 | C5 | add cumulative fluid as a state feature? | C5 |
 | D4 | the main evaluation metric (step settled: 4 h) | D4 |
 | D5 | state at step start or step mean? (a variant choice: `state.aggregate`) | D5 |

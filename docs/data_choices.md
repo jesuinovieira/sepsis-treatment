@@ -293,9 +293,20 @@ What the action space represents, and why only these two levers: `docs/data_prim
 - **Alternative.** Fixed clinical thresholds (more interpretable, not comparable to AIC).
 - **Papers.** AIC: same scheme on 4 h steps *(verify)*.
 
-### C4. Closed 2026-11-05: zero plus quartiles at a 4 h step, as the paper
-- Decided with workstream 2 (`docs/decisions.md`): keep the paper's bins and move the baseline
-  to 4 h steps (D4), where the problem below does not arise. Kept for the record.
+### C4. Reopened 2026-11-09: what is the fluid decision?
+- Closed 2026-11-05 with workstream 2 by moving the baseline to 4 h steps, where the problem
+  below does not arise. Reopened for the event clock: steps run from minutes to hours, so mL
+  per step tracks step length (demo event variant: rank correlation 0.33, bin edges 5 / 15 /
+  55 mL, bin 1 almost only short steps). Interim: `actions.fluid.aggregate: rate` (mL per
+  hour of step) in the `event` variant, so a steady drip reads the same at every step.
+- **The real question.** The records hold two different decisions. Boluses: about a quarter of
+  demo fluid records, median 500 mL, given fast. Maintenance: the rest, median 75 mL/h, one
+  record often running 6 to 20 h. A single number per step mixes them and is dominated by the
+  one that is not a decision at that step. Options, both **schema** changes: (a) two fluid
+  components, bolus volume and maintenance rate, each binned; (b) bolus volume as the action,
+  maintenance rate moved into the state as context. Decide before the `event` variant is used
+  for the behaviour-with-timing analysis or any training.
+- Original observation, kept for the record:
 - **Observation.** On the demo, 86% of stay-hours have some fluid and the non-zero quartile
   edges are about 5, 10 and 100 mL per hour. Banding the selected records by rate shows three
   kinds, none labelled in the data: slow lines (under 20 mL/h, running about 20 h; a saline

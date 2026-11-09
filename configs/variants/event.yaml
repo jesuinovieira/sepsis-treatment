@@ -54,7 +54,9 @@ state:
   summary: null
 actions:
   vaso:  {source: [vaso_dose], aggregate: max, bins: 5}
-  fluid: {source: [fluid_crystalloid, fluid_bolus, fluid_colloid], aggregate: sum, bins: 5}
+  # rate (mL/h of step), not mL: steps run from minutes to hours, and a steady drip must
+  # land in the same bin whatever the step length. Bolus vs maintenance is open (C4).
+  fluid: {source: [fluid_crystalloid, fluid_bolus, fluid_colloid], aggregate: rate, bins: 5}
 reward:
   outcome: died_in_hospital
   scale: 1.0
