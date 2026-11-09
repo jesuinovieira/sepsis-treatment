@@ -13,8 +13,15 @@ memory of the paper and its supplement and are marked *(verify)* where a teammat
 check the exact wording before we cite it on the poster. SA and E2P specifics are to be read
 off their code once the submodules are added.
 
-Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
+Demo numbers below are from `cohort_summary.json` and the hourly files (47 stays,
 2,080 stay-hours). They show the pipeline works, not what the full cohort looks like.
+
+Since 2026-11-07 the choices live in two places. Facts (cohort, hourly extraction, plausible
+ranges, split) are keys in `configs/data/<mode>.yaml`, built once. Modelling choices (features,
+carry-forward, actions, decision step, bins, reward, imputation) are keys in
+`configs/variants/<name>.yaml`, one file per learning problem. The section letters below
+predate that split; where an entry names a config key, that is where it now lives. The short
+version is `docs/pipeline.md`.
 
 ---
 
@@ -91,12 +98,13 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
   could be added but is not there now.
 
 ### B2. Within-hour aggregation is the mean
+- Superseded 2026-11-07 by B8: one rule per group, the mean only for monitored vitals.
 - **Choice.** All readings inside the hour are averaged. SOFA takes the row ending in the hour.
 - **Why.** Published default; keeps one column per feature.
 - **Alternatives.** Last reading in the hour (state at decision time); mean plus min/max of
   selected vitals (useful for the phase 2 counterfactual check on MAP; adds columns).
 - **Papers.** AIC averaged or summed within each 4 h block *(verify)*.
-- **Change.** `_hourly_means` in `states.py`; min/max would be additional columns.
+- **Change.** The per-group rule (`state.summary` in a variant); min/max would be additional columns.
 
 ### B3. Carry-forward with a cap per feature group
 - **Choice.** Config `states.locf_hours`: vitals 6, GCS 12, blood gas 12, chemistry /
@@ -121,7 +129,7 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
   13 columns at little cost.
 - **Alternatives.** No indicators; indicators for labs only; hours-since-measured.
 - **Papers.** AIC: none *(verify)*. SA, E2P: to check.
-- **Change.** `_carry_forward` in `states.py`; a config list of groups to flag would be easy.
+- **Change.** `variant.carry_forward`; since 2026-11-07 the flags and caps are variant keys.
 
 ### B5. Feature list
 - Confirmed by workstream 3 on 2026-11-03 (PR #2 review): EHR2Path predicts every feature
@@ -201,9 +209,28 @@ Demo numbers below are from `cohort_summary.json` and the states file (47 stays,
   the indicators.
 - **Papers.** AIC: z-scored and log-transformed skewed features, kNN imputation *(verify)*.
 
+### B8. Shared superset, one hourly rule per group, plausible ranges
+Built 2026-11-07; the superset and ranges are keys under `observations:` in the mode configs (`facts.py`), the per-group rule is applied per step by `variant.py`.
+- **Choice.** The hourly file holds every clinically meaningful column of the mimic-code derived
+  tables (100 on the demo), not one paper's list; a variant selects (`state.features`). Rule per
+  group: mean for monitored vitals, `last` for labs and settings (the value at the hour's latest
+  reading, readings sharing that time averaged), min for the coma scale, max for flags and
+  stages, sum for urine. Extra hourly minima of `mbp`, `sbp`, `spo2`. A reading outside
+  `observations.plausible_ranges` is dropped before the rule runs.
+- **Why.** Facts are built once per mode and should not be reopened each time a variant wants a
+  column. The mean hides the worst-in-hour values clinicians act on and means nothing for an
+  ordinal score. One impossible reading must not poison the hour's value.
+- **Effect on `default` (demo).** Same 88 state columns in the same order; 33 of 205,920 state
+  cells changed: blood-gas hours with two samples now take the latest, and two urine entries above
+  5 L in an hour were dropped by the range. Action bins identical.
+- **Open.** The range list is a draft of physical bounds, for clinical review. `d_dimer`,
+  `methemoglobin` and `ggt` are never measured on the demo. Measurement counts per hour are not
+  stored; add them as extra columns if a variant wants them.
+
 ## C. Actions
 
-Built 2026-11-01 in `sepsis_mpc/data/actions.py`; keys under `actions:` in the configs.
+Built 2026-11-01 in what is now `sepsis_mpc/data/facts.py` (interval records; keys under `doses:` in the
+mode configs) and `variant.py` (composition and bins; keys under `actions:` in the variant).
 What the action space represents, and why only these two levers: `docs/data_primer.md` section 5.
 
 ### C1. Vasopressor = max norepinephrine-equivalent rate in the hour
@@ -266,9 +293,20 @@ What the action space represents, and why only these two levers: `docs/data_prim
 - **Alternative.** Fixed clinical thresholds (more interpretable, not comparable to AIC).
 - **Papers.** AIC: same scheme on 4 h steps *(verify)*.
 
-### C4. Closed 2026-11-05: zero plus quartiles at a 4 h step, as the paper
-- Decided with workstream 2 (`docs/decisions.md`): keep the paper's bins and move the baseline
-  to 4 h steps (D4), where the problem below does not arise. Kept for the record.
+### C4. Reopened 2026-11-09: what is the fluid decision?
+- Closed 2026-11-05 with workstream 2 by moving the baseline to 4 h steps, where the problem
+  below does not arise. Reopened for the event clock: steps run from minutes to hours, so mL
+  per step tracks step length (demo event variant: rank correlation 0.33, bin edges 5 / 15 /
+  55 mL, bin 1 almost only short steps). Interim: `actions.fluid.aggregate: rate` (mL per
+  hour of step) in the `event` variant, so a steady drip reads the same at every step.
+- **The real question.** The records hold two different decisions. Boluses: about a quarter of
+  demo fluid records, median 500 mL, given fast. Maintenance: the rest, median 75 mL/h, one
+  record often running 6 to 20 h. A single number per step mixes them and is dominated by the
+  one that is not a decision at that step. Options, both **schema** changes: (a) two fluid
+  components, bolus volume and maintenance rate, each binned; (b) bolus volume as the action,
+  maintenance rate moved into the state as context. Decide before the `event` variant is used
+  for the behaviour-with-timing analysis or any training.
+- Original observation, kept for the record:
 - **Observation.** On the demo, 86% of stay-hours have some fluid and the non-zero quartile
   edges are about 5, 10 and 100 mL per hour. Banding the selected records by rate shows three
   kinds, none labelled in the data: slow lines (under 20 mL/h, running about 20 h; a saline
@@ -309,6 +347,10 @@ What the action space represents, and why only these two levers: `docs/data_prim
   once the split and scaling plan are settled; listed here so it is not forgotten.
 
 ## D. Rewards and tuples
+
+Since 2026-11-05 the choices in this section are keys of a variant file,
+`configs/variants/<name>.yaml`; see `docs/pipeline.md`. Config paths below name the old
+`tuples:` keys where they have not been rewritten yet.
 
 Built 2026-11-01 in `sepsis_mpc/data/rewards.py` and `tuples.py`; keys under `tuples:` and
 `split:` in the configs. Demo: 2,080 rows, 47 stays, 88 state columns, split 28/8/11 stays.

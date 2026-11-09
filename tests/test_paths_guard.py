@@ -1,4 +1,5 @@
 """The guard in sepsis_mpc.paths must refuse full data inside an AI coding session."""
+
 import pytest
 
 from sepsis_mpc import paths

@@ -1,0 +1,58 @@
+# The variant that reproduces the pipeline as it was before variants existed (2026-11-05):
+# the AI Clinician's 72 h window, hourly steps, the 46 draft features (docs/data_choices.md
+# B5), the paper's 5 x 5 action grid, +1 / -1 reward. The facts hold more; a variant selects.
+# Build: python scripts/04_build_variant.py --data demo --variant default
+name: default
+window:
+  # The part of the stay a trajectory uses, in hours since sepsis onset. null = whole stay.
+  start_hours: -24
+  end_hours: 48
+  start_at_icu: true                # never before the first whole hour after ICU admission
+  comfort_care: exclude             # a comfort-care order inside the window: exclude | truncate | keep
+step:
+  kind: fixed                       # fixed steps of `hours`; event steps to come
+  hours: 1
+  align_to_onset: true              # steps tick at whole multiples of `hours` since onset
+state:
+  # Observation columns used as state, in file order; null = every column. Flags follow.
+  features: [heart_rate, sbp, dbp, mbp, resp_rate, temperature, spo2,
+             gcs,
+             sodium, potassium, chloride, bicarbonate, bun, creatinine, glucose, calcium, aniongap, albumin,
+             hemoglobin, hematocrit, wbc, platelet,
+             inr, pt, ptt,
+             ph, pco2, po2, lactate, baseexcess, pao2fio2ratio,
+             bilirubin_total, ast, alt,
+             sofa_24hours, respiration_24hours, coagulation_24hours, liver_24hours,
+             cardiovascular_24hours, cns_24hours, renal_24hours,
+             urine_output, vent_invasive, weight, age, female]
+  carry_forward_hours:              # last reading carried for at most this many hours, per group (null = no limit)
+    vitals: 6
+    gcs: 12
+    chemistry: 24
+    complete_blood_count: 24
+    blood_differential: 24
+    coagulation: 24
+    bg: 12
+    enzyme: 48
+    cardiac_marker: 48
+    inflammation: 48
+    ventilator_setting: 6
+    oxygen_delivery: 6
+    rrt: 6
+    kdigo_stages: 6
+    sofa: 2
+    urine_output: 1
+  measured_flags: true              # <feature>_measured = 1 when measured anywhere in the step
+  aggregate: first                  # the state of a step comes from its first hour | the whole step (mean) | its last hour
+  summary: null                     # per-group rule overrides (mean | last | min | max | sum); null = the mode config's rules
+  impute: train_median              # fill NaN left after carry-forward with the training-split median; "none" leaves NaN
+actions:
+  # Each action is the sum of the signals in `source` over the step, then binned: level 0 =
+  # zero dose, levels 1..bins-1 = quantiles of the non-zero doses. vaso aggregate: max |
+  # mean | sum of the rate. fluid aggregate: sum (mL in the step, the AI Clinician's
+  # quantity on a fixed clock) | rate (mL per hour of step).
+  vaso:  {source: [vaso_dose], aggregate: max, bins: 5}
+  fluid: {source: [fluid_crystalloid, fluid_bolus, fluid_colloid], aggregate: sum, bins: 5}
+reward:
+  outcome: died_in_hospital         # sign at the terminal step
+  scale: 1.0                        # magnitude; the AI Clinician used 100

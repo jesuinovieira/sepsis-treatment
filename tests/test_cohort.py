@@ -1,18 +1,16 @@
 """Cohort stage runs on the demo and its output satisfies the invariants later stages rely on."""
+
+from itertools import pairwise
+
 import pandas as pd
 import pytest
 
-from sepsis_mpc import config
-from sepsis_mpc.data import build_db, cohort
+from sepsis_mpc.data import cohort
 
 
 @pytest.fixture(scope="module")
-def demo_cohort():
-    if not build_db.db_path("demo").is_file():
-        pytest.skip("demo database not built; run scripts/01_build_db.py --data demo")
-    cfg = config.load_data_config("demo")
-    df, summary = cohort.build_cohort("demo", cfg)
-    return df, summary, cfg
+def demo_cohort(demo):
+    return demo.cohort, demo.cohort_summary, demo.cfg
 
 
 def test_runs_and_nonempty(demo_cohort):
@@ -35,19 +33,15 @@ def test_filters_hold(demo_cohort):
     tol = pd.Timedelta(hours=c["onset_max_hours_before_icu"])
     assert (df["onset_time"] >= df["icu_intime"] - tol).all()
     assert (df["onset_time"] <= df["icu_outtime"]).all()
-    assert ((df["window_end"] - df["window_start"]) == pd.Timedelta(hours=c["window_hours"])).all()
-    assert (df["onset_time"] - df["window_start"] == pd.Timedelta(hours=c["window_hours_before_onset"])).all()
     assert df["died_in_hospital"].isin([0, 1]).all()
-    assert (df["trajectory_start"] >= df["window_start"]).all()
-    if c["clip_trajectory_start_to_icu"]:
-        assert (df["trajectory_start"] >= df["icu_intime"]).all()
-        assert (df["trajectory_start"] == df[["window_start", "icu_intime"]].max(axis=1)).all()
+    assert (df["icu_outtime"] > df["icu_intime"]).all()
+    assert df["charlson"].notna().all() and df["cmo_time"].notna().any()
 
 
 def test_counts_monotone(demo_cohort):
     _, summary, _ = demo_cohort
     counts = list(summary["counts_after_each_filter"].values())
-    assert all(a >= b for a, b in zip(counts, counts[1:]))
+    assert all(a >= b for a, b in pairwise(counts))
 
 
 def test_summary_has_no_patient_rows(demo_cohort):

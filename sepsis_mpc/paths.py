@@ -10,6 +10,7 @@ Two data modes:
 Every script resolves paths through this module so the guard below applies
 everywhere. Never build a path under ``data/`` by hand.
 """
+
 from __future__ import annotations
 
 import os
@@ -25,11 +26,11 @@ OUTPUTS_ROOT = REPO_ROOT / "outputs"
 # Environment variables that AI coding tools set in the processes they spawn.
 # If any is present we are inside an AI session and full data is off limits.
 _AI_SESSION_ENV_VARS = (
-    "CLAUDECODE",          # Claude Code
+    "CLAUDECODE",  # Claude Code
     "CLAUDE_CODE",
-    "CURSOR_TRACE_ID",     # Cursor
-    "CODEX_SANDBOX",       # OpenAI Codex CLI
-    "AI_CODING_SESSION",   # set this manually in any other tool's launcher
+    "CURSOR_TRACE_ID",  # Cursor
+    "CODEX_SANDBOX",  # OpenAI Codex CLI
+    "AI_CODING_SESSION",  # set this manually in any other tool's launcher
 )
 
 
@@ -70,8 +71,13 @@ def raw_dir(mode: Mode) -> Path:
 
 
 def processed_dir(mode: Mode) -> Path:
-    """Pipeline outputs: cohort table, hourly states, tuple file."""
+    """Shared pipeline outputs: database, cohort table, facts (readings, intervals), manifest."""
     return data_dir(mode) / "processed"
+
+
+def variant_dir(mode: Mode, variant: str) -> Path:
+    """``processed/variants/<variant>``: one variant's tuple file and fitted artefacts."""
+    return processed_dir(mode) / "variants" / variant
 
 
 def outputs_dir(mode: Mode, *parts: str) -> Path:

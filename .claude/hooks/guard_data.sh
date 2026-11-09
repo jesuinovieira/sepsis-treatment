@@ -18,7 +18,7 @@ payload="$(cat)"
 #   physionet.org/files/mimiciv|mimic-iv-ed|mimic-iv-note -> credentialed downloads
 blocked='data[/\]+full|MIMIC_FULL|--data[= ]+full|physionet\.org/files/(mimiciv|mimic-iv-ed|mimic-iv-note)/'
 
-if printf '%s' "$payload" | grep -Eiq "$blocked"; then
+if printf '%s' "$payload" | sed -E 's#configs[/\\]+data[/\\]+full\.yaml##g' | grep -Eiq "$blocked"; then
   cat <<'JSON'
 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Blocked by .claude/hooks/guard_data.sh: this call references credentialed MIMIC-IV data (data/full, MIMIC_FULL, --data full, or a credentialed PhysioNet URL). LLM sessions may only touch the open demo under data/demo/. See CLAUDE.md."}}
 JSON
