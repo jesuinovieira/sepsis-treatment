@@ -9,7 +9,7 @@ from typing import Any
 
 import yaml
 
-from sepsis_mpc import paths
+from sepsis import paths
 
 CONFIG_DIR = paths.REPO_ROOT / "configs" / "data"
 VARIANT_DIR = paths.REPO_ROOT / "configs" / "variants"

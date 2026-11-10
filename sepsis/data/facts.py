@@ -35,8 +35,8 @@ from typing import Any
 import duckdb
 import pandas as pd
 
-from sepsis_mpc import paths
-from sepsis_mpc.data import build_db
+from sepsis import paths
+from sepsis.data import build_db
 
 READINGS_FILE = "readings.parquet"
 INTERVALS_FILE = "intervals.parquet"

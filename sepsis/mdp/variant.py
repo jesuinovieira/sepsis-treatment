@@ -41,8 +41,9 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from sepsis_mpc import paths
-from sepsis_mpc.data import facts, schema
+from sepsis import paths
+from sepsis.data import facts
+from sepsis.mdp import schema
 
 # the composed pair every variant ends with
 DOSE_COLUMNS = [schema.VASO_RAW, schema.FLUID_RAW]

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import duckdb
 
-from sepsis_mpc import paths
+from sepsis import paths
 
 MIMIC_CODE = paths.REPO_ROOT / "third_party" / "mimic-code" / "mimic-iv"
 POSTGRES_DIR = MIMIC_CODE / "buildmimic" / "postgres"

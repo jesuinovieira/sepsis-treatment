@@ -1,6 +1,6 @@
 # Data primer: MIMIC-IV, Sepsis-3, and our cohort
 
-For teammates new to the data. Read this before touching `sepsis_mpc/data/` or opening
+For teammates new to the data. Read this before touching `sepsis/data/` or opening
 `mimic.duckdb`. Operational rules (what may be read where) are in `CLAUDE.md` and
 `data/README.md`; this document explains what the data *is*.
 The modelling choices in the pipeline, with alternatives, are in `docs/data_choices.md`.

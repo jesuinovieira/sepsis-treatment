@@ -7,8 +7,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sepsis_mpc import config
-from sepsis_mpc.data import facts, schema, variant
+from sepsis import config
+from sepsis.data import facts
+from sepsis.mdp import schema, variant
 
 
 @pytest.fixture(scope="module")

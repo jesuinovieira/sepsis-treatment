@@ -6,7 +6,7 @@ import json
 import pandas as pd
 import pytest
 
-from sepsis_mpc import config, manifest, paths
+from sepsis import config, manifest, paths
 
 
 def _sha(data: bytes) -> str:

@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import argparse
 
-from sepsis_mpc import config, manifest
-from sepsis_mpc.data import cohort, facts, tuples
+from sepsis import config, manifest
+from sepsis.data import cohort, facts
+from sepsis.mdp import tuples
 
 
 def main() -> None:

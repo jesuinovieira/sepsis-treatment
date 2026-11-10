@@ -5,8 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 
-from sepsis_mpc import config
-from sepsis_mpc.data import cohort
+from sepsis import config
+from sepsis.data import cohort
 
 
 def main() -> None:

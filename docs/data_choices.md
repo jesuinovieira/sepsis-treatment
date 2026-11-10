@@ -1,6 +1,6 @@
 # Data pipeline design choices (preliminary, for team review)
 
-Every modelling choice in `sepsis_mpc/data/` that is not forced by the data, with the
+Every modelling choice in `sepsis/data/` that is not forced by the data, with the
 alternative(s) and what the reference papers did. Status is **preliminary** until the team
 confirms it; confirmed choices move to `docs/decisions.md` with a date. Where a config key
 is named, switching is a YAML edit plus a rerun of the affected stages (minutes on the demo,
@@ -229,7 +229,7 @@ Built 2026-11-07; the superset and ranges are keys under `observations:` in the 
 
 ## C. Actions
 
-Built 2026-11-01 in what is now `sepsis_mpc/data/facts.py` (interval records; keys under `doses:` in the
+Built 2026-11-01 in what is now `sepsis/data/facts.py` (interval records; keys under `doses:` in the
 mode configs) and `variant.py` (composition and bins; keys under `actions:` in the variant).
 What the action space represents, and why only these two levers: `docs/data_primer.md` section 5.
 
@@ -352,7 +352,7 @@ Since 2026-11-05 the choices in this section are keys of a variant file,
 `configs/variants/<name>.yaml`; see `docs/pipeline.md`. Config paths below name the old
 `tuples:` keys where they have not been rewritten yet.
 
-Built 2026-11-01 in `sepsis_mpc/data/rewards.py` and `tuples.py`; keys under `tuples:` and
+Built 2026-11-01 in `sepsis/mdp/rewards.py` and `tuples.py`; keys under `tuples:` and
 `split:` in the configs. Demo: 2,080 rows, 47 stays, 88 state columns, split 28/8/11 stays.
 
 ### D1. Reward is 0 per step, +1 survival / -1 death at the last step

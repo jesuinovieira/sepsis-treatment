@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from sepsis_mpc.data import schema
+from sepsis.mdp import schema
 
 OUTCOMES = {"died_in_hospital"}
 

@@ -33,7 +33,7 @@ from typing import Any
 import pyarrow.parquet as pq
 import yaml
 
-from sepsis_mpc import config, paths
+from sepsis import config, paths
 
 MANIFEST_FILE = "manifest.json"
 SHA256SUMS_FILE = "SHA256SUMS.txt"  # shipped with PhysioNet downloads

@@ -10,13 +10,16 @@ good enough simulator of ICU sepsis patients to plan vasopressor and fluid dosin
 compared with the AI Clinician approach of learning a policy from logs alone.
 Full proposal: `docs/proposal.md`. Decisions and gate outcomes: `docs/decisions.md`.
 
-Three workstreams, one owner each. Do not restructure another workstream's package.
+One package, `sepsis/`, grouped by role in the problem. Three workstreams, one owner each.
+Do not restructure another workstream's package.
 
-| Workstream | Package | Owner |
+| Package | What | Workstream, owner |
 |---|---|---|
-| 1. Data pipeline (cohort, hourly states, actions, rewards, tuples) | `sepsis_mpc/data/` | Raphael |
-| 2. AI Clinician baseline (FQI + CQL, behavior policy) | `sepsis_mpc/baselines/` | colleague |
-| 3. EHR2Path extraction and port | `sepsis_mpc/ehr2path/` | colleague |
+| `sepsis/data/` | MIMIC-IV cleaned into facts: cohort, readings, intervals | 1, Raphael |
+| `sepsis/mdp/` | state, action, reward: variants turn the facts into tuple files; `schema.py` is the contract | 1, Raphael |
+| `sepsis/dynamics/` | patient models: EHR2Path extraction and port, later others | 3, colleague |
+| `sepsis/policies/` | AI Clinician baseline (FQI + CQL, behavior policy), later MPC | 2, colleague |
+| `sepsis/evaluation/` | off-policy estimates, comparisons, figures | shared, not started |
 
 ## Data access rules (non-negotiable)
 
@@ -31,7 +34,7 @@ forbids sharing the data with third parties, and an LLM API is a third party.
    per-patient CSVs). Derived rows are still patient data.
 3. **Never run a pipeline script with `--data full`.** Only humans run that, on the Mila
    cluster, outside any AI tool. The scripts themselves refuse to run on full data when they
-   detect an AI coding session (see `sepsis_mpc/paths.py`).
+   detect an AI coding session (see `sepsis/paths.py`).
 4. **Never paste patient-level data into a prompt**, a commit message, an issue, a notebook
    output that gets committed, or a test fixture. Aggregate statistics (cohort size, mean age,
    mortality rate) are fine; a single patient's row is not.
@@ -47,14 +50,14 @@ ever present on the cluster and the demo is the only data on laptops.
 
 ## Repo conventions
 
-- **Layout.** One installable package `sepsis_mpc/`. Thin CLI entry points in `scripts/`,
+- **Layout.** One installable package `sepsis/`, subpackages by role (table above). Thin CLI entry points in `scripts/`,
   numbered in pipeline order. Configs in `configs/` as YAML. Nothing hardcoded in scripts.
 - **Demo first.** Every script takes `--data demo|full` and must run end to end on the demo.
   Develop and test on demo. The demo is small, so a "no crash on demo" test is cheap; write it.
 - **Shared schema.** Column names and dtypes for the tuple file live in
-  `sepsis_mpc/data/schema.py`. Workstreams 2 and 3 consume that file; change it only with the
+  `sepsis/mdp/schema.py`. Workstreams 2 and 3 consume that file; change it only with the
   other owners' agreement and record the change in `docs/decisions.md`.
-- **Paths.** Never build a data path by hand. Use `sepsis_mpc.paths.data_dir(mode)` and the
+- **Paths.** Never build a data path by hand. Use `sepsis.paths.data_dir(mode)` and the
   helpers around it, so the demo/full switch and the guard live in one place.
 - **Outputs.** Everything generated goes under `outputs/` (gitignored). Figures that end up on
   the poster get copied to `poster/figures/` when that directory exists.
@@ -81,7 +84,7 @@ ever present on the cluster and the demo is the only data on laptops.
 ## How to work in this repo as an LLM
 
 - Read `README.md`, this file, and the workstream's own `README.md` before editing it.
-- Prefer small, verifiable steps. Run the demo pipeline after changes to `sepsis_mpc/data/`.
+- Prefer small, verifiable steps. Run the demo pipeline after changes to `sepsis/data/` or `sepsis/mdp/`.
 - When unsure whether a file is patient data, treat it as patient data.
 - Do not invent cohort statistics, metrics, or results. If a number is not in a file you were
   allowed to read, say you do not have it.
