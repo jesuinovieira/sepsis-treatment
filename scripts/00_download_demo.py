@@ -18,7 +18,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from sepsis_mpc import paths
+from sepsis import paths
 
 DEMO_VERSION = "2.2"
 DEMO_ZIP_URL = (

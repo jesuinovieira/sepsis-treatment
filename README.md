@@ -14,9 +14,9 @@ Pipeline choices under review: [`docs/data_choices.md`](docs/data_choices.md).
 
 | # | Step | Package | Status |
 |---|---|---|---|
-| 1 | Data pipeline: Sepsis-3 cohort, facts (what was measured and when, what was given and for how long), variant configs that turn them into `(s, a, r, s', done)` tuples | `sepsis_mpc/data/` | runs on the demo |
-| 2 | AI Clinician baseline: FQI with CQL penalty, behavior-policy classifier | `sepsis_mpc/baselines/` | hand-off README |
-| 3 | EHR2Path: cohort-restricted extraction, port off Unsloth, reproduce paper metrics | `sepsis_mpc/ehr2path/` | hand-off README |
+| 1 | Data pipeline: Sepsis-3 cohort, facts (what was measured and when, what was given and for how long), variant configs that turn them into `(s, a, r, s', done)` tuples | `sepsis/data/`, `sepsis/mdp/` | runs on the demo |
+| 2 | Policies: AI Clinician baseline (FQI with CQL penalty, behavior-policy classifier), later MPC | `sepsis/policies/` | hand-off README |
+| 3 | Dynamics: EHR2Path cohort-restricted extraction, port off Unsloth, reproduce paper metrics | `sepsis/dynamics/` | hand-off README |
 
 Later: MPC controller, off-policy evaluation, GRU world model (extension 1), glucose task (extension 2).
 
@@ -65,7 +65,7 @@ hash, seed, config, and the variant and data hashes it used), so we always know 
 was run:
 
 ```python
-from sepsis_mpc import manifest
+from sepsis import manifest
 
 run = manifest.start_run(
     "demo", "cql", cfg, variant="default", seed=0
@@ -76,11 +76,14 @@ run = manifest.start_run(
 ## Layout
 
 ```
-sepsis_mpc/        the package
+sepsis/            the package, grouped by role in the problem
   paths.py         demo/full resolution and the AI-session guard
-  data/            step 1: cohort -> facts (readings, intervals) -> variant -> tuples (schema.py is the contract)
-  baselines/       step 2: FQI + CQL, behavior policy
-  ehr2path/        step 3: extraction, Unsloth-free port, paper-metric check
+  config.py        load the mode and variant configs; manifest.py: provenance of every build and run
+  data/            cleaning MIMIC-IV: cohort -> facts (readings, intervals), built once per mode
+  mdp/             state, action, reward: a variant turns the facts into a tuple file (schema.py is the contract)
+  dynamics/        patient models: ehr2path/ (extraction, Unsloth-free port, paper-metric check), later others
+  policies/        AI Clinician baseline (FQI + CQL, behavior policy), later MPC
+  evaluation/      off-policy estimates, comparisons, figures (not started)
 scripts/           numbered CLI entry points, all take --data demo|full
 configs/           YAML; configs/data/{demo,full}.yaml (the facts), configs/variants/<name>.yaml (one learning problem each)
 tests/             pytest, demo or synthetic data only

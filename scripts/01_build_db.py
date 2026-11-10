@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 
-from sepsis_mpc.data import build_db
+from sepsis.data import build_db
 
 
 def main() -> None:

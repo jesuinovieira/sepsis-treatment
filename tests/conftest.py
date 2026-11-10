@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from sepsis_mpc import config
-from sepsis_mpc.data import build_db, cohort, facts
+from sepsis import config
+from sepsis.data import build_db, cohort, facts
 
 
 @pytest.fixture(scope="session")

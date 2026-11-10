@@ -17,8 +17,8 @@ from typing import Any
 import duckdb
 import pandas as pd
 
-from sepsis_mpc import paths
-from sepsis_mpc.data import build_db
+from sepsis import paths
+from sepsis.data import build_db
 
 COHORT_FILE = "cohort.parquet"
 SUMMARY_FILE = "cohort_summary.json"

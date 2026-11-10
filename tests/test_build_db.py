@@ -3,7 +3,7 @@
 import duckdb
 import pytest
 
-from sepsis_mpc.data import build_db
+from sepsis.data import build_db
 
 NEEDED_CONCEPTS = [
     "sepsis3",

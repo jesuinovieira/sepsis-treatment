@@ -35,8 +35,9 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from sepsis_mpc import config, paths
-from sepsis_mpc.data import facts, rewards, schema, variant
+from sepsis import config, paths
+from sepsis.data import facts
+from sepsis.mdp import rewards, schema, variant
 
 TUPLES_FILE = "tuples.parquet"
 # per step, after carry-forward and selection, before bins
@@ -74,7 +75,7 @@ def read_released_split(folder: Path) -> pd.Series:
     """``subject_id -> split`` from EHR2Path's released lists.
 
     ``folder`` is the unzipped ``precomputed_data`` folder of the EHR2Path ``data``
-    release (``sepsis_mpc/ehr2path/README.md`` has the download). It holds
+    release (``sepsis/ehr2path/README.md`` has the download). It holds
     ``train_paths.json``, ``val_paths.json`` and ``test_paths.json``, each a JSON list
     of stay names like ``/stay_<subject_id>_<hadm_id>.json``; a patient's split is the
     list they are in and the subject id is the first number in the name. The

@@ -53,7 +53,7 @@ Step 04 also reads `configs/variants/<name>.yaml`.
 | 01 | Database | Loads every CSV into one DuckDB file and runs the mimic-code recipes, the community's standard way of turning raw charting into clean tables. | `data/build_db.py` |
 | 02 | Cohort | Picks the patients: adults with Sepsis-3 sepsis, first ICU stay, onset no more than 24 h before ICU admission. The whole stay is kept; the time of a comfort-care order is recorded so a variant can decide what to do with it. | `data/cohort.py` |
 | 03 | Facts | Every measurement with its timestamp (`readings.parquet`) and every infusion or status record with its start and end (`intervals.parquet`), over the whole ICU stay plus 48 h before admission. Impossible readings are dropped here. | `data/facts.py` |
-| 04 | Variant | Turns the facts into one learning problem, see below. | `data/variant.py`, `data/tuples.py`, `data/rewards.py` |
+| 04 | Variant | Turns the facts into one learning problem, see below. | `mdp/variant.py`, `mdp/tuples.py`, `mdp/rewards.py` |
 
 Step 04, in order:
 
@@ -83,7 +83,7 @@ Per variant, in `data/<mode>/processed/variants/<name>/`:
 
 | File | What |
 |---|---|
-| `tuples.parquet` | one row per decision step; columns fixed by `sepsis_mpc/data/schema.py`, including `dt_hours`, the step length, for discounting by elapsed time |
+| `tuples.parquet` | one row per decision step; columns fixed by `sepsis/mdp/schema.py`, including `dt_hours`, the step length, for discounting by elapsed time |
 | `states.parquet` | one row per step: the state after summarising, carry-forward, flags and feature selection, before bins |
 | `actions.parquet` | one row per step: the two composed doses before bins |
 | `action_bins.json` | the bin cut points, fitted on training patients |

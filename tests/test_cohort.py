@@ -5,7 +5,7 @@ from itertools import pairwise
 import pandas as pd
 import pytest
 
-from sepsis_mpc.data import cohort
+from sepsis.data import cohort
 
 
 @pytest.fixture(scope="module")

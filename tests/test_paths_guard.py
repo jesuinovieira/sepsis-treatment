@@ -1,8 +1,8 @@
-"""The guard in sepsis_mpc.paths must refuse full data inside an AI coding session."""
+"""The guard in sepsis.paths must refuse full data inside an AI coding session."""
 
 import pytest
 
-from sepsis_mpc import paths
+from sepsis import paths
 
 
 def test_demo_always_allowed(monkeypatch):

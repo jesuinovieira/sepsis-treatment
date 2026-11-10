@@ -15,7 +15,7 @@ observations:
   # variant's carry-forward can seed its first rows. A cap above this is effectively cut to it.
   lookback_hours: 48
   # The shared superset: every clinically meaningful column of the mimic-code derived
-  # tables (sepsis_mpc/data/facts.py POINT_SOURCES). Variants select from it.
+  # tables (sepsis/data/facts.py POINT_SOURCES). Variants select from it.
   # Per group: `source` (a POINT_SOURCES name; defaults to the group name), `rule` for
   # turning the hour's readings into one value, `columns` as the table's own names or
   # {output_name: source_column} when renamed, and optional `minima`, extra <col>_min
@@ -185,7 +185,7 @@ split:
   source: ehr2path_released
   by: subject_id
   # Folder with train_paths.json / val_paths.json / test_paths.json from EHR2Path's
-  # precomputed_data.zip (data release; download in sepsis_mpc/ehr2path/README.md),
+  # precomputed_data.zip (data release; download in sepsis/dynamics/ehr2path/README.md),
   # relative to the repo root. null = every patient takes the fallback split.
   released_lists: null   # e.g. outputs/ehr2path/release/precomputed_data
   # Fallback only for patients absent from the released lists (demo).

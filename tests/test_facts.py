@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from sepsis_mpc.data import facts
+from sepsis.data import facts
 
 
 def test_readings_shape_and_coverage(demo):
