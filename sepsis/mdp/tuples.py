@@ -75,7 +75,7 @@ def read_released_split(folder: Path) -> pd.Series:
     """``subject_id -> split`` from EHR2Path's released lists.
 
     ``folder`` is the unzipped ``precomputed_data`` folder of the EHR2Path ``data``
-    release (``sepsis/ehr2path/README.md`` has the download). It holds
+    release (``sepsis/dynamics/ehr2path/README.md`` has the download). It holds
     ``train_paths.json``, ``val_paths.json`` and ``test_paths.json``, each a JSON list
     of stay names like ``/stay_<subject_id>_<hadm_id>.json``; a patient's split is the
     list they are in and the subject id is the first number in the name. The

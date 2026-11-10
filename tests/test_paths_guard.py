@@ -15,7 +15,7 @@ def test_full_refused_in_ai_session(monkeypatch):
     with pytest.raises(paths.FullDataForbiddenError):
         paths.data_dir("full")
     with pytest.raises(paths.FullDataForbiddenError):
-        paths.outputs_dir("full", "baselines")
+        paths.outputs_dir("full", "policies")
 
 
 def test_full_allowed_outside_ai_session(monkeypatch):
