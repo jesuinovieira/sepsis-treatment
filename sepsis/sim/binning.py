@@ -1,0 +1,154 @@
+"""Turning a chart into (state, action, reward, next state) rows on a fixed grid.
+
+Two choices are made here, and they are the subject of the project:
+
+* `window`, the bin size in ticks (48 ticks = 4 hours, the usual choice);
+* `align`, which summary of the chart is paired with the action of a window.
+
+With `align="before"`, the state of window k is what was known when the window
+started. With `align="same"`, it is the summary of window k itself, so it contains
+measurements taken after the treatment of that window began, and the treatment
+totals themselves. `"same"` reproduces the usual AI Clinician style table.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from .model import TICK
+
+FEATURES = (
+    "map_mean",
+    "map_last",
+    "lactate",
+    "lactate_age_h",
+    "fluid_total_l",
+    "vaso_rate",
+    "hours",
+)
+FLUID_EDGES = (0.0, 0.2)  # average L/h over the window: none, low, high
+VASO_EDGES = (0.0, 0.1, 0.25)  # largest rate in the window: none, low, medium, high
+
+
+def _last_observed(obs, upto):
+    """Last non-NaN value in columns [0, upto], and how many ticks ago it was charted."""
+    seen = ~np.isnan(obs[:, : upto + 1])
+    idx = np.where(seen, np.arange(upto + 1), -1).max(axis=1)
+    return obs[np.arange(obs.shape[0]), idx], upto - idx
+
+
+def features_at(log, tick: int, window: int) -> np.ndarray:
+    """Summary of everything charted up to and including time `tick`.
+
+    The mean pressure is taken over the readings in the last `window` ticks, or is
+    the last reading if there were none. Shape (n, len(FEATURES)).
+    """
+    lo = max(tick - window + 1, 0)
+    recent = log.map_obs[:, lo : tick + 1]
+    map_last, _ = _last_observed(log.map_obs, tick)
+    count = (~np.isnan(recent)).sum(axis=1)
+    map_mean = np.where(
+        count > 0, np.nansum(recent, axis=1) / np.maximum(count, 1), map_last
+    )
+    lact, age = _last_observed(log.lact_obs, tick)
+    fluid_total = log.fluid_rate[:, :tick].sum(axis=1) * TICK
+    vaso = log.vaso_rate[:, tick - 1] if tick > 0 else np.zeros(log.n)
+    hours = np.full(log.n, tick * TICK)
+    return np.stack(
+        [
+            map_mean,
+            map_last,
+            lact,
+            np.minimum(age * TICK, 12.0),
+            fluid_total,
+            vaso,
+            hours,
+        ],
+        axis=1,
+    ).astype(np.float32)
+
+
+@dataclass
+class ActionCoder:
+    """Discretizes the treatment of a window into (fluid level, vasopressor level),
+    and maps a level back to the median rate that level had in the logs."""
+
+    window: int
+    fluid_rep: np.ndarray
+    vaso_rep: np.ndarray
+    counts: np.ndarray  # (n_fluid, n_vaso) how often each pair occurs
+
+    @staticmethod
+    def window_treatment(log, window):
+        k = log.ticks // window
+        f = log.fluid_rate[:, : k * window].reshape(log.n, k, window)
+        v = log.vaso_rate[:, : k * window].reshape(log.n, k, window)
+        return f.mean(axis=2), v.max(axis=2)  # average fluid rate, largest vaso rate
+
+    @staticmethod
+    def levels(fluid_avg, vaso_max):
+        fl = np.digitize(fluid_avg, FLUID_EDGES, right=True)
+        va = np.digitize(vaso_max, VASO_EDGES, right=True)
+        return fl, va
+
+    @classmethod
+    def fit(cls, log, window):
+        f, v = cls.window_treatment(log, window)
+        fl, va = cls.levels(f, v)
+        nf, nv = len(FLUID_EDGES) + 1, len(VASO_EDGES) + 1
+        f_rep = np.array(
+            [np.median(f[fl == i]) if (fl == i).any() else 0.0 for i in range(nf)]
+        )
+        v_rep = np.array(
+            [np.median(v[va == i]) if (va == i).any() else 0.0 for i in range(nv)]
+        )
+        counts = np.zeros((nf, nv), int)
+        np.add.at(counts, (fl.ravel(), va.ravel()), 1)
+        return cls(window, f_rep, v_rep, counts)
+
+    @property
+    def n_actions(self):
+        return self.counts.size
+
+    def encode(self, fl, va):
+        return fl * self.counts.shape[1] + va
+
+    def decode(self, a):
+        return a // self.counts.shape[1], a % self.counts.shape[1]
+
+    def rates(self, a):
+        fl, va = self.decode(a)
+        return self.fluid_rep[fl].astype(np.float32), self.vaso_rep[va].astype(
+            np.float32
+        )
+
+
+def transitions(
+    log, window: int, align: str, coder: ActionCoder, reward_scale: float = 10.0
+):
+    """Build the table a batch learner is trained on.
+
+    Returns a dict of arrays with one row per patient and window:
+    S, A, R, S2, done. The reward of a window is minus the true damage accumulated
+    during it (times `reward_scale`). A real chart has no such column; it is used
+    here so that the comparison isolates the handling of time from reward design.
+    """
+    assert align in ("before", "same")
+    k = log.ticks // window
+    f, v = ActionCoder.window_treatment(log, window)
+    actions = coder.encode(*ActionCoder.levels(f, v))
+    shift = 0 if align == "before" else window
+    S, A, R, S2, done = [], [], [], [], []
+    for j in range(k):
+        start, end = j * window, (j + 1) * window
+        S.append(features_at(log, min(start + shift, log.ticks), window))
+        S2.append(features_at(log, min(end + shift, log.ticks), window))
+        A.append(actions[:, j])
+        R.append(-reward_scale * (log.damage[:, end] - log.damage[:, start]))
+        done.append(np.full(log.n, j == k - 1))
+    cat = np.concatenate
+    return dict(
+        S=cat(S), A=cat(A), R=cat(R).astype(np.float32), S2=cat(S2), done=cat(done)
+    )

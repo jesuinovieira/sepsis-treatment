@@ -1,0 +1,14 @@
+# The starter's --sweep: both alignments at 4, 2 and 1 h, and 4 h without the support
+# constraint. Run: python scripts/run_sim.py --config sweep
+train: 3000          # patients in the logs
+test: 1000           # new patients used to score policies
+seeds: [0]
+clinician_eps: 0.2   # share of random actions of the logged clinician
+fqi:                 # one fit per entry: bin size (h), alignment (same | before), support (null = none)
+  - {hours: 4, align: same, support: 0.3}
+  - {hours: 4, align: before, support: 0.3}
+  - {hours: 2, align: same, support: 0.3}
+  - {hours: 2, align: before, support: 0.3}
+  - {hours: 1, align: same, support: 0.3}
+  - {hours: 1, align: before, support: 0.3}
+  - {hours: 4, align: before, support: null}

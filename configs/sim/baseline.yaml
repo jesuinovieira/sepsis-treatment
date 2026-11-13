@@ -1,0 +1,8 @@
+# Logs from the scripted clinician, fitted Q iteration on a fixed grid, every policy
+# scored in the simulator. Run: python scripts/run_sim.py --config baseline
+train: 3000          # patients in the logs
+test: 1000           # new patients used to score policies
+seeds: [0]
+clinician_eps: 0.2   # share of random actions of the logged clinician
+fqi:                 # one fit per entry: bin size (h), alignment (same | before), support (null = none)
+  - {hours: 4, align: same, support: 0.3}

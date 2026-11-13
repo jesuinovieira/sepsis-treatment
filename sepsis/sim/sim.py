@@ -1,0 +1,222 @@
+"""Simulation loop, charting process, and controllers.
+
+The loop advances all patients in 5-minute ticks. At each tick it
+
+1. charts a blood pressure for the patients who are due (more often when the last
+   reading was low) and returns lactate results that were ordered 30 minutes ago;
+2. asks the controller for the fluid and vasopressor rates to hold over the tick;
+3. integrates the patient model.
+
+The charting process is the same under every controller, so the times of the
+measurements carry information about the patient whatever policy is running.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import jax.numpy as jnp
+import numpy as np
+
+from . import model
+from .model import TICK
+
+MAP_NOISE = 3.0  # mmHg, measurement noise
+LACT_NOISE = 0.2  # mmol/L
+LACT_DELAY = 6  # ticks between ordering a lactate and seeing the result
+BOLUS_VOLUME = 0.5  # L
+BOLUS_TICKS = 6  # given over 30 minutes
+VASO_STEP = 0.05
+VASO_MAX = 1.0
+
+
+@dataclass
+class Log:
+    """What the chart contains, on the 5-minute tick grid. NaN means "not charted".
+
+    map_obs, lact_obs : (n, ticks + 1) measurements; column j is a reading at time j * TICK
+    fluid_rate, vaso_rate : (n, ticks) rates held during tick j, i.e. over [j, j + 1) * TICK
+    damage : (n, ticks + 1) true accumulated damage. A real chart does not have this column.
+    map_true : (n, ticks + 1) true pressure, for plotting only.
+    """
+
+    map_obs: np.ndarray
+    lact_obs: np.ndarray
+    fluid_rate: np.ndarray
+    vaso_rate: np.ndarray
+    damage: np.ndarray
+    map_true: np.ndarray
+
+    @property
+    def n(self):
+        return self.map_obs.shape[0]
+
+    @property
+    def ticks(self):
+        return self.fluid_rate.shape[1]
+
+    def events(self, patient: int):
+        """One patient's chart as a list of (hours, kind, value) rows, as a real
+        chart would store it: measurements, and each change of an infusion rate."""
+        rows = []
+        for j in range(self.ticks + 1):
+            t = j * TICK
+            if not np.isnan(self.map_obs[patient, j]):
+                rows.append((t, "map", float(self.map_obs[patient, j])))
+            if not np.isnan(self.lact_obs[patient, j]):
+                rows.append((t, "lactate", float(self.lact_obs[patient, j])))
+            if j < self.ticks:
+                for kind, arr in (
+                    ("fluid_rate", self.fluid_rate),
+                    ("vaso_rate", self.vaso_rate),
+                ):
+                    prev = arr[patient, j - 1] if j > 0 else 0.0
+                    if arr[patient, j] != prev:
+                        rows.append((t, kind, float(arr[patient, j])))
+        return rows
+
+
+class NoTreatment:
+    def reset(self, n, rng):
+        self.n = n
+
+    def act(self, tick, log, charted):
+        return np.zeros(self.n, np.float32), np.zeros(self.n, np.float32)
+
+
+class Clinician:
+    """A scripted bedside protocol. It acts only when a pressure has just been charted.
+
+    Below its pressure target it gives a 500 mL bolus if the last bolus raised the
+    pressure and it has not reached its bolus limit for the last three hours;
+    otherwise it raises the vasopressor. Ten mmHg above the target it weans the
+    vasopressor. Practice varies from one patient's clinician to the next: the
+    target (60 to 70 mmHg), the bolus limit (1 to 4) and how promptly they react are
+    drawn per patient. With probability `eps` the clinician takes a random action
+    instead. Both sources of variety are what lets a learner compare treatments.
+    """
+
+    def __init__(self, eps: float = 0.2):
+        self.eps = eps
+
+    def reset(self, n, rng):
+        self.n, self.rng = n, rng
+        self.target = rng.uniform(60.0, 70.0, n)
+        self.bolus_limit = rng.integers(1, 5, n)
+        self.prompt = rng.uniform(0.5, 1.0, n)  # chance of reacting at a given reading
+        self.vaso = np.zeros(n, np.float32)
+        self.bolus_left = np.zeros(n, int)
+        self.bolus_starts = [[] for _ in range(n)]
+        self.pre_bolus_map = np.full(n, np.nan)
+        self.awaiting = np.zeros(n, bool)  # waiting to see the response to a bolus
+        self.last_response = np.full(n, np.inf)  # no bolus yet counts as "responsive"
+
+    def act(self, tick, log, charted):
+        m = log.map_obs[:, tick]
+        for i in np.flatnonzero(charted):
+            # Read the response to the last bolus at the first chart after it ended.
+            if self.awaiting[i] and self.bolus_left[i] == 0:
+                self.last_response[i] = m[i] - self.pre_bolus_map[i]
+                self.awaiting[i] = False
+            recent = sum(1 for s in self.bolus_starts[i] if tick - s < 36)
+            can_bolus = self.bolus_left[i] == 0
+            bolus, dv = False, 0.0
+            if m[i] < self.target[i] and self.rng.random() < self.prompt[i]:
+                if (
+                    can_bolus
+                    and self.last_response[i] >= 3.0
+                    and recent < self.bolus_limit[i]
+                ):
+                    bolus = True
+                else:
+                    dv += VASO_STEP
+                if m[i] < self.target[i] - 10.0:
+                    dv += VASO_STEP
+            elif (
+                m[i] > self.target[i] + 10.0
+                and self.vaso[i] > 0
+                and self.rng.random() < 0.5
+            ):
+                dv -= VASO_STEP
+            if self.rng.random() < self.eps:
+                choice = self.rng.integers(4)
+                bolus = choice == 1 and can_bolus
+                dv = {2: VASO_STEP, 3: -VASO_STEP}.get(int(choice), 0.0)
+            if bolus:
+                self.bolus_left[i] = BOLUS_TICKS
+                self.bolus_starts[i].append(tick)
+                self.pre_bolus_map[i] = m[i]
+                self.awaiting[i] = True
+            self.vaso[i] = np.clip(self.vaso[i] + dv, 0.0, VASO_MAX)
+        fluid = np.where(self.bolus_left > 0, BOLUS_VOLUME / (BOLUS_TICKS * TICK), 0.0)
+        self.bolus_left = np.maximum(self.bolus_left - 1, 0)
+        return fluid.astype(np.float32), self.vaso.copy()
+
+
+class GridPolicy:
+    """Deploys a policy that decides every `window` ticks and holds its action.
+
+    `choose(features) -> (fluid_rate, vaso_rate)` receives the features computed from
+    what has been charted up to the decision time (see `binning.features_at`).
+    """
+
+    def __init__(self, choose, window: int):
+        self.choose, self.window = choose, window
+
+    def reset(self, n, rng):
+        self.fluid = np.zeros(n, np.float32)
+        self.vaso = np.zeros(n, np.float32)
+
+    def act(self, tick, log, charted):
+        if tick % self.window == 0:
+            from .binning import features_at
+
+            self.fluid, self.vaso = self.choose(features_at(log, tick, self.window))
+        return self.fluid, self.vaso
+
+
+def simulate(patients: dict, controller, hours: float = 48.0, seed: int = 0) -> Log:
+    """Run every patient for `hours` under `controller` and return the chart."""
+    rng = np.random.default_rng(seed)
+    theta = {k: jnp.asarray(v) for k, v in patients["theta"].items()}
+    x = jnp.asarray(patients["x0"])
+    n, ticks = x.shape[0], int(round(hours / TICK))
+    log = Log(
+        *(np.full((n, ticks + 1), np.nan, np.float32) for _ in range(2)),
+        *(np.zeros((n, ticks), np.float32) for _ in range(2)),
+        np.zeros((n, ticks + 1), np.float32),
+        np.zeros((n, ticks + 1), np.float32),
+    )
+    next_chart = np.zeros(n, int)  # everyone is charted on admission
+    last_lact_order = np.full(n, -(10**6))
+    lact_due = np.full(n, -1)
+    lact_value = np.zeros(n, np.float32)
+    controller.reset(n, rng)
+    for tick in range(ticks + 1):
+        xn = np.asarray(x)
+        map_true = np.asarray(model.batched_map(x, theta))
+        log.map_true[:, tick], log.damage[:, tick] = map_true, xn[:, 5]
+        # Charting: readings come every 15 minutes after a low value, hourly otherwise.
+        charted = next_chart == tick
+        m = map_true + MAP_NOISE * rng.standard_normal(n)
+        log.map_obs[charted, tick] = m[charted]
+        gap = np.where(m < 65.0, 3, 12) + rng.integers(-1, 2, n)
+        next_chart = np.where(charted, tick + np.maximum(gap, 1), next_chart)
+        # Lactate: ordered every 6 hours, or after 2 hours if the pressure is low.
+        since = tick - last_lact_order
+        order = charted & ((since >= 72) | ((m < 65.0) & (since >= 24)))
+        last_lact_order[order] = tick
+        lact_due[order] = tick + LACT_DELAY
+        lact_value[order] = xn[order, 4] + LACT_NOISE * rng.standard_normal(order.sum())
+        back = lact_due == tick
+        log.lact_obs[back, tick] = lact_value[back]
+        if tick == 0:  # admission lactate is available at once
+            log.lact_obs[:, 0] = lact_value
+            lact_due[:] = -1
+        if tick == ticks:
+            break
+        fluid, vaso = controller.act(tick, log, charted)
+        log.fluid_rate[:, tick], log.vaso_rate[:, tick] = fluid, vaso
+        u = jnp.stack([jnp.asarray(fluid), jnp.asarray(vaso)], axis=1)
+        x = model.batched_step(x, u, tick * TICK, theta)
+    return log
