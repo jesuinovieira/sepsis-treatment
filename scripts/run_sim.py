@@ -27,7 +27,8 @@ from sepsis.sim import binning, model, sim
 def run_seed(cfg: dict[str, Any], seed: int) -> list[dict[str, Any]]:
     """Score the reference policies and every FQI fit in `cfg`; one row per policy."""
     # Separate random streams for training patients, test patients, scoring and logs.
-    # Every policy treats the same test patients with the same seed: paired comparisons.
+    # Every policy treats the same test patients. The charting noise is not shared: it
+    # comes from the same random stream as the controller's own random choices.
     train = model.sample_patients(cfg["train"], seed=100 + seed)
     test = model.sample_patients(cfg["test"], seed=200 + seed)
     rows: list[dict[str, Any]] = []

@@ -35,6 +35,7 @@ FEATURES = (
 )
 FLUID_EDGES = (0.0, 0.2)  # average L/h over the window: none, low, high
 VASO_EDGES = (0.0, 0.1, 0.25)  # largest rate in the window: none, low, medium, high
+EDGE_TOL = 1e-6  # a rate this close above an edge is on it (float32 rounding)
 
 
 def features_at(log: Log, tick: int, window: int) -> np.ndarray:
@@ -111,8 +112,8 @@ class ActionCoder:
         fluid_avg: np.ndarray, vaso_max: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:
         """Levels of a window's treatment, from the edges above."""
-        fl = np.digitize(fluid_avg, FLUID_EDGES, right=True)
-        va = np.digitize(vaso_max, VASO_EDGES, right=True)
+        fl = np.digitize(fluid_avg, np.add(FLUID_EDGES, EDGE_TOL), right=True)
+        va = np.digitize(vaso_max, np.add(VASO_EDGES, EDGE_TOL), right=True)
         return fl, va
 
     @property
@@ -169,7 +170,11 @@ def transitions(
 
 
 def _last_observed(obs: np.ndarray, upto: int) -> tuple[np.ndarray, np.ndarray]:
-    """Last non-NaN value in columns [0, upto], and how many ticks ago it was charted."""
+    """Last non-NaN value in columns [0, upto], and how many ticks ago it was charted.
+
+    NaN if nothing was charted yet (then the age is upto + 1).
+    """
     seen = ~np.isnan(obs[:, : upto + 1])
     idx = np.where(seen, np.arange(upto + 1), -1).max(axis=1)
-    return obs[np.arange(obs.shape[0]), idx], upto - idx
+    value = np.where(idx >= 0, obs[np.arange(obs.shape[0]), idx], np.nan)
+    return value, upto - idx

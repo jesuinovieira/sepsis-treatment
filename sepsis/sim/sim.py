@@ -257,7 +257,9 @@ class Clinician:
                 self.bolus_starts[i].append(tick)
                 self.pre_bolus_map[i] = m[i]
                 self.awaiting[i] = True
-            self.vaso[i] = np.clip(self.vaso[i] + dv, 0.0, VASO_MAX)
+            # Stay on the VASO_STEP grid: float32 sums drift (1e-8 left after weaning)
+            vaso = np.round((self.vaso[i] + dv) / VASO_STEP) * VASO_STEP
+            self.vaso[i] = np.clip(vaso, 0.0, VASO_MAX)
 
         # A running bolus delivers BOLUS_VOLUME evenly over BOLUS_TICKS ticks
         fluid = np.where(self.bolus_left > 0, BOLUS_VOLUME / (BOLUS_TICKS * TICK), 0.0)

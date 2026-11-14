@@ -93,7 +93,12 @@ def _q_all(
         assert support is not None  # `fit` fits `behaviour` only when it is set
         prob = np.zeros_like(q)
         prob[:, behaviour.classes_] = behaviour.predict_proba(S)
-        q[prob < support * prob.max(axis=1, keepdims=True)] = -np.inf
+        supported = prob >= support * prob.max(axis=1, keepdims=True)
+        # If no allowed action is supported, keep the allowed one clinicians favour most
+        none = ~supported[:, allowed].any(axis=1)
+        if none.any():
+            supported[none, allowed[prob[np.ix_(none, allowed)].argmax(axis=1)]] = True
+        q[~supported] = -np.inf
     return q
 
 
