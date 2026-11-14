@@ -8,8 +8,14 @@ import numpy as np
 from sepsis.sim import model, sim
 
 
-def score(controller, patients: dict, seed: int) -> dict[str, float]:
-    """Simulate ``patients`` under ``controller`` for 48 h and summarise the outcome."""
+def score(
+    controller: sim.Controller, patients: model.Patients, seed: int
+) -> dict[str, float]:
+    """Simulate `patients` under `controller` for 48 h and summarise the outcome.
+
+    Means over patients: final damage (with its standard error), mortality, total
+    fluid (L), and the vasopressor rate averaged over time.
+    """
     log = sim.simulate(patients, controller, seed=seed)
     d = log.damage[:, -1]
     return {

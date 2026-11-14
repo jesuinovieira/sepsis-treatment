@@ -14,11 +14,16 @@ totals themselves. `"same"` reproduces the usual AI Clinician style table.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Self
 
 import numpy as np
 
 from .model import TICK
 
+if TYPE_CHECKING:  # sim imports this module, so import it for type checking only
+    from .sim import Log, Rates
+
+# Columns of the state, in order (see `features_at`)
 FEATURES = (
     "map_mean",
     "map_last",
@@ -32,19 +37,13 @@ FLUID_EDGES = (0.0, 0.2)  # average L/h over the window: none, low, high
 VASO_EDGES = (0.0, 0.1, 0.25)  # largest rate in the window: none, low, medium, high
 
 
-def _last_observed(obs, upto):
-    """Last non-NaN value in columns [0, upto], and how many ticks ago it was charted."""
-    seen = ~np.isnan(obs[:, : upto + 1])
-    idx = np.where(seen, np.arange(upto + 1), -1).max(axis=1)
-    return obs[np.arange(obs.shape[0]), idx], upto - idx
-
-
-def features_at(log, tick: int, window: int) -> np.ndarray:
+def features_at(log: Log, tick: int, window: int) -> np.ndarray:
     """Summary of everything charted up to and including time `tick`.
 
     The mean pressure is taken over the readings in the last `window` ticks, or is
     the last reading if there were none. Shape (n, len(FEATURES)).
     """
+    # Pressure
     lo = max(tick - window + 1, 0)
     recent = log.map_obs[:, lo : tick + 1]
     map_last, _ = _last_observed(log.map_obs, tick)
@@ -52,16 +51,19 @@ def features_at(log, tick: int, window: int) -> np.ndarray:
     map_mean = np.where(
         count > 0, np.nansum(recent, axis=1) / np.maximum(count, 1), map_last
     )
+
+    # Lactate, treatment so far (fluid in L, the rate running), time since admission
     lact, age = _last_observed(log.lact_obs, tick)
     fluid_total = log.fluid_rate[:, :tick].sum(axis=1) * TICK
     vaso = log.vaso_rate[:, tick - 1] if tick > 0 else np.zeros(log.n)
     hours = np.full(log.n, tick * TICK)
+
     return np.stack(
         [
             map_mean,
             map_last,
             lact,
-            np.minimum(age * TICK, 12.0),
+            np.minimum(age * TICK, 12.0),  # lactate age in hours, capped at 12
             fluid_total,
             vaso,
             hours,
@@ -76,25 +78,13 @@ class ActionCoder:
     and maps a level back to the median rate that level had in the logs."""
 
     window: int
-    fluid_rep: np.ndarray
-    vaso_rep: np.ndarray
+    fluid_rep: np.ndarray  # rate given for each fluid level
+    vaso_rep: np.ndarray  # rate given for each vasopressor level
     counts: np.ndarray  # (n_fluid, n_vaso) how often each pair occurs
 
-    @staticmethod
-    def window_treatment(log, window):
-        k = log.ticks // window
-        f = log.fluid_rate[:, : k * window].reshape(log.n, k, window)
-        v = log.vaso_rate[:, : k * window].reshape(log.n, k, window)
-        return f.mean(axis=2), v.max(axis=2)  # average fluid rate, largest vaso rate
-
-    @staticmethod
-    def levels(fluid_avg, vaso_max):
-        fl = np.digitize(fluid_avg, FLUID_EDGES, right=True)
-        va = np.digitize(vaso_max, VASO_EDGES, right=True)
-        return fl, va
-
     @classmethod
-    def fit(cls, log, window):
+    def fit(cls, log: Log, window: int) -> Self:
+        """Learn each level's rate, and how often each pair occurs, from the logs."""
         f, v = cls.window_treatment(log, window)
         fl, va = cls.levels(f, v)
         nf, nv = len(FLUID_EDGES) + 1, len(VASO_EDGES) + 1
@@ -108,17 +98,38 @@ class ActionCoder:
         np.add.at(counts, (fl.ravel(), va.ravel()), 1)
         return cls(window, f_rep, v_rep, counts)
 
+    @staticmethod
+    def window_treatment(log: Log, window: int) -> tuple[np.ndarray, np.ndarray]:
+        """Treatment per patient and whole window, each (n, k): fluid and vasopressor."""
+        k = log.ticks // window
+        f = log.fluid_rate[:, : k * window].reshape(log.n, k, window)
+        v = log.vaso_rate[:, : k * window].reshape(log.n, k, window)
+        return f.mean(axis=2), v.max(axis=2)  # average fluid rate, largest vaso rate
+
+    @staticmethod
+    def levels(
+        fluid_avg: np.ndarray, vaso_max: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Levels of a window's treatment, from the edges above."""
+        fl = np.digitize(fluid_avg, FLUID_EDGES, right=True)
+        va = np.digitize(vaso_max, VASO_EDGES, right=True)
+        return fl, va
+
     @property
-    def n_actions(self):
+    def n_actions(self) -> int:
+        """Number of (fluid level, vasopressor level) pairs."""
         return self.counts.size
 
-    def encode(self, fl, va):
+    def encode(self, fl: np.ndarray, va: np.ndarray) -> np.ndarray:
+        """(fluid level, vasopressor level) -> action index."""
         return fl * self.counts.shape[1] + va
 
-    def decode(self, a):
+    def decode(self, a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Action index -> (fluid level, vasopressor level)."""
         return a // self.counts.shape[1], a % self.counts.shape[1]
 
-    def rates(self, a):
+    def rates(self, a: np.ndarray) -> Rates:
+        """Action index -> (fluid_rate, vaso_rate) to hold over the window."""
         fl, va = self.decode(a)
         return self.fluid_rep[fl].astype(np.float32), self.vaso_rep[va].astype(
             np.float32
@@ -126,8 +137,8 @@ class ActionCoder:
 
 
 def transitions(
-    log, window: int, align: str, coder: ActionCoder, reward_scale: float = 10.0
-):
+    log: Log, window: int, align: str, coder: ActionCoder, reward_scale: float = 10.0
+) -> dict[str, np.ndarray]:
     """Build the table a batch learner is trained on.
 
     Returns a dict of arrays with one row per patient and window:
@@ -139,7 +150,9 @@ def transitions(
     k = log.ticks // window
     f, v = ActionCoder.window_treatment(log, window)
     actions = coder.encode(*ActionCoder.levels(f, v))
+    # "same" reads every state one window later, at the end of its own window
     shift = 0 if align == "before" else window
+
     S, A, R, S2, done = [], [], [], [], []
     for j in range(k):
         start, end = j * window, (j + 1) * window
@@ -148,7 +161,15 @@ def transitions(
         A.append(actions[:, j])
         R.append(-reward_scale * (log.damage[:, end] - log.damage[:, start]))
         done.append(np.full(log.n, j == k - 1))
+
     cat = np.concatenate
     return dict(
         S=cat(S), A=cat(A), R=cat(R).astype(np.float32), S2=cat(S2), done=cat(done)
     )
+
+
+def _last_observed(obs: np.ndarray, upto: int) -> tuple[np.ndarray, np.ndarray]:
+    """Last non-NaN value in columns [0, upto], and how many ticks ago it was charted."""
+    seen = ~np.isnan(obs[:, : upto + 1])
+    idx = np.where(seen, np.arange(upto + 1), -1).max(axis=1)
+    return obs[np.arange(obs.shape[0]), idx], upto - idx

@@ -13,6 +13,7 @@ import argparse
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import yaml
@@ -23,12 +24,16 @@ from sepsis.policies import fqi
 from sepsis.sim import binning, model, sim
 
 
-def run_seed(cfg: dict, seed: int) -> list[dict]:
+def run_seed(cfg: dict[str, Any], seed: int) -> list[dict[str, Any]]:
+    """Score the reference policies and every FQI fit in `cfg`; one row per policy."""
+    # Separate random streams for training patients, test patients, scoring and logs.
+    # Every policy treats the same test patients with the same seed: paired comparisons.
     train = model.sample_patients(cfg["train"], seed=100 + seed)
     test = model.sample_patients(cfg["test"], seed=200 + seed)
-    rows = []
+    rows: list[dict[str, Any]] = []
 
-    def add(name, controller, **extra):
+    def add(name: str, controller: sim.Controller, **extra: Any) -> None:
+        """Score `controller` on the test patients, print the row and keep it."""
         row = {"seed": seed, "policy": name, **score(controller, test, seed=300 + seed)}
         row.update(extra)
         print(
@@ -39,17 +44,20 @@ def run_seed(cfg: dict, seed: int) -> list[dict]:
         )
         rows.append(row)
 
+    # Reference policies
     eps = cfg["clinician_eps"]
     add("no treatment", sim.NoTreatment())
     add("clinician (as logged)", sim.Clinician(eps=eps))
     add("clinician (no random actions)", sim.Clinician(eps=0.0))
 
+    # Learned policies: all fitted on the same logs
     logs = sim.simulate(train, sim.Clinician(eps=eps), seed=400 + seed)
     for c in cfg["fqi"]:
         hours, align, support = c["hours"], c["align"], c["support"]
         window = int(round(hours / model.TICK))
         coder = binning.ActionCoder.fit(logs, window)
         data = binning.transitions(logs, window, align, coder)
+
         t0 = time.time()
         policy = fqi.fit(data, coder, support=support, seed=seed)
         label = f"FQI {hours:g} h bins, align={align}" + (
@@ -66,7 +74,7 @@ def run_seed(cfg: dict, seed: int) -> list[dict]:
     return rows
 
 
-def summary(rows: list[dict]) -> None:
+def summary(rows: list[dict[str, Any]]) -> None:
     """Mean mortality per policy across seeds, ± 1.96 standard errors."""
     print("\nmortality across seeds (mean ± 1.96 se)")
     for name in dict.fromkeys(r["policy"] for r in rows):
@@ -93,6 +101,7 @@ def main() -> None:
 
     rows = [row for seed in cfg["seeds"] for row in run_seed(cfg, seed)]
     summary(rows)
+
     out = args.out or paths.OUTPUTS_ROOT / "sim" / args.config
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(

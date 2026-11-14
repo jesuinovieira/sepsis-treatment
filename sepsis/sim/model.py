@@ -17,15 +17,21 @@ Controls u = [u_f, u_v]: fluid infusion rate (L/h), vasopressor rate.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import TypedDict
+
 import jax
 import jax.numpy as jnp
 import numpy as np
+from numpy.typing import ArrayLike
 
+# Time grid
 TICK = 1.0 / 12.0  # 5 minutes, the resolution of charting and of control changes
 SUBSTEPS = 5  # RK4 substeps per tick (1 minute each)
-MAP_TARGET = 65.0
 
-# Fixed constants of the model.
+MAP_TARGET = 65.0  # mmHg; hypoperfusion grows as the pressure falls below it
+
+# Fixed constants of the model
 K_LEAK = 0.5  # 1/h, leak of volume above the equilibrium the vessels can hold
 K_RESORB = 0.05  # 1/h, return of edema fluid to the circulation
 TAU_C = 0.1  # h, vasopressor lag
@@ -35,11 +41,22 @@ EMAX = 35.0  # mmHg, largest vasopressor effect
 K_HYPO_S = 0.05  # hypotension makes the vasodilation worse
 W_HYPO, W_EDEMA, W_VASO = 0.02, 0.006, 0.05  # damage weights
 
+# Per-patient parameters, the keys of `theta` (drawn in `sample_patients`)
 PARAM_NAMES = ("a_v", "leak", "ec50", "growth", "recov", "t_abx")
 
 
-def sample_patients(n: int, seed: int) -> dict:
-    """Draw patient parameters and initial states. Returns numpy arrays of length n."""
+class Patients(TypedDict):
+    """A batch of patients, from `sample_patients`."""
+
+    theta: dict[str, np.ndarray]  # PARAM_NAMES -> (n,) float32
+    x0: np.ndarray  # (n, 6) float32 initial states
+
+
+def sample_patients(n: int, seed: int) -> Patients:
+    """Draw `n` patients: parameters `theta` (dict of arrays) and initial states `x0`.
+
+    Returns float32 numpy arrays: each `theta[k]` has shape (n,), `x0` shape (n, 6).
+    """
     rng = np.random.default_rng(seed)
     theta = dict(
         a_v=rng.uniform(8.0, 18.0, n),  # how much pressure volume buys
@@ -49,65 +66,75 @@ def sample_patients(n: int, seed: int) -> dict:
         recov=rng.uniform(0.03, 0.10, n),  # 1/h, recovery once they act
         t_abx=rng.uniform(2.0, 10.0, n),  # h, when antibiotics take effect
     )
+
+    # Admission: vasodilated, volume depleted, lactate tied to severity, no damage yet
     s0 = rng.uniform(0.25, 0.60, n)
     v0 = -1.5 * s0 - rng.uniform(0.0, 0.8, n)  # already volume depleted
     x0 = np.stack(
         [v0, np.zeros(n), np.zeros(n), s0, 1.0 + 2.0 * s0, np.zeros(n)], axis=1
     )
+
     return dict(
         theta={k: v.astype(np.float32) for k, v in theta.items()},
         x0=x0.astype(np.float32),
     )
 
 
-def _relu_smooth(z, beta=10.0):
-    return jax.nn.softplus(beta * z) / beta
-
-
-def hypoperfusion(map_):
-    """Smooth measure of how far the pressure is below 65 mmHg."""
-    return 0.4 * jax.nn.softplus((MAP_TARGET - map_) / 4.0)
-
-
-def mean_arterial_pressure(x, theta):
+def mean_arterial_pressure(x: jax.Array, theta: Mapping[str, jax.Array]) -> jax.Array:
+    """MAP (mmHg) of one patient: baseline, plus preload and vasopressor, minus vasodilation."""
     V, E, c, s, L, D = x
-    preload = theta["a_v"] * (
-        1.0 - jnp.exp(-V / 1.5)
-    )  # saturates: fluid helps less and less
-    ec50 = theta["ec50"] * (
-        1.0 + 0.25 * jax.nn.relu(L - 2.0)
-    )  # acidosis blunts the vasopressor
+    # saturates: fluid helps less and less
+    preload = theta["a_v"] * (1.0 - jnp.exp(-V / 1.5))
+    # acidosis blunts the vasopressor
+    ec50 = theta["ec50"] * (1.0 + 0.25 * jax.nn.relu(L - 2.0))
     pressor = EMAX * c / (ec50 + c + 1e-6)
     return MAP_BASE + preload - VASODIL * s + pressor
 
 
-def dynamics(x, u, t, theta):
-    """dx/dt. `x` has shape (6,), `u` shape (2,), `theta` is a dict of scalars."""
+def hypoperfusion(map_: jax.Array) -> jax.Array:
+    """Smooth measure of how far the pressure is below 65 mmHg."""
+    return 0.4 * jax.nn.softplus((MAP_TARGET - map_) / 4.0)
+
+
+def dynamics(
+    x: jax.Array, u: jax.Array, t: float | jax.Array, theta: Mapping[str, jax.Array]
+) -> jax.Array:
+    """dx/dt of one patient. `x` has shape (6,), `u` shape (2,), `theta` is a dict of scalars."""
     V, E, c, s, L, D = x
     u_f, u_v = u
+
     map_ = mean_arterial_pressure(x, theta)
     h = hypoperfusion(map_)
     v_eq = -1.5 * s  # volume the leaky vessels can hold
     leak = K_LEAK * (1.0 + theta["leak"] * s) * _relu_smooth(V - v_eq)
+    # Antibiotics switch on around t_abx, from 0 to 1 over about an hour
     abx = jax.nn.sigmoid((t - theta["t_abx"]) / 0.5)
+
+    # Fluid enters the circulation, leaks into the tissues, slowly returns
     dV = u_f - leak + K_RESORB * E
     dE = leak - K_RESORB * E
     dc = (u_v - c) / TAU_C
+    # Severity grows until antibiotics act, then recovers; hypotension worsens it
     ds = (
         theta["growth"] * s * (1.0 - s) * (1.0 - abx)
         - theta["recov"] * s * abx
         + K_HYPO_S * h * (1.0 - s)
     )
+    # Lactate rises with hypoperfusion and severity, and is cleared towards 1 mmol/L
     dL = 0.8 * h + 0.6 * s - 0.35 * (L - 1.0)
+    # Damage from low pressure, edema above 1 L, and the vasopressor itself
     dD = W_HYPO * h**2 + W_EDEMA * jax.nn.relu(E - 1.0) + W_VASO * c**2
     return jnp.stack([dV, dE, dc, ds, dL, dD])
 
 
-def tick_step(x, u, t, theta):
+def tick_step(
+    x: jax.Array, u: jax.Array, t: float | jax.Array, theta: Mapping[str, jax.Array]
+) -> jax.Array:
     """Advance one patient by one 5-minute tick with the control held constant."""
     dt = TICK / SUBSTEPS
 
-    def rk4(x, i):
+    # One classic Runge-Kutta (RK4) substep, from ti to ti + dt
+    def rk4(x: jax.Array, i: jax.Array) -> tuple[jax.Array, None]:
         ti = t + i * dt
         k1 = dynamics(x, u, ti, theta)
         k2 = dynamics(x + 0.5 * dt * k1, u, ti + 0.5 * dt, theta)
@@ -119,11 +146,18 @@ def tick_step(x, u, t, theta):
     return x
 
 
-def rollout(x0, u_seq, theta, t0=0.0):
-    """Differentiable rollout for one patient. `u_seq` has shape (n_ticks, 2).
-    Returns the states after each tick, shape (n_ticks, 6). Use this for MPC."""
+def rollout(
+    x0: jax.Array, u_seq: jax.Array, theta: Mapping[str, jax.Array], t0: float = 0.0
+) -> jax.Array:
+    """Differentiable rollout for one patient. Use this for MPC.
 
-    def step(x, inp):
+    `u_seq` has shape (n_ticks, 2), one control per tick. Returns the states after
+    each tick, shape (n_ticks, 6).
+    """
+
+    def step(
+        x: jax.Array, inp: tuple[jax.Array, jax.Array]
+    ) -> tuple[jax.Array, jax.Array]:
         i, u = inp
         x = tick_step(x, u, t0 + i * TICK, theta)
         return x, x
@@ -132,10 +166,16 @@ def rollout(x0, u_seq, theta, t0=0.0):
     return xs
 
 
+# Compiled versions over a batch of patients (time `t` shared), for the simulation loop
 batched_step = jax.jit(jax.vmap(tick_step, in_axes=(0, 0, None, 0)))
 batched_map = jax.jit(jax.vmap(mean_arterial_pressure, in_axes=(0, 0)))
 
 
-def mortality(d_final):
+def mortality(d_final: ArrayLike) -> np.ndarray:
     """Map final damage to a probability of death."""
     return 1.0 - np.exp(-np.asarray(d_final))
+
+
+def _relu_smooth(z: jax.Array, beta: float = 10.0) -> jax.Array:
+    """Smooth ReLU (softplus, sharper as `beta` grows), so the dynamics stay differentiable."""
+    return jax.nn.softplus(beta * z) / beta
