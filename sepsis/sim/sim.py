@@ -22,7 +22,7 @@ import numpy as np
 
 from . import model
 from .binning import features_at
-from .model import TICK
+from .model import BOLUS_TICKS, BOLUS_VOLUME, TICK
 
 # Charting
 MAP_NOISE = 3.0  # mmHg, measurement noise
@@ -30,13 +30,12 @@ LACT_NOISE = 0.2  # mmol/L
 LACT_DELAY = 6  # ticks between ordering a lactate and seeing the result
 
 # Treatment
-BOLUS_VOLUME = 0.5  # L
-BOLUS_TICKS = 6  # given over 30 minutes
 VASO_STEP = 0.05  # change of the vasopressor rate per clinician decision
 VASO_MAX = 1.0
 
 type Rates = tuple[np.ndarray, np.ndarray]  # (fluid_rate, vaso_rate), (n,) each
-type Policy = Callable[[np.ndarray], Rates]  # features (n, d) -> rates to hold
+type Dose = tuple[np.ndarray, np.ndarray]  # (fluid_l to give now, vaso_rate to hold)
+type Policy = Callable[[np.ndarray], Dose]  # features (n, d) -> dose for the window
 
 
 @dataclass
@@ -268,20 +267,27 @@ class Clinician:
 
 
 class GridPolicy:
-    """Deploys a policy that decides every `window` ticks and holds its action.
+    """Deploys a policy that decides every `window` ticks.
 
-    `choose(features) -> (fluid_rate, vaso_rate)` receives the features computed from
-    what has been charted up to the decision time (see `binning.features_at`).
+    `choose(features) -> (fluid_l, vaso_rate)` receives the features computed from
+    what has been charted up to the decision time (see `binning.features_at`). The
+    fluid is given at once as back-to-back boluses, as the clinician gives it; the
+    vasopressor rate is held until the next decision.
     """
 
     def __init__(self, choose: Policy, window: int) -> None:
         self.choose, self.window = choose, window
 
     def reset(self, n: int, rng: np.random.Generator) -> None:
-        self.fluid = np.zeros(n, np.float32)
+        self.bolus_left = np.zeros(n, int)  # ticks left of the chosen boluses
         self.vaso = np.zeros(n, np.float32)
 
     def act(self, tick: int, log: Log, charted: np.ndarray) -> Rates:
         if tick % self.window == 0:
-            self.fluid, self.vaso = self.choose(features_at(log, tick, self.window))
-        return self.fluid, self.vaso
+            fluid_l, self.vaso = self.choose(features_at(log, tick, self.window))
+            # Queued after any bolus still running: a bolus is never stopped
+            boluses = np.round(fluid_l / BOLUS_VOLUME).astype(int)
+            self.bolus_left = self.bolus_left + boluses * BOLUS_TICKS
+        fluid = np.where(self.bolus_left > 0, BOLUS_VOLUME / (BOLUS_TICKS * TICK), 0.0)
+        self.bolus_left = np.maximum(self.bolus_left - 1, 0)
+        return fluid.astype(np.float32), self.vaso

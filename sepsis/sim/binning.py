@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING, Self
 
 import numpy as np
 
-from .model import TICK
+from .model import BOLUS_TICKS, BOLUS_VOLUME, TICK
 
 if TYPE_CHECKING:  # sim imports this module, so import it for type checking only
-    from .sim import Log, Rates
+    from .sim import Dose, Log
 
 # Columns of the state, in order (see `features_at`)
 FEATURES = (
@@ -33,9 +33,9 @@ FEATURES = (
     "vaso_rate",
     "hours",
 )
-FLUID_EDGES = (0.0, 0.2)  # average L/h over the window: none, low, high
+FLUID_EDGES = (0.0, BOLUS_VOLUME)  # litres started in the window: none, one bolus, more
 VASO_EDGES = (0.0, 0.1, 0.25)  # largest rate in the window: none, low, medium, high
-EDGE_TOL = 1e-6  # a rate this close above an edge is on it (float32 rounding)
+EDGE_TOL = 1e-6  # a dose this close above an edge is on it (float32 rounding)
 
 
 def features_at(log: Log, tick: int, window: int) -> np.ndarray:
@@ -76,16 +76,21 @@ def features_at(log: Log, tick: int, window: int) -> np.ndarray:
 @dataclass
 class ActionCoder:
     """Discretizes the treatment of a window into (fluid level, vasopressor level),
-    and maps a level back to the median rate that level had in the logs."""
+    and maps a level back to the median dose that level had in the logs.
+
+    Fluid is the litres started in the window: a bolus counts whole where it starts,
+    so a level means the same treatment at every bin size. Vasopressor is the
+    largest rate in the window.
+    """
 
     window: int
-    fluid_rep: np.ndarray  # rate given for each fluid level
+    fluid_rep: np.ndarray  # litres given for each fluid level
     vaso_rep: np.ndarray  # rate given for each vasopressor level
     counts: np.ndarray  # (n_fluid, n_vaso) how often each pair occurs
 
     @classmethod
     def fit(cls, log: Log, window: int) -> Self:
-        """Learn each level's rate, and how often each pair occurs, from the logs."""
+        """Learn each level's dose, and how often each pair occurs, from the logs."""
         f, v = cls.window_treatment(log, window)
         fl, va = cls.levels(f, v)
         nf, nv = len(FLUID_EDGES) + 1, len(VASO_EDGES) + 1
@@ -101,18 +106,21 @@ class ActionCoder:
 
     @staticmethod
     def window_treatment(log: Log, window: int) -> tuple[np.ndarray, np.ndarray]:
-        """Treatment per patient and whole window, each (n, k): fluid and vasopressor."""
+        """Treatment per patient and whole window, each (n, k): litres of fluid
+        started, largest vasopressor rate."""
         k = log.ticks // window
-        f = log.fluid_rate[:, : k * window].reshape(log.n, k, window)
+        starts = _bolus_starts(log.fluid_rate)[:, : k * window]
         v = log.vaso_rate[:, : k * window].reshape(log.n, k, window)
-        return f.mean(axis=2), v.max(axis=2)  # average fluid rate, largest vaso rate
+        return starts.reshape(log.n, k, window).sum(axis=2) * BOLUS_VOLUME, v.max(
+            axis=2
+        )
 
     @staticmethod
     def levels(
-        fluid_avg: np.ndarray, vaso_max: np.ndarray
+        fluid_l: np.ndarray, vaso_max: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:
         """Levels of a window's treatment, from the edges above."""
-        fl = np.digitize(fluid_avg, np.add(FLUID_EDGES, EDGE_TOL), right=True)
+        fl = np.digitize(fluid_l, np.add(FLUID_EDGES, EDGE_TOL), right=True)
         va = np.digitize(vaso_max, np.add(VASO_EDGES, EDGE_TOL), right=True)
         return fl, va
 
@@ -129,8 +137,8 @@ class ActionCoder:
         """Action index -> (fluid level, vasopressor level)."""
         return a // self.counts.shape[1], a % self.counts.shape[1]
 
-    def rates(self, a: np.ndarray) -> Rates:
-        """Action index -> (fluid_rate, vaso_rate) to hold over the window."""
+    def dose(self, a: np.ndarray) -> Dose:
+        """Action index -> (litres of fluid to give now, vasopressor rate to hold)."""
         fl, va = self.decode(a)
         return self.fluid_rep[fl].astype(np.float32), self.vaso_rep[va].astype(
             np.float32
@@ -178,3 +186,18 @@ def _last_observed(obs: np.ndarray, upto: int) -> tuple[np.ndarray, np.ndarray]:
     idx = np.where(seen, np.arange(upto + 1), -1).max(axis=1)
     value = np.where(idx >= 0, obs[np.arange(obs.shape[0]), idx], np.nan)
     return value, upto - idx
+
+
+def _bolus_starts(fluid_rate: np.ndarray) -> np.ndarray:
+    """Ticks where a bolus starts, (n, ticks) booleans.
+
+    Assumes all fluid comes as boluses of BOLUS_TICKS ticks, as in this simulator:
+    back-to-back boluses form one run, with a new bolus every BOLUS_TICKS ticks.
+    """
+    on = fluid_rate > 0
+    run = np.zeros(on.shape[0], int)  # ticks since the current run began
+    starts = np.zeros_like(on)
+    for j in range(on.shape[1]):
+        run = np.where(on[:, j], run + 1, 0)
+        starts[:, j] = on[:, j] & ((run - 1) % BOLUS_TICKS == 0)
+    return starts

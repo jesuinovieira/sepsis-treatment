@@ -12,7 +12,7 @@ from sepsis.sim.binning import ActionCoder
 from sepsis.sim.model import TICK
 
 if TYPE_CHECKING:
-    from sepsis.sim.sim import Policy, Rates
+    from sepsis.sim.sim import Dose, Policy
 
 GAMMA_PER_HOUR = 0.99
 MIN_COUNT = 50  # actions seen fewer times than this are never chosen
@@ -35,7 +35,7 @@ def fit(
     `support=None` this is plain fitted Q iteration, which is free to pick treatments
     the logs say nothing about.
 
-    Returns `choose(features) -> (fluid_rate, vaso_rate)`, the greedy policy in the
+    Returns `choose(features) -> (fluid_l, vaso_rate)`, the greedy policy in the
     form `sim.GridPolicy` expects.
     """
     gamma = GAMMA_PER_HOUR ** (coder.window * TICK)  # discount per window
@@ -63,8 +63,8 @@ def fit(
             print(f"  fqi sweep {it + 1}/{iterations}: mean target {target.mean():.3f}")
     assert reg is not None, "needs at least one sweep"
 
-    def choose(features: np.ndarray) -> Rates:
-        return coder.rates(
+    def choose(features: np.ndarray) -> Dose:
+        return coder.dose(
             _q_all(reg, features, coder, allowed, behaviour, support).argmax(axis=1)
         )
 

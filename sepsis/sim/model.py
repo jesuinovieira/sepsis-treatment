@@ -31,6 +31,10 @@ SUBSTEPS = 5  # RK4 substeps per tick (1 minute each)
 
 MAP_TARGET = 65.0  # mmHg; hypoperfusion grows as the pressure falls below it
 
+# Treatment unit, shared by the clinician, the table and deployed policies
+BOLUS_VOLUME = 0.5  # L
+BOLUS_TICKS = 6  # given over 30 minutes
+
 # Fixed constants of the model
 K_LEAK = 0.5  # 1/h, leak of volume above the equilibrium the vessels can hold
 K_RESORB = 0.05  # 1/h, return of edema fluid to the circulation
