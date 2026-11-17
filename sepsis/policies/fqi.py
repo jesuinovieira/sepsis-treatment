@@ -14,7 +14,6 @@ from sepsis.sim.model import TICK
 if TYPE_CHECKING:
     from sepsis.sim.sim import Dose, Policy
 
-GAMMA_PER_HOUR = 0.99
 MIN_COUNT = 50  # actions seen fewer times than this are never chosen
 
 
@@ -22,6 +21,7 @@ def fit(
     data: dict[str, np.ndarray],
     coder: ActionCoder,
     support: float | None = 0.3,
+    gamma_per_hour: float = 1.0,
     iterations: int | None = None,
     seed: int = 0,
     verbose: bool = False,
@@ -35,10 +35,13 @@ def fit(
     `support=None` this is plain fitted Q iteration, which is free to pick treatments
     the logs say nothing about.
 
+    `gamma_per_hour = 1` matches the score: mortality weighs damage at every hour
+    alike. The horizon is finite and the state holds the time, so it is well posed.
+
     Returns `choose(features) -> (fluid_l, vaso_rate)`, the greedy policy in the
     form `sim.GridPolicy` expects.
     """
-    gamma = GAMMA_PER_HOUR ** (coder.window * TICK)  # discount per window
+    gamma = gamma_per_hour ** (coder.window * TICK)  # discount per window
     allowed = np.flatnonzero(coder.counts.ravel() >= MIN_COUNT)
     if iterations is None:  # one sweep per decision in an episode
         iterations = int(data["done"].size / max(data["done"].sum(), 1))

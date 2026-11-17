@@ -1,10 +1,13 @@
-# The starter's --sweep: both alignments at 4, 2 and 1 h, and 4 h without the support
-# constraint. Run: python scripts/run_sim.py --config sweep
+# The starter's --sweep: both alignments at 4, 2 and 1 h, 4 h without the support
+# constraint, and 4 h discounted (0.99/h) as a check. Run: python scripts/run_sim.py --config sweep
 train: 3000          # patients in the logs
 test: 1000           # new patients used to score policies
 seeds: [0]
 clinician_eps: 0.2   # share of random actions of the logged clinician
-fqi:                 # one fit per entry: bin size (h), alignment (same | before), support (null = none)
+episode_hours: 48    # decisions are made in this window
+follow_up_hours: 120 # then no new treatment; mortality is read at the end
+fqi:                 # one fit per entry: bin size (h), alignment (same | before), support (null = none),
+                     # optional gamma_per_hour (default 1: undiscounted, as the score)
   - {hours: 4, align: same, support: 0.3}
   - {hours: 4, align: before, support: 0.3}
   - {hours: 2, align: same, support: 0.3}
@@ -12,3 +15,4 @@ fqi:                 # one fit per entry: bin size (h), alignment (same | before
   - {hours: 1, align: same, support: 0.3}
   - {hours: 1, align: before, support: 0.3}
   - {hours: 4, align: before, support: null}
+  - {hours: 4, align: before, support: 0.3, gamma_per_hour: 0.99}

@@ -13,6 +13,9 @@ State x = [V, E, c, s, L, D]
   D  accumulated organ damage; the cost of an episode is D at the final time
 
 Controls u = [u_f, u_v]: fluid infusion rate (L/h), vasopressor rate.
+
+Fluid leaves only as urine: the kidneys remove volume above normal, less when the
+pressure is low. So V + E changes by the fluid given minus the urine.
 """
 
 from __future__ import annotations
@@ -43,6 +46,7 @@ MAP_BASE = 85.0
 VASODIL = 40.0  # mmHg lost at s = 1
 EMAX = 35.0  # mmHg, largest vasopressor effect
 K_HYPO_S = 0.05  # hypotension makes the vasodilation worse
+K_URINE = 0.2  # 1/h, removal of volume above normal when the kidneys are perfused
 W_HYPO, W_EDEMA, W_VASO = 0.02, 0.006, 0.05  # damage weights
 
 # Per-patient parameters, the keys of `theta` (drawn in `sample_patients`)
@@ -114,8 +118,9 @@ def dynamics(
     # Antibiotics switch on around t_abx, from 0 to 1 over about an hour
     abx = jax.nn.sigmoid((t - theta["t_abx"]) / 0.5)
 
-    # Fluid enters the circulation, leaks into the tissues, slowly returns
-    dV = u_f - leak + K_RESORB * E
+    # Fluid enters the circulation, leaks into the tissues, slowly returns, and the
+    # kidneys remove any excess
+    dV = u_f - leak + K_RESORB * E - urine_output(V, map_)
     dE = leak - K_RESORB * E
     dc = (u_v - c) / TAU_C
     # Severity grows until antibiotics act, then recovers; hypotension worsens it
@@ -129,6 +134,11 @@ def dynamics(
     # Damage from low pressure, edema above 1 L, and the vasopressor itself
     dD = W_HYPO * h**2 + W_EDEMA * jax.nn.relu(E - 1.0) + W_VASO * c**2
     return jnp.stack([dV, dE, dc, ds, dL, dD])
+
+
+def urine_output(V: jax.Array, map_: jax.Array) -> jax.Array:
+    """Urine (L/h): volume above normal, removed less when the pressure is low."""
+    return K_URINE * jax.nn.sigmoid((map_ - MAP_TARGET) / 5.0) * _relu_smooth(V)
 
 
 def tick_step(

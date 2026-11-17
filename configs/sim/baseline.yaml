@@ -4,5 +4,8 @@ train: 3000          # patients in the logs
 test: 1000           # new patients used to score policies
 seeds: [0]
 clinician_eps: 0.2   # share of random actions of the logged clinician
-fqi:                 # one fit per entry: bin size (h), alignment (same | before), support (null = none)
+episode_hours: 48    # decisions are made in this window
+follow_up_hours: 120 # then no new treatment; mortality is read at the end
+fqi:                 # one fit per entry: bin size (h), alignment (same | before), support (null = none),
+                     # optional gamma_per_hour (default 1: undiscounted, as the score)
   - {hours: 4, align: same, support: 0.3}

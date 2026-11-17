@@ -14,8 +14,9 @@ measurements carry information about the patient whatever policy is running.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Protocol
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+from typing import Protocol, Self
 
 import jax.numpy as jnp
 import numpy as np
@@ -49,6 +50,8 @@ class Log:
     damage : (n, ticks + 1) true accumulated damage. A real chart does not have
         this column.
     map_true : (n, ticks + 1) true pressure, for plotting only.
+    final_damage : (n,) true damage at the end of the follow-up, which sets
+        mortality: the outcome, read after the chart ends.
     """
 
     map_obs: np.ndarray
@@ -57,6 +60,7 @@ class Log:
     vaso_rate: np.ndarray
     damage: np.ndarray
     map_true: np.ndarray
+    final_damage: np.ndarray
 
     @property
     def n(self) -> int:
@@ -67,6 +71,16 @@ class Log:
     def ticks(self) -> int:
         """Number of 5-minute ticks, i.e. of actions, per patient."""
         return self.fluid_rate.shape[1]
+
+    def save(self, path: Path, **extra: np.ndarray) -> None:
+        """Write the chart, and any `extra` arrays (e.g. the patients), to a .npz file."""
+        np.savez_compressed(path, **asdict(self), **extra)
+
+    @classmethod
+    def load(cls, path: Path) -> Self:
+        """Read a chart written by `save`; extra arrays are ignored."""
+        with np.load(path) as f:
+            return cls(**{field.name: f[field.name] for field in fields(cls)})
 
     def events(self, patient: int) -> list[tuple[float, str, float]]:
         """One patient's chart as a list of (hours, kind, value) rows, as a real
@@ -107,11 +121,14 @@ def simulate(
     controller: Controller,
     hours: float = 48.0,
     seed: int = 0,
+    follow_up: float = 120.0,
 ) -> Log:
     """Run every patient for `hours` under `controller` and return the chart.
 
     `patients` comes from `model.sample_patients`. `seed` drives the charting (noise
-    and timing) and the controller's own randomness.
+    and timing) and the controller's own randomness. Then a follow-up of `follow_up`
+    hours with no new treatment (running infusions stop) and nothing charted, so
+    the damage that treatment leaves behind (edema) counts in `final_damage`.
     """
     rng = np.random.default_rng(seed)
     theta = {k: jnp.asarray(v) for k, v in patients["theta"].items()}
@@ -123,6 +140,7 @@ def simulate(
         *(np.zeros((n, ticks), np.float32) for _ in range(2)),
         np.zeros((n, ticks + 1), np.float32),
         np.zeros((n, ticks + 1), np.float32),
+        np.zeros(n, np.float32),
     )
 
     # Charting state, per patient
@@ -168,6 +186,12 @@ def simulate(
         log.fluid_rate[:, tick], log.vaso_rate[:, tick] = fluid, vaso
         u = jnp.stack([jnp.asarray(fluid), jnp.asarray(vaso)], axis=1)
         x = model.batched_step(x, u, tick * TICK, theta)
+
+    # Follow-up: the patients evolve untreated until the outcome is read
+    u = jnp.zeros((n, 2), jnp.float32)
+    for j in range(int(round(follow_up / TICK))):
+        x = model.batched_step(x, u, (ticks + j) * TICK, theta)
+    log.final_damage[:] = np.asarray(x)[:, 5]
     return log
 
 

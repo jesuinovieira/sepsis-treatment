@@ -152,8 +152,10 @@ def transitions(
 
     Returns a dict of arrays with one row per patient and window:
     S, A, R, S2, done. The reward of a window is minus the true damage accumulated
-    during it (times `reward_scale`). A real chart has no such column; it is used
-    here so that the comparison isolates the handling of time from reward design.
+    during it (times `reward_scale`); the last window also carries the follow-up's,
+    so the rewards of a stay sum to minus the damage that sets mortality. A real
+    chart has no such column; it is used here so that the comparison isolates the
+    handling of time from reward design.
     """
     assert align in ("before", "same")
     k = log.ticks // window
@@ -168,7 +170,8 @@ def transitions(
         S.append(features_at(log, min(start + shift, log.ticks), window))
         S2.append(features_at(log, min(end + shift, log.ticks), window))
         A.append(actions[:, j])
-        R.append(-reward_scale * (log.damage[:, end] - log.damage[:, start]))
+        d_end = log.final_damage if j == k - 1 else log.damage[:, end]
+        R.append(-reward_scale * (d_end - log.damage[:, start]))
         done.append(np.full(log.n, j == k - 1))
 
     cat = np.concatenate

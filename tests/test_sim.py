@@ -1,14 +1,16 @@
-"""The simulator loop runs end to end; fluid levels count boluses where they start."""
+"""The simulator runs end to end; fluid is conserved and its harm settles; fluid levels
+count boluses where they start; rewards add up to the damage that sets mortality."""
 
 import json
 import subprocess
 import sys
 
+import jax.numpy as jnp
 import numpy as np
 
 from sepsis import paths
 from sepsis.sim import model, sim
-from sepsis.sim.binning import ActionCoder
+from sepsis.sim.binning import ActionCoder, transitions
 from sepsis.sim.model import BOLUS_VOLUME
 
 
@@ -25,7 +27,7 @@ def test_run_sim_smoke(tmp_path):
 def _log_with_fluid(fluid_rate: np.ndarray) -> sim.Log:
     n, ticks = fluid_rate.shape
     obs = np.zeros((n, ticks + 1), np.float32)
-    return sim.Log(obs, obs, fluid_rate, np.zeros_like(fluid_rate), obs, obs)
+    return sim.Log(obs, obs, fluid_rate, np.zeros_like(fluid_rate), obs, obs, obs[:, 0])
 
 
 def test_bolus_starts_match_the_clinician():
@@ -58,3 +60,69 @@ def test_grid_policy_gives_boluses():
     log = sim.simulate(patients, sim.GridPolicy(one_bolus, 48), hours=8, seed=0)
     on = log.fluid_rate[0] > 0
     assert on[:6].all() and not on[6:48].any() and on[48:54].all()
+
+
+def test_fluid_is_conserved_and_urine_needs_excess_and_pressure():
+    rng = np.random.default_rng(0)
+    theta = {
+        k: jnp.asarray(v[0])
+        for k, v in model.sample_patients(1, seed=0)["theta"].items()
+    }
+    for _ in range(20):
+        x = jnp.array(
+            [
+                rng.uniform(-2, 2),
+                rng.uniform(0, 3),
+                rng.uniform(0, 1),
+                rng.uniform(0, 1),
+                2.0,
+                0.0,
+            ]
+        )
+        u = jnp.array([rng.uniform(0, 1), rng.uniform(0, 1)])
+        dx = model.dynamics(x, u, 5.0, theta)
+        urine = model.urine_output(x[0], model.mean_arterial_pressure(x, theta))
+        assert np.isclose(dx[0] + dx[1], u[0] - urine, atol=1e-5)  # V + E: in minus out
+
+    def urine(volume: float, pressure: float) -> float:
+        return float(model.urine_output(jnp.asarray(volume), jnp.asarray(pressure)))
+
+    assert urine(-0.5, 80.0) < 1e-3  # nothing to remove below normal volume
+    assert urine(1.0, 50.0) < urine(1.0, 80.0) / 10  # little when the pressure is low
+
+
+def test_damage_levels_off_during_the_follow_up():
+    patients = model.sample_patients(20, seed=1)
+    mortality = [
+        model.mortality(
+            sim.simulate(patients, sim.Clinician(eps=0.2), 24, 2, f).final_damage
+        ).mean()
+        for f in (120.0, 168.0)
+    ]
+    assert mortality[1] - mortality[0] < 0.01
+
+
+def test_rewards_add_up_to_the_damage_that_sets_mortality():
+    log = sim.simulate(
+        model.sample_patients(10, seed=1), sim.Clinician(eps=0.2), 8, 2, 24.0
+    )
+    coder = ActionCoder.fit(log, 24)
+    data = transitions(log, 24, "before", coder, reward_scale=10.0)
+    per_stay = data["R"].reshape(-1, log.n).sum(axis=0)
+    assert np.allclose(per_stay, -10.0 * log.final_damage, atol=1e-4)
+
+
+def test_log_save_and_load(tmp_path):
+    log = sim.simulate(model.sample_patients(3, seed=0), sim.NoTreatment(), 2, 0, 1.0)
+    log.save(tmp_path / "log.npz", version=np.array("test"))
+    back = sim.Log.load(tmp_path / "log.npz")
+    for field in (
+        "map_obs",
+        "lact_obs",
+        "fluid_rate",
+        "vaso_rate",
+        "damage",
+        "map_true",
+        "final_damage",
+    ):
+        assert np.array_equal(getattr(log, field), getattr(back, field), equal_nan=True)
