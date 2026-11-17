@@ -8,13 +8,16 @@ The loop advances all patients in 5-minute ticks. At each tick it
 3. integrates the patient model.
 
 The charting process is the same under every controller, so the times of the
-measurements carry information about the patient whatever policy is running.
+measurements carry information about the patient whatever policy is running. Its
+noise is drawn up front, per patient and tick, from its own random stream: the same
+patient gets the same reading errors under every policy (common random numbers), so
+differences between policies are paired.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, fields
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Protocol, Self
 
@@ -52,6 +55,9 @@ class Log:
     map_true : (n, ticks + 1) true pressure, for plotting only.
     final_damage : (n,) true damage at the end of the follow-up, which sets
         mortality: the outcome, read after the chart ends.
+    act_prob : (n, ticks) probability the controller gave to the action it took at
+        tick j, for off-policy estimates; NaN where it took no decision or does not
+        report one. Only the scripted clinician reports it.
     """
 
     map_obs: np.ndarray
@@ -61,6 +67,7 @@ class Log:
     damage: np.ndarray
     map_true: np.ndarray
     final_damage: np.ndarray
+    act_prob: np.ndarray | None = None
 
     @property
     def n(self) -> int:
@@ -74,13 +81,15 @@ class Log:
 
     def save(self, path: Path, **extra: np.ndarray) -> None:
         """Write the chart, and any `extra` arrays (e.g. the patients), to a .npz file."""
-        np.savez_compressed(path, **asdict(self), **extra)
+        arrays = {f.name: getattr(self, f.name) for f in fields(self)}
+        arrays = {k: v for k, v in arrays.items() if v is not None}
+        np.savez_compressed(path, **arrays, **extra)
 
     @classmethod
     def load(cls, path: Path) -> Self:
         """Read a chart written by `save`; extra arrays are ignored."""
         with np.load(path) as f:
-            return cls(**{field.name: f[field.name] for field in fields(cls)})
+            return cls(**{fl.name: f[fl.name] for fl in fields(cls) if fl.name in f})
 
     def events(self, patient: int) -> list[tuple[float, str, float]]:
         """One patient's chart as a list of (hours, kind, value) rows, as a real
@@ -125,15 +134,22 @@ def simulate(
 ) -> Log:
     """Run every patient for `hours` under `controller` and return the chart.
 
-    `patients` comes from `model.sample_patients`. `seed` drives the charting (noise
-    and timing) and the controller's own randomness. Then a follow-up of `follow_up`
-    hours with no new treatment (running infusions stop) and nothing charted, so
-    the damage that treatment leaves behind (edema) counts in `final_damage`.
+    `patients` comes from `model.sample_patients`. `seed` drives two separate random
+    streams: the charting noise (drawn up front, so the same under every controller)
+    and the controller's own randomness. Then a follow-up of `follow_up` hours with
+    no new treatment (running infusions stop) and nothing charted, so the damage that
+    treatment leaves behind (edema) counts in `final_damage`.
     """
-    rng = np.random.default_rng(seed)
+    chart_seed, controller_seed = np.random.SeedSequence(seed).spawn(2)
     theta = {k: jnp.asarray(v) for k, v in patients["theta"].items()}
     x = jnp.asarray(patients["x0"])
     n, ticks = x.shape[0], int(round(hours / TICK))
+
+    # Charting noise for every patient and tick, whatever the controller does
+    chart_rng = np.random.default_rng(chart_seed)
+    map_noise = MAP_NOISE * chart_rng.standard_normal((n, ticks + 1))
+    gap_jitter = chart_rng.integers(-1, 2, (n, ticks + 1))
+    lact_noise = LACT_NOISE * chart_rng.standard_normal((n, ticks + 1))
     # Empty chart: no readings yet (NaN), zero rates
     log = Log(
         *(np.full((n, ticks + 1), np.nan, np.float32) for _ in range(2)),
@@ -141,14 +157,16 @@ def simulate(
         np.zeros((n, ticks + 1), np.float32),
         np.zeros((n, ticks + 1), np.float32),
         np.zeros(n, np.float32),
+        np.full((n, ticks), np.nan, np.float32),
     )
+    assert log.act_prob is not None
 
     # Charting state, per patient
     next_chart = np.zeros(n, int)  # everyone is charted on admission
     last_lact_order = np.full(n, -(10**6))
     lact_due = np.full(n, -1)  # tick the pending lactate result comes back
     lact_value = np.zeros(n, np.float32)
-    controller.reset(n, rng)
+    controller.reset(n, np.random.default_rng(controller_seed))
 
     for tick in range(ticks + 1):
         # The truth, kept in the log but not shown to the controller
@@ -159,9 +177,9 @@ def simulate(
         # Charting: readings come every 15 minutes after a low value, hourly otherwise.
         # (3 or 12 ticks, give or take one)
         charted = next_chart == tick
-        m = map_true + MAP_NOISE * rng.standard_normal(n)
+        m = map_true + map_noise[:, tick]
         log.map_obs[charted, tick] = m[charted]
-        gap = np.where(m < 65.0, 3, 12) + rng.integers(-1, 2, n)
+        gap = np.where(m < 65.0, 3, 12) + gap_jitter[:, tick]
         next_chart = np.where(charted, tick + np.maximum(gap, 1), next_chart)
 
         # Lactate: ordered every 6 hours, or after 2 hours if the pressure is low.
@@ -170,7 +188,7 @@ def simulate(
         order = charted & ((since >= 72) | ((m < 65.0) & (since >= 24)))
         last_lact_order[order] = tick
         lact_due[order] = tick + LACT_DELAY
-        lact_value[order] = xn[order, 4] + LACT_NOISE * rng.standard_normal(order.sum())
+        lact_value[order] = xn[order, 4] + lact_noise[order, tick]
         back = lact_due == tick
         log.lact_obs[back, tick] = lact_value[back]
         if tick == 0:  # admission lactate is available at once
@@ -184,6 +202,9 @@ def simulate(
         # Act on the chart so far, then integrate the patients over the tick
         fluid, vaso = controller.act(tick, log, charted)
         log.fluid_rate[:, tick], log.vaso_rate[:, tick] = fluid, vaso
+        prob = getattr(controller, "act_prob", None)
+        if prob is not None:
+            log.act_prob[:, tick] = prob
         u = jnp.stack([jnp.asarray(fluid), jnp.asarray(vaso)], axis=1)
         x = model.batched_step(x, u, tick * TICK, theta)
 
@@ -215,6 +236,11 @@ class Clinician:
     target (60 to 70 mmHg), the bolus limit (1 to 4) and how promptly they react are
     drawn per patient. With probability `eps` the clinician takes a random action
     instead. Both sources of variety are what lets a learner compare treatments.
+
+    After each tick, `act_prob` holds the probability of the action it took at each
+    charted patient (NaN elsewhere): the behavior policy that importance-sampling
+    estimates need, exact rather than estimated. An action is a bolus or not and the
+    new vasopressor rate.
     """
 
     def __init__(self, eps: float = 0.2) -> None:
@@ -238,6 +264,7 @@ class Clinician:
 
     def act(self, tick: int, log: Log, charted: np.ndarray) -> Rates:
         m = log.map_obs[:, tick]
+        self.act_prob = np.full(self.n, np.nan, np.float32)
         for i in np.flatnonzero(charted):
             # Read the response to the last bolus at the first chart after it ended.
             if self.awaiting[i] and self.bolus_left[i] == 0:
@@ -246,17 +273,16 @@ class Clinician:
 
             # Boluses started in the last 3 hours (36 ticks)
             recent = sum(1 for s in self.bolus_starts[i] if tick - s < 36)
-            can_bolus = self.bolus_left[i] == 0
+            can_bolus = bool(self.bolus_left[i] == 0)
+            responsive = can_bolus and self.last_response[i] >= 3.0
+            fluid_ok = responsive and recent < self.bolus_limit[i]
+            dist = self._action_dist(int(i), float(m[i]), can_bolus, fluid_ok)
             bolus, dv = False, 0.0
 
             # Below target: a bolus if fluid still helps, else more vasopressor;
             # far below, more vasopressor as well. Well above: wean, half the time.
             if m[i] < self.target[i] and self.rng.random() < self.prompt[i]:
-                if (
-                    can_bolus
-                    and self.last_response[i] >= 3.0
-                    and recent < self.bolus_limit[i]
-                ):
+                if fluid_ok:
                     bolus = True
                 else:
                     dv += VASO_STEP
@@ -281,13 +307,59 @@ class Clinician:
                 self.pre_bolus_map[i] = m[i]
                 self.awaiting[i] = True
             # Stay on the VASO_STEP grid: float32 sums drift (1e-8 left after weaning)
-            vaso = np.round((self.vaso[i] + dv) / VASO_STEP) * VASO_STEP
-            self.vaso[i] = np.clip(vaso, 0.0, VASO_MAX)
+            steps = self._vaso_steps(self.vaso[i], dv)
+            self.act_prob[i] = dist[(bool(bolus), steps)]
+            self.vaso[i] = steps * VASO_STEP
 
         # A running bolus delivers BOLUS_VOLUME evenly over BOLUS_TICKS ticks
         fluid = np.where(self.bolus_left > 0, BOLUS_VOLUME / (BOLUS_TICKS * TICK), 0.0)
         self.bolus_left = np.maximum(self.bolus_left - 1, 0)
         return fluid.astype(np.float32), self.vaso.copy()
+
+    def _action_dist(
+        self, i: int, m: float, can_bolus: bool, fluid_ok: bool
+    ) -> dict[tuple[bool, int], float]:
+        """Probability of each action at a charted patient, before drawing one.
+
+        Mirrors `act`: (bolus, new vasopressor rate in VASO_STEP units) -> probability.
+        """
+        dist: dict[tuple[bool, int], float] = {}
+
+        def add(bolus: bool, dv: float, p: float) -> None:
+            key = (bolus, self._vaso_steps(self.vaso[i], dv))
+            dist[key] = dist.get(key, 0.0) + p
+
+        # The protocol, taken with probability 1 - eps
+        far = VASO_STEP if m < self.target[i] - 10.0 else 0.0
+        keep = 1.0 - self.eps
+        if m < self.target[i]:
+            p = self.prompt[i]
+            if fluid_ok:
+                add(True, far, keep * p)
+            else:
+                add(False, VASO_STEP + far, keep * p)
+            add(False, 0.0, keep * (1.0 - p))
+        elif m > self.target[i] + 10.0 and self.vaso[i] > 0:
+            add(False, -VASO_STEP, keep * 0.5)
+            add(False, 0.0, keep * 0.5)
+        else:
+            add(False, 0.0, keep)
+
+        # A random action instead: nothing, a bolus (if none is running), up or down
+        for bolus, dv in (
+            (False, 0.0),
+            (can_bolus, 0.0),
+            (False, VASO_STEP),
+            (False, -VASO_STEP),
+        ):
+            add(bolus, dv, self.eps / 4)
+        return dist
+
+    @staticmethod
+    def _vaso_steps(vaso: float, dv: float) -> int:
+        """New vasopressor rate after a change of `dv`, in whole VASO_STEPs within limits."""
+        steps = int(np.round((vaso + dv) / VASO_STEP))
+        return int(np.clip(steps, 0, round(VASO_MAX / VASO_STEP)))
 
 
 class GridPolicy:

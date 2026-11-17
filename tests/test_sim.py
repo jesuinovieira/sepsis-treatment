@@ -1,7 +1,9 @@
 """The simulator runs end to end; fluid is conserved and its harm settles; fluid levels
 count boluses where they start; rewards add up to the damage that sets mortality."""
 
+import copy
 import json
+import os
 import subprocess
 import sys
 
@@ -16,9 +18,20 @@ from sepsis.sim.model import BOLUS_VOLUME
 
 def test_run_sim_smoke(tmp_path):
     cmd = [sys.executable, "scripts/run_sim.py", "--config", "baseline"]
-    cmd += ["--train", "20", "--test", "10", "--out", str(tmp_path)]
-    subprocess.run(cmd, cwd=paths.REPO_ROOT, check=True, capture_output=True)
-    rows = json.loads((tmp_path / "results.json").read_text())["rows"]
+    cmd += [
+        "--train",
+        "20",
+        "--ope",
+        "10",
+        "--test",
+        "10",
+        "--out",
+        str(tmp_path / "run"),
+    ]
+    env = {**os.environ, "SEPSIS_SIM_CACHE": str(tmp_path / "cache")}
+    subprocess.run(cmd, cwd=paths.REPO_ROOT, check=True, capture_output=True, env=env)
+    lines = (tmp_path / "run" / "results.jsonl").read_text().splitlines()
+    rows = [json.loads(line) for line in lines]
     assert [r["policy"] for r in rows][:2] == ["no treatment", "clinician (as logged)"]
     assert len(rows) == 4
     assert all(0.0 <= r["mortality"] <= 1.0 for r in rows)
@@ -126,3 +139,56 @@ def test_log_save_and_load(tmp_path):
         "final_damage",
     ):
         assert np.array_equal(getattr(log, field), getattr(back, field), equal_nan=True)
+
+
+def test_every_policy_sees_the_same_reading_errors():
+    patients = model.sample_patients(40, seed=3)
+    a = sim.simulate(patients, sim.Clinician(eps=0.2), hours=12, seed=9)
+    b = sim.simulate(patients, sim.Clinician(eps=0.0), hours=12, seed=9)
+    both = ~np.isnan(a.map_obs) & ~np.isnan(b.map_obs)
+    assert both.sum() > 100
+    errors_a = (a.map_obs - a.map_true)[both]
+    errors_b = (b.map_obs - b.map_true)[both]
+    np.testing.assert_allclose(errors_a, errors_b, atol=1e-4)
+
+
+def test_clinician_probabilities_match_its_choices():
+    clinician = sim.Clinician(eps=0.2)
+    clinician.reset(1, np.random.default_rng(0))
+    clinician.target[:], clinician.prompt[:], clinician.bolus_limit[:] = 65.0, 0.7, 2
+    clinician.vaso[:], clinician.last_response[:] = 0.1, 5.0
+    obs = np.full((1, 2), 50.0, np.float32)  # far below target, fluid still helps
+    zeros = np.zeros((1, 1), np.float32)
+    log = sim.Log(obs, obs, zeros, zeros, obs * 0, obs * 0, np.zeros(1, np.float32))
+    dist = clinician._action_dist(0, 50.0, True, True)
+    assert abs(sum(dist.values()) - 1.0) < 1e-9
+
+    counts: dict[tuple[bool, int], int] = {}
+    draws = 4000
+    for k in range(draws):
+        c = copy.deepcopy(clinician)
+        c.rng = np.random.default_rng(k)
+        _, vaso = c.act(0, log, np.array([True]))
+        key = (bool(c.bolus_starts[0]), int(round(vaso[0] / sim.VASO_STEP)))
+        assert c.act_prob[0] == np.float32(dist[key])
+        counts[key] = counts.get(key, 0) + 1
+    for key, p in dist.items():
+        assert (
+            abs(counts.get(key, 0) / draws - p)
+            < 4 * np.sqrt(p * (1 - p) / draws) + 1e-3
+        )
+
+
+def test_logs_record_the_clinician_probabilities():
+    log = sim.simulate(
+        model.sample_patients(20, seed=4), sim.Clinician(), hours=6, seed=5
+    )
+    assert log.act_prob is not None
+    decided = ~np.isnan(log.act_prob)
+    assert decided.sum() > 20
+    assert ((log.act_prob[decided] > 0) & (log.act_prob[decided] <= 1)).all()
+    assert np.isnan(
+        sim.simulate(
+            model.sample_patients(5, seed=4), sim.NoTreatment(), hours=2
+        ).act_prob
+    ).all()

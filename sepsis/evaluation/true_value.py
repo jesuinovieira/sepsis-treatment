@@ -19,11 +19,16 @@ def score(
 
     Means over patients: damage after the follow-up (with its standard error),
     mortality from it, mortality had it been read at the end of the window, total
-    fluid (L), and the vasopressor rate averaged over time.
+    fluid (L), the vasopressor rate averaged over time and its peak, and the hours
+    the true pressure spent below 65 mmHg.
     """
-    log = sim.simulate(
-        patients, controller, hours=hours, seed=seed, follow_up=follow_up
+    return summarise(
+        sim.simulate(patients, controller, hours=hours, seed=seed, follow_up=follow_up)
     )
+
+
+def summarise(log: sim.Log) -> dict[str, float]:
+    """The metrics of `score`, from a chart already simulated."""
     d = log.final_damage
     return {
         "damage": float(d.mean()),
@@ -32,4 +37,8 @@ def score(
         "mortality_window": float(model.mortality(log.damage[:, -1]).mean()),
         "fluid_l": float(log.fluid_rate.sum(axis=1).mean() * model.TICK),
         "vaso_mean": float(log.vaso_rate.mean()),
+        "vaso_peak": float(log.vaso_rate.max(axis=1).mean()),
+        "hypo_hours": float(
+            (log.map_true[:, 1:] < 65.0).sum(axis=1).mean() * model.TICK
+        ),
     }
