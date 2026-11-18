@@ -1,12 +1,12 @@
 """Run a config of policies over seeds in the simulator, with the shared harness.
 
-    uv run python scripts/run_sim.py --config baseline                 # here (laptop or node)
-    uv run python scripts/run_sim.py --config sweep --seeds $(seq 0 19) --slurm
+    uv run python scripts/sim/01_run.py --config baseline                 # here (laptop or node)
+    uv run python scripts/sim/01_run.py --config sweep --seeds $(seq 0 19) --slurm
 
 Each seed's patients and clinician logs are simulated once and cached (see
 sepsis/evaluation/harness.py); later runs, yours or a teammate's, reuse them. Results go
 to outputs/sim/runs/<date>-<name>-<id>/results.jsonl, one row per seed and policy; load
-every run with sepsis.evaluation.results.load() or summarise with scripts/sim_report.py.
+every run with sepsis.evaluation.results.load() or summarise with scripts/sim/02_report.py.
 With --slurm, the same command is submitted as a CPU job (log in tmp/slurm-<id>.out).
 """
 
@@ -78,7 +78,7 @@ def submit(args: argparse.Namespace) -> None:
         if flag in argv:
             i = argv.index(flag)
             del argv[i : i + 2]
-    command = f"cd {shlex.quote(str(paths.REPO_ROOT))} && uv run python scripts/run_sim.py {shlex.join(argv)}"
+    command = f"cd {shlex.quote(str(paths.REPO_ROOT))} && uv run python scripts/sim/01_run.py {shlex.join(argv)}"
     name = args.name or Path(args.config).stem
     sbatch = [
         "sbatch",

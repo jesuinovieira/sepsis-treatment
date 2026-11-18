@@ -1,5 +1,5 @@
 # Q1: both alignments at 4, 2 and 1 h, 4 h without the support constraint, and 4 h
-# discounted (0.99/h) as a check. Run: uv run python scripts/run_sim.py --config sweep --seeds $(seq 0 19) --slurm
+# discounted (0.99/h) as a check. Run: uv run python scripts/sim/01_run.py --config sweep --seeds $(seq 0 19) --slurm
 data:
   train: 3000
   ope: 1000

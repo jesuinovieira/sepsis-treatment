@@ -47,11 +47,11 @@ and commit the updated `uv.lock`. On Linux, PyPI torch bundles CUDA 13, which ne
 Then, in pipeline order:
 
 ```bash
-uv run python scripts/00_download_demo.py  --data demo   # open demo into data/demo/raw/
-uv run python scripts/01_build_db.py       --data demo   # DuckDB + mimic-code concepts
-uv run python scripts/02_extract_cohort.py --data demo
-uv run python scripts/03_build_facts.py    --data demo
-uv run python scripts/04_build_variant.py  --data demo --variant default
+uv run python scripts/mimic/00_download_demo.py  --data demo   # open demo into data/demo/raw/
+uv run python scripts/mimic/01_build_db.py       --data demo   # DuckDB + mimic-code concepts
+uv run python scripts/mimic/02_extract_cohort.py --data demo
+uv run python scripts/mimic/03_build_facts.py    --data demo
+uv run python scripts/mimic/04_build_variant.py  --data demo --variant default
 uv run pytest
 ```
 
@@ -84,7 +84,8 @@ sepsis/            the package, grouped by role in the problem
   dynamics/        patient models: ehr2path/ (extraction, Unsloth-free port, paper-metric check), later others
   policies/        AI Clinician baseline (FQI + CQL, behavior policy), later MPC
   evaluation/      off-policy estimates, comparisons, figures (not started)
-scripts/           numbered CLI entry points, all take --data demo|full
+scripts/mimic/     numbered MIMIC-IV pipeline, each takes --data demo|full
+scripts/sim/       numbered simulator steps: run policies over seeds, report, site data
 configs/           YAML; configs/data/{demo,full}.yaml (the facts), configs/variants/<name>.yaml (one learning problem each)
 tests/             pytest, demo or synthetic data only
 third_party/       git submodules: EHR2Path, SepsisAgent, mimic-code

@@ -17,7 +17,7 @@ from sepsis.sim.model import BOLUS_VOLUME
 
 
 def test_run_sim_smoke(tmp_path):
-    cmd = [sys.executable, "scripts/run_sim.py", "--config", "baseline"]
+    cmd = [sys.executable, "scripts/sim/01_run.py", "--config", "baseline"]
     cmd += [
         "--train",
         "20",

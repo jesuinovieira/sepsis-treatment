@@ -1,6 +1,6 @@
 # First event-step variant (2026-11-08): a step whenever something prompted a decision,
 # over the stay from shortly before sepsis onset. For modelling the physician's decision
-# process; see docs/pipeline.md. Build: python scripts/04_build_variant.py --data demo --variant event
+# process; see docs/pipeline.md. Build: python scripts/mimic/04_build_variant.py --data demo --variant event
 name: event
 window:
   start_hours: -6                   # a little before onset; the pre-sepsis ICU time is a different phase

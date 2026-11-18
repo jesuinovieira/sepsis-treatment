@@ -51,9 +51,9 @@ ever present on the cluster and the demo is the only data on laptops.
 
 ## Repo conventions
 
-- **Layout.** One installable package `sepsis/`, subpackages by role (table above). Thin CLI entry points in `scripts/`,
-  numbered in pipeline order. Configs in `configs/` as YAML. Nothing hardcoded in scripts.
-- **Demo first.** Every script takes `--data demo|full` and must run end to end on the demo.
+- **Layout.** One installable package `sepsis/`, subpackages by role (table above). Thin CLI entry points in `scripts/mimic/`
+  and `scripts/sim/`, numbered in pipeline order. Configs in `configs/` as YAML. Nothing hardcoded in scripts.
+- **Demo first.** Every MIMIC-IV script takes `--data demo|full` and must run end to end on the demo.
   Develop and test on demo. The demo is small, so a "no crash on demo" test is cheap; write it.
 - **Shared schema.** Column names and dtypes for the tuple file live in
   `sepsis/mdp/schema.py`. Workstreams 2 and 3 consume that file; change it only with the

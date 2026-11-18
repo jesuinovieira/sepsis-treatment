@@ -1,5 +1,5 @@
 """Build the shared facts: every reading and every interval record of the cohort stays.
-Usage: python scripts/03_build_facts.py --data demo"""
+Usage: python scripts/mimic/03_build_facts.py --data demo"""
 
 from __future__ import annotations
 

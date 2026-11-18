@@ -56,7 +56,7 @@ def test_short_hash_ignores_key_order():
 def test_data_manifest_on_demo_is_stable():
     if not (paths.processed_dir("demo") / "readings.parquet").is_file():
         pytest.skip(
-            "demo shared layer not built; run scripts/01 to 03 with --data demo"
+            "demo shared layer not built; run scripts/mimic/01 to 03 with --data demo"
         )
     cfg = config.load_data_config("demo")
     m1 = manifest.data_manifest("demo", cfg)

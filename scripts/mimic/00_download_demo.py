@@ -1,6 +1,6 @@
 """Download the open MIMIC-IV Clinical Database Demo into data/demo/raw/.
 
-Usage: python scripts/00_download_demo.py --data demo
+Usage: python scripts/mimic/00_download_demo.py --data demo
 
 Only the demo is ever downloaded by a script. The credentialed data is fetched
 by a human, on the cluster, with their own PhysioNet login (see data/README.md).

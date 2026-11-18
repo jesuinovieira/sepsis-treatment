@@ -46,7 +46,7 @@ makes our cohort comparable to published work. It is pinned as a submodule under
 
 ## 2. The database we build
 
-`scripts/01_build_db.py` loads every raw CSV into one DuckDB file,
+`scripts/mimic/01_build_db.py` loads every raw CSV into one DuckDB file,
 `processed_dir(mode) / "mimic.duckdb"`, and runs all mimic-code concepts. Three schemas:
 
 | Schema | Contents | Demo |
@@ -100,7 +100,7 @@ decision is logged. The alternative is the time the SOFA criterion was met.
 
 ## 4. The cohort and its filters
 
-`scripts/02_extract_cohort.py` applies these in order. Thresholds are under `cohort:` in
+`scripts/mimic/02_extract_cohort.py` applies these in order. Thresholds are under `cohort:` in
 `configs/data/<mode>.yaml`. Counts are for the demo.
 
 | # | Filter | Why | Demo |

@@ -1,7 +1,7 @@
 """Write the data behind the team site's Explorer page: a few patients, one seed.
 
-    uv run python scripts/build_explorer.py --sweep outputs/sim/runs/<run>
-    uv run python scripts/build_explorer.py --slurm ...      # same, as a CPU job
+    uv run python scripts/sim/03_build_explorer.py --sweep outputs/sim/runs/<run>
+    uv run python scripts/sim/03_build_explorer.py --slurm ...      # same, as a CPU job
 
 Like Pierre-Luc's explorer.html: eight test patients of one seed, from the mildest to
 the sickest course under the clinician, each under the clinician and the policies
@@ -17,6 +17,7 @@ import datetime
 import json
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -52,8 +53,8 @@ def main() -> None:
     p.add_argument("--slurm", action="store_true", help="submit as a CPU job")
     args = p.parse_args()
     if args.slurm:
-        argv = [a for a in __import__("sys").argv[1:] if a != "--slurm"]
-        cmd = f"cd {shlex.quote(str(paths.REPO_ROOT))} && uv run python scripts/build_explorer.py {shlex.join(argv)}"
+        argv = [a for a in sys.argv[1:] if a != "--slurm"]
+        cmd = f"cd {shlex.quote(str(paths.REPO_ROOT))} && uv run python scripts/sim/03_build_explorer.py {shlex.join(argv)}"
         out = subprocess.run(
             [
                 "sbatch",

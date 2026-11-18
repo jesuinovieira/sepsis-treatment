@@ -1,7 +1,7 @@
 # The variant that reproduces the pipeline as it was before variants existed (2026-11-05):
 # the AI Clinician's 72 h window, hourly steps, the 46 draft features (docs/data_choices.md
 # B5), the paper's 5 x 5 action grid, +1 / -1 reward. The facts hold more; a variant selects.
-# Build: python scripts/04_build_variant.py --data demo --variant default
+# Build: python scripts/mimic/04_build_variant.py --data demo --variant default
 name: default
 window:
   # The part of the stay a trajectory uses, in hours since sepsis onset. null = whole stay.

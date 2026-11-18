@@ -34,11 +34,11 @@ flowchart LR
 ## Run it on the demo
 
 ```
-uv run python scripts/00_download_demo.py  --data demo
-uv run python scripts/01_build_db.py       --data demo
-uv run python scripts/02_extract_cohort.py --data demo
-uv run python scripts/03_build_facts.py    --data demo
-uv run python scripts/04_build_variant.py  --data demo --variant default
+uv run python scripts/mimic/00_download_demo.py  --data demo
+uv run python scripts/mimic/01_build_db.py       --data demo
+uv run python scripts/mimic/02_extract_cohort.py --data demo
+uv run python scripts/mimic/03_build_facts.py    --data demo
+uv run python scripts/mimic/04_build_variant.py  --data demo --variant default
 uv run pytest
 ```
 
@@ -49,7 +49,7 @@ Step 04 also reads `configs/variants/<name>.yaml`.
 
 | # | Step | What it does | Code |
 |---|---|---|---|
-| 00 | Download | Gets the public demo and checks the tables we need are there. For the real data a human copies it to the cluster. | `scripts/00_download_demo.py` |
+| 00 | Download | Gets the public demo and checks the tables we need are there. For the real data a human copies it to the cluster. | `scripts/mimic/00_download_demo.py` |
 | 01 | Database | Loads every CSV into one DuckDB file and runs the mimic-code recipes, the community's standard way of turning raw charting into clean tables. | `data/build_db.py` |
 | 02 | Cohort | Picks the patients: adults with Sepsis-3 sepsis, first ICU stay, onset no more than 24 h before ICU admission. The whole stay is kept; the time of a comfort-care order is recorded so a variant can decide what to do with it. | `data/cohort.py` |
 | 03 | Facts | Every measurement with its timestamp (`readings.parquet`) and every infusion or status record with its start and end (`intervals.parquet`), over the whole ICU stay plus 48 h before admission. Impossible readings are dropped here. | `data/facts.py` |

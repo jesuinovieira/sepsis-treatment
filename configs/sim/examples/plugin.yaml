@@ -1,6 +1,6 @@
 # How to add your own policy: write a module that registers it (see
 # sepsis/evaluation/example_plugin.py), list the module under plugins:, then use its name.
-# Run: uv run python scripts/run_sim.py --config configs/sim/examples/plugin.yaml --train 200 --ope 50 --test 100
+# Run: uv run python scripts/sim/01_run.py --config configs/sim/examples/plugin.yaml --train 200 --ope 50 --test 100
 data: {train: 3000, ope: 1000, test: 1000, clinician_eps: 0.2, episode_hours: 48, follow_up_hours: 120}
 seeds: [0]
 plugins: [sepsis.evaluation.example_plugin]

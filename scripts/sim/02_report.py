@@ -1,9 +1,9 @@
 """Summarise harness runs: mortality per policy across seeds, paired differences, and
 the standard figures.
 
-    uv run python scripts/sim_report.py                       # every run
-    uv run python scripts/sim_report.py --runs 2026-11-17-sweep-*
-    uv run python scripts/sim_report.py --reference "clinician (as logged)" --estimate wis
+    uv run python scripts/sim/02_report.py                       # every run
+    uv run python scripts/sim/02_report.py --runs 2026-11-17-sweep-*
+    uv run python scripts/sim/02_report.py --reference "clinician (as logged)" --estimate wis
 
 Figures go to outputs/sim/figures/ (or --out).
 """

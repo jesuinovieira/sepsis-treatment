@@ -1,4 +1,4 @@
-"""Extract the Sepsis-3 cohort. Usage: python scripts/02_extract_cohort.py --data demo"""
+"""Extract the Sepsis-3 cohort. Usage: python scripts/mimic/02_extract_cohort.py --data demo"""
 
 from __future__ import annotations
 
