@@ -3,7 +3,7 @@
     uv run python scripts/sim/03_build_explorer.py --sweep outputs/sim/runs/<run>
     uv run python scripts/sim/03_build_explorer.py --slurm ...      # same, as a CPU job
 
-Like Pierre-Luc's explorer.html: eight test patients of one seed, from the mildest to
+Eight test patients of one seed, from the mildest to
 the sickest course under the clinician, each under the clinician and the policies
 below; what the 4/2/1-h tables read from the clinician's chart; and, from `--sweep`
 (a harness run folder or the older results.json folder), each policy's outcome on

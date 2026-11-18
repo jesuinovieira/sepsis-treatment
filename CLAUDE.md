@@ -20,7 +20,7 @@ Do not restructure another workstream's package.
 | `sepsis/dynamics/` | patient models: EHR2Path extraction and port, later others | 3, colleague |
 | `sepsis/policies/` | AI Clinician baseline (FQI + CQL, behavior policy), later MPC | 2, colleague |
 | `sepsis/evaluation/` | off-policy estimates, comparisons, figures | shared, not started |
-| `sepsis/sim/` | Pierre-Luc's simulator: patient model (ground truth), scripted clinician, charting, binning | JV |
+| `sepsis/sim/` | Simulator: patient model (ground truth), scripted clinician, charting, binning | JV |
 
 ## Data access rules (non-negotiable)
 
