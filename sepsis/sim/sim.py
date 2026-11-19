@@ -2,8 +2,9 @@
 
 The loop advances all patients in 5-minute ticks. At each tick it
 
-1. charts a blood pressure for the patients who are due (more often when the last
-   reading was low) and returns lactate results that were ordered 30 minutes ago;
+1. charts a blood pressure for the patients who are due (hourly, sometimes rechecked
+   after 15 minutes when the last reading was low) and returns lactate results that
+   were ordered 30 minutes ago;
 2. asks the controller for the fluid and vasopressor rates to hold over the tick;
 3. integrates the patient model.
 
@@ -32,6 +33,11 @@ from .model import BOLUS_TICKS, BOLUS_VOLUME, TICK
 MAP_NOISE = 3.0  # mmHg, measurement noise
 LACT_NOISE = 0.2  # mmol/L
 LACT_DELAY = 6  # ticks between ordering a lactate and seeing the result
+# MIMIC-IV septic shock: after a MAP below 65 the next one comes within 15 minutes about
+# a third of the time, else at the next hourly reading; lactate is repeated about every
+# 3 h while above 2 mmol/L and every 5 to 6 h otherwise
+RECHECK_LOW = 0.35  # chance a low pressure is rechecked after 15 minutes
+LACT_EVERY, LACT_EVERY_HIGH, LACT_EVERY_LOW_MAP = 72, 36, 24  # ticks between orders
 
 # Treatment
 VASO_STEP = 0.05  # change of the vasopressor rate per clinician decision
@@ -150,6 +156,7 @@ def simulate(
     map_noise = MAP_NOISE * chart_rng.standard_normal((n, ticks + 1))
     gap_jitter = chart_rng.integers(-1, 2, (n, ticks + 1))
     lact_noise = LACT_NOISE * chart_rng.standard_normal((n, ticks + 1))
+    recheck = chart_rng.random((n, ticks + 1)) < RECHECK_LOW
     # Empty chart: no readings yet (NaN), zero rates
     log = Log(
         *(np.full((n, ticks + 1), np.nan, np.float32) for _ in range(2)),
@@ -166,6 +173,7 @@ def simulate(
     last_lact_order = np.full(n, -(10**6))
     lact_due = np.full(n, -1)  # tick the pending lactate result comes back
     lact_value = np.zeros(n, np.float32)
+    lact_known = np.zeros(n, np.float32)  # last lactate result on the chart
     controller.reset(n, np.random.default_rng(controller_seed))
 
     for tick in range(ticks + 1):
@@ -174,25 +182,32 @@ def simulate(
         map_true = np.asarray(model.batched_map(x, theta))
         log.map_true[:, tick], log.damage[:, tick] = map_true, xn[:, 5]
 
-        # Charting: readings come every 15 minutes after a low value, hourly otherwise.
-        # (3 or 12 ticks, give or take one)
+        # Charting: readings come hourly; a low one is sometimes rechecked after 15
+        # minutes. (3 or 12 ticks, give or take one)
         charted = next_chart == tick
         m = map_true + map_noise[:, tick]
         log.map_obs[charted, tick] = m[charted]
-        gap = np.where(m < 65.0, 3, 12) + gap_jitter[:, tick]
+        gap = np.where((m < 65.0) & recheck[:, tick], 3, 12) + gap_jitter[:, tick]
         next_chart = np.where(charted, tick + np.maximum(gap, 1), next_chart)
 
-        # Lactate: ordered every 6 hours, or after 2 hours if the pressure is low.
-        # The value is drawn when ordered and charted LACT_DELAY ticks later.
+        # Lactate: ordered every 6 hours, every 3 hours while the last result was above
+        # 2 mmol/L, or after 2 hours if the pressure is low. The value is drawn when
+        # ordered and charted LACT_DELAY ticks later.
         since = tick - last_lact_order
-        order = charted & ((since >= 72) | ((m < 65.0) & (since >= 24)))
+        order = charted & (
+            (since >= LACT_EVERY)
+            | ((lact_known > 2.0) & (since >= LACT_EVERY_HIGH))
+            | ((m < 65.0) & (since >= LACT_EVERY_LOW_MAP))
+        )
         last_lact_order[order] = tick
         lact_due[order] = tick + LACT_DELAY
         lact_value[order] = xn[order, 4] + lact_noise[order, tick]
         back = lact_due == tick
         log.lact_obs[back, tick] = lact_value[back]
+        lact_known[back] = lact_value[back]
         if tick == 0:  # admission lactate is available at once
             log.lact_obs[:, 0] = lact_value
+            lact_known[:] = lact_value
             lact_due[:] = -1
 
         # The last column is the final state; no action is taken from it
