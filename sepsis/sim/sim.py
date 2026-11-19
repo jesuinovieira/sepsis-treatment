@@ -2,8 +2,8 @@
 
 The loop advances all patients in 5-minute ticks. At each tick it
 
-1. charts a blood pressure for the patients who are due (hourly, sometimes rechecked
-   after 15 minutes when the last reading was low) and returns lactate results that
+1. charts a blood pressure for the patients who are due (hourly, more often for some
+   patients, sometimes rechecked after 15 minutes when the last reading was low) and returns lactate results that
    were ordered 30 minutes ago;
 2. asks the controller for the fluid and vasopressor rates to hold over the tick;
 3. integrates the patient model.
@@ -37,6 +37,10 @@ LACT_DELAY = 6  # ticks between ordering a lactate and seeing the result
 # a third of the time, else at the next hourly reading; lactate is repeated about every
 # 3 h while above 2 mmol/L and every 5 to 6 h otherwise
 RECHECK_LOW = 0.35  # chance a low pressure is rechecked after 15 minutes
+# Some patients are charted much more often (MIMIC: 55 MAP readings in 48 h at the median,
+# 83 at the 90th percentile; a quarter of the gaps after a normal reading are 20 min or
+# less). Each patient's chance of a 30-min gap after a normal reading is U(0, 1) squared.
+DENSE_GAP = 6  # ticks
 LACT_EVERY, LACT_EVERY_HIGH, LACT_EVERY_LOW_MAP = 72, 36, 24  # ticks between orders
 
 # Treatment
@@ -161,6 +165,8 @@ def simulate(
     gap_jitter = chart_rng.integers(-1, 2, (n, ticks + 1))
     lact_noise = LACT_NOISE * chart_rng.standard_normal((n, ticks + 1))
     recheck = chart_rng.random((n, ticks + 1)) < RECHECK_LOW
+    dense = chart_rng.random(n) ** 2  # per patient: chance of a 30-min gap
+    sooner = chart_rng.random((n, ticks + 1)) < dense[:, None]
     # Empty chart: no readings yet (NaN), zero rates
     log = Log(
         *(np.full((n, ticks + 1), np.nan, np.float32) for _ in range(2)),
@@ -186,12 +192,14 @@ def simulate(
         map_true = np.asarray(model.batched_map(x, theta))
         log.map_true[:, tick], log.damage[:, tick] = map_true, xn[:, 5]
 
-        # Charting: readings come hourly; a low one is sometimes rechecked after 15
-        # minutes. (3 or 12 ticks, give or take one)
+        # Charting: readings come hourly, or after 30 minutes for patients charted more
+        # often; a low one is sometimes rechecked after 15 minutes. (3, 6 or 12 ticks,
+        # give or take one)
         charted = next_chart == tick
         m = map_true + map_noise[:, tick]
         log.map_obs[charted, tick] = m[charted]
-        gap = np.where((m < 65.0) & recheck[:, tick], 3, 12) + gap_jitter[:, tick]
+        gap = np.where((m >= 65.0) & sooner[:, tick], DENSE_GAP, 12)
+        gap = np.where((m < 65.0) & recheck[:, tick], 3, gap) + gap_jitter[:, tick]
         next_chart = np.where(charted, tick + np.maximum(gap, 1), next_chart)
 
         # Lactate: ordered every 6 hours, every 3 hours while the last result was above
