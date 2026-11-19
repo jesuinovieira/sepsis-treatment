@@ -333,7 +333,7 @@ def run_seed(
             "kind": entry["policy"],
             **params,
         }
-        row |= true_value.summarise(log)
+        row |= true_value.summarise(log, data.test)
         row |= getattr(controller, "info", {})
         for est in cfg.get("estimators", []):
             est_params = {k: v for k, v in est.items() if k != "estimator"}

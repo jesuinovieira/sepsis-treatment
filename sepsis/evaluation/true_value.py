@@ -23,13 +23,32 @@ def score(
     the true pressure spent below 65 mmHg.
     """
     return summarise(
-        sim.simulate(patients, controller, hours=hours, seed=seed, follow_up=follow_up)
+        sim.simulate(patients, controller, hours=hours, seed=seed, follow_up=follow_up),
+        patients,
     )
 
 
-def summarise(log: sim.Log) -> dict[str, float]:
-    """The metrics of `score`, from a chart already simulated."""
+# Patient groups from the hidden parameters, split at the middle of each range: how much
+# fluid raises the pressure, when antibiotics take effect, how ill on admission
+GROUPS = {
+    "fluid_responsive": lambda p: p["theta"]["a_v"] >= 13.0,
+    "fluid_unresponsive": lambda p: p["theta"]["a_v"] < 13.0,
+    "early_antibiotics": lambda p: p["theta"]["t_abx"] < 6.0,
+    "late_antibiotics": lambda p: p["theta"]["t_abx"] >= 6.0,
+    "milder": lambda p: p["x0"][:, 3] < 0.425,
+    "sicker": lambda p: p["x0"][:, 3] >= 0.425,
+}
+
+
+def summarise(log: sim.Log, patients: model.Patients | None = None) -> dict[str, float]:
+    """The metrics of `score`, from a chart already simulated. With `patients`, also
+    the mortality within each of GROUPS (`mortality_<group>`)."""
     d = log.final_damage
+    groups = {}
+    if patients is not None:
+        for name, member in GROUPS.items():
+            m = np.asarray(member(patients))
+            groups[f"mortality_{name}"] = float(model.mortality(d[m]).mean())
     return {
         "damage": float(d.mean()),
         "damage_se": float(d.std() / np.sqrt(d.size)),
@@ -41,4 +60,4 @@ def summarise(log: sim.Log) -> dict[str, float]:
         "hypo_hours": float(
             (log.map_true[:, 1:] < 65.0).sum(axis=1).mean() * model.TICK
         ),
-    }
+    } | groups
