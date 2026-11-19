@@ -33,6 +33,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
+import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -898,6 +901,35 @@ def _json(obj):
     return obj
 
 
+def submit() -> None:
+    """Run this command, without --slurm, as a CPU job; wait, then print what it printed."""
+    argv = [a for a in sys.argv[1:] if a != "--slurm"]
+    script = Path(__file__).resolve().relative_to(paths.REPO_ROOT)
+    command = f"cd {shlex.quote(str(paths.REPO_ROOT))} && uv run python {script} {shlex.join(argv)}"
+    log_dir = paths.REPO_ROOT / "tmp"
+    log_dir.mkdir(exist_ok=True)
+    out = subprocess.run(
+        [
+            "sbatch",
+            "--parsable",
+            "--wait",
+            "--partition=long-cpu",
+            "--cpus-per-task=4",
+            "--mem=32G",
+            "--time=1:00:00",
+            "--job-name=practice-stats",
+            f"--output={log_dir / 'slurm-%j.out'}",
+            f"--wrap={command}",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    job = out.stdout.strip().split(";")[0]
+    log = log_dir / f"slurm-{job}.out"
+    print(log.read_text() if log.exists() else out.stderr)
+    print(f"job {job}, exit {out.returncode}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--data", choices=["demo", "full", "sim"], required=True)
@@ -910,7 +942,15 @@ def main() -> None:
         default="all",
         help="MIMIC-IV: all stays, those given a vasopressor in 48 h, or septic shock (no CVICU)",
     )
+    p.add_argument(
+        "--slurm",
+        action="store_true",
+        help="run as a CPU job (waits for it, then prints its log): not on the login node",
+    )
     args = p.parse_args()
+    if args.slurm:
+        submit()
+        return
 
     sim_dir = paths.OUTPUTS_ROOT / "sim" / "practice"
     tag = f"eps{args.eps}"
