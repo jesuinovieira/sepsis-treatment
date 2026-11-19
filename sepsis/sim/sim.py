@@ -251,10 +251,11 @@ class Clinician:
     Below its pressure target it gives a 500 mL bolus if the last bolus raised the
     pressure and it has not reached its bolus limit for the last three hours;
     otherwise it raises the vasopressor, starting at VASO_START. WEAN_MARGIN mmHg above
-    the target it weans the vasopressor. Practice varies from one patient's clinician to the next: the
-    target (60 to 70 mmHg), the bolus limit (1 to 4) and how promptly they react are
-    drawn per patient. With probability `eps` the clinician takes a random action
-    instead. Both sources of variety are what lets a learner compare treatments.
+    the target it weans the vasopressor. Practice varies from one patient's clinician
+    to the next: the target (60 to 70 mmHg), the bolus limit (1 to 4) and how promptly
+    they react are drawn per patient. With probability `eps` the clinician takes a
+    random action instead. Both sources of variety are what lets a learner compare
+    treatments.
 
     After each tick, `act_prob` holds the probability of the action it took at each
     charted patient (NaN elsewhere): the behavior policy that importance-sampling
