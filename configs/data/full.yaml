@@ -21,7 +21,7 @@ observations:
   # {output_name: source_column} when renamed, and optional `minima`, extra <col>_min
   # columns with the hour's minimum. Readings outside plausible_ranges are dropped first.
   # Rules: mean for monitored signals, last for labs and settings, min for the coma
-  # scale (worst in the hour), max for flags and stages. docs/data_choices.md B.
+  # scale (worst in the hour), max for flags and stages.
   groups:
     vitals:
       source: vitalsign
@@ -172,7 +172,7 @@ doses:
   fluids:
     # One hourly column per signal: mL from inputevents with that ordercategoryname,
     # prorated over the hours a record overlaps. A variant picks which signals sum into
-    # its fluid action. Per-category reasons: docs/data_choices.md C2.
+    # its fluid action.
     signals:
       fluid_crystalloid: "02-Fluids (Crystalloids)"
       fluid_bolus: "03-IV Fluid Bolus"
@@ -185,7 +185,7 @@ split:
   source: ehr2path_released
   by: subject_id
   # Folder with train_paths.json / val_paths.json / test_paths.json from EHR2Path's
-  # precomputed_data.zip (data release; download in sepsis/dynamics/ehr2path/README.md),
+  # precomputed_data.zip (EHR2Path data release),
   # relative to the repo root. null = every patient takes the fallback split.
   released_lists: null   # e.g. outputs/ehr2path/release/precomputed_data
   # Fallback only for patients absent from the released lists (demo).

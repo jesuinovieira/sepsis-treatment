@@ -10,7 +10,6 @@ venv/
 # MIMIC-IV data must never be committed (PhysioNet data use agreement).
 # data/demo/ is the open 100-patient demo; it stays out of git too (size).
 data/*
-!data/README.md
 !data/demo/
 data/demo/*
 !data/demo/.gitkeep

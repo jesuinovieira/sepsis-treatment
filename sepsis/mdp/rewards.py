@@ -4,7 +4,7 @@ The last step is the last row of a stay however the trajectory ended (death, ICU
 discharge, or the 72 h window closing); it is terminal, as in the AI Clinician
 (``docs/decisions.md`` 2026-11-05, D8). The sign comes from the outcome column named
 in the variant (``reward.outcome``), the magnitude from ``reward.scale`` (the paper
-used 100). See ``docs/data_choices.md`` D1.
+used 100).
 """
 
 from __future__ import annotations

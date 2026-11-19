@@ -20,7 +20,7 @@ listed there is a state feature. Outputs go to ``processed/variants/<name>/`` wi
 resolved variant config and its hash, so a result always names the dataset it used,
 and with the hourly states and actions of step 2 so the variant's choices can be seen
 before the step aggregation and the bins.
-Choices and open points: ``docs/data_choices.md`` D.
+Open points: ``docs/mimic.md``.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ def read_released_split(folder: Path) -> pd.Series:
     """``subject_id -> split`` from EHR2Path's released lists.
 
     ``folder`` is the unzipped ``precomputed_data`` folder of the EHR2Path ``data``
-    release (``sepsis/dynamics/ehr2path/README.md`` has the download). It holds
+    release. It holds
     ``train_paths.json``, ``val_paths.json`` and ``test_paths.json``, each a JSON list
     of stay names like ``/stay_<subject_id>_<hadm_id>.json``; a patient's split is the
     list they are in and the subject id is the first number in the name. The

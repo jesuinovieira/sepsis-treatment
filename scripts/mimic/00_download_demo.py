@@ -3,7 +3,7 @@
 Usage: python scripts/mimic/00_download_demo.py --data demo
 
 Only the demo is ever downloaded by a script. The credentialed data is fetched
-by a human, on the cluster, with their own PhysioNet login (see data/README.md).
+by a human, on the cluster, with their own PhysioNet login (see docs/mimic.md).
 Standard library only, so it runs on any laptop and on the cluster without
 extra dependencies.
 """
