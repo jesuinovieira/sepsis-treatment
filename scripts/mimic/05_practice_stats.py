@@ -904,6 +904,8 @@ SITE_PANELS = {
         6,
         24,
     ),
+    "map_per_stay_48h": ("MAP readings per stay, 48 h", 20, 120, 25),
+    "map_gap_after_normal": ("Hours to the next MAP after one of 65 or more", 0, 2, 24),
 }
 
 
