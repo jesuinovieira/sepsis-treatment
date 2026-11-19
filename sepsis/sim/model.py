@@ -48,6 +48,8 @@ EMAX = 35.0  # mmHg, largest vasopressor effect
 K_HYPO_S = 0.05  # hypotension makes the vasodilation worse
 K_URINE = 0.2  # 1/h, removal of volume above normal when the kidneys are perfused
 W_HYPO, W_EDEMA, W_VASO = 0.02, 0.006, 0.05  # damage weights
+# Lactate: made by hypoperfusion and severity, cleared towards 1 mmol/L at about 14%/h
+K_LAC_HYPO, K_LAC_SEV, K_LAC_CLEAR = 0.34, 0.26, 0.15
 
 # Per-patient parameters, the keys of `theta` (drawn in `sample_patients`)
 PARAM_NAMES = ("a_v", "leak", "ec50", "growth", "recov", "t_abx")
@@ -75,12 +77,14 @@ def sample_patients(n: int, seed: int) -> Patients:
         t_abx=rng.uniform(2.0, 10.0, n),  # h, when antibiotics take effect
     )
 
-    # Admission: vasodilated, volume depleted, lactate tied to severity, no damage yet
+    # Admission: vasodilated, volume depleted, no damage yet. The shock began before
+    # admission, so lactate starts at its steady state for this pressure and severity.
     s0 = rng.uniform(0.25, 0.60, n)
     v0 = -1.5 * s0 - rng.uniform(0.0, 0.8, n)  # already volume depleted
-    x0 = np.stack(
-        [v0, np.zeros(n), np.zeros(n), s0, 1.0 + 2.0 * s0, np.zeros(n)], axis=1
-    )
+    map0 = MAP_BASE + theta["a_v"] * (1.0 - np.exp(-v0 / 1.5)) - VASODIL * s0
+    h0 = 0.4 * np.logaddexp(0.0, (MAP_TARGET - map0) / 4.0)  # hypoperfusion, numpy
+    l0 = 1.0 + (K_LAC_HYPO * h0 + K_LAC_SEV * s0) / K_LAC_CLEAR
+    x0 = np.stack([v0, np.zeros(n), np.zeros(n), s0, l0, np.zeros(n)], axis=1)
 
     return dict(
         theta={k: v.astype(np.float32) for k, v in theta.items()},
@@ -130,7 +134,7 @@ def dynamics(
         + K_HYPO_S * h * (1.0 - s)
     )
     # Lactate rises with hypoperfusion and severity, and is cleared towards 1 mmol/L
-    dL = 0.8 * h + 0.6 * s - 0.35 * (L - 1.0)
+    dL = K_LAC_HYPO * h + K_LAC_SEV * s - K_LAC_CLEAR * (L - 1.0)
     # Damage from low pressure, edema above 1 L, and the vasopressor itself
     dD = W_HYPO * h**2 + W_EDEMA * jax.nn.relu(E - 1.0) + W_VASO * c**2
     return jnp.stack([dV, dE, dc, ds, dL, dD])
