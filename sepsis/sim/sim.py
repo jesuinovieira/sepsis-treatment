@@ -40,7 +40,11 @@ RECHECK_LOW = 0.35  # chance a low pressure is rechecked after 15 minutes
 LACT_EVERY, LACT_EVERY_HIGH, LACT_EVERY_LOW_MAP = 72, 36, 24  # ticks between orders
 
 # Treatment
+# Vasopressor titration, grounded on MIMIC-IV septic shock: rates near 0.15 at the
+# start, median MAP 71.5 while on it
 VASO_STEP = 0.05  # change of the vasopressor rate per clinician decision
+VASO_START = 0.1  # first rate when starting
+WEAN_MARGIN = 5.0  # mmHg above target before weaning
 VASO_MAX = 1.0
 
 type Rates = tuple[np.ndarray, np.ndarray]  # (fluid_rate, vaso_rate), (n,) each
@@ -246,8 +250,8 @@ class Clinician:
 
     Below its pressure target it gives a 500 mL bolus if the last bolus raised the
     pressure and it has not reached its bolus limit for the last three hours;
-    otherwise it raises the vasopressor. Ten mmHg above the target it weans the
-    vasopressor. Practice varies from one patient's clinician to the next: the
+    otherwise it raises the vasopressor, starting at VASO_START. WEAN_MARGIN mmHg above
+    the target it weans the vasopressor. Practice varies from one patient's clinician to the next: the
     target (60 to 70 mmHg), the bolus limit (1 to 4) and how promptly they react are
     drawn per patient. With probability `eps` the clinician takes a random action
     instead. Both sources of variety are what lets a learner compare treatments.
@@ -303,8 +307,10 @@ class Clinician:
                     dv += VASO_STEP
                 if m[i] < self.target[i] - 10.0:
                     dv += VASO_STEP
+                if self.vaso[i] == 0 and dv > 0:  # start at a useful rate
+                    dv += VASO_START - VASO_STEP
             elif (
-                m[i] > self.target[i] + 10.0
+                m[i] > self.target[i] + WEAN_MARGIN
                 and self.vaso[i] > 0
                 and self.rng.random() < 0.5
             ):
@@ -347,14 +353,18 @@ class Clinician:
         # The protocol, taken with probability 1 - eps
         far = VASO_STEP if m < self.target[i] - 10.0 else 0.0
         keep = 1.0 - self.eps
+
+        def start(dv: float) -> float:  # starting at VASO_START, as in `act`
+            return dv + VASO_START - VASO_STEP if self.vaso[i] == 0 and dv > 0 else dv
+
         if m < self.target[i]:
             p = self.prompt[i]
             if fluid_ok:
-                add(True, far, keep * p)
+                add(True, start(far), keep * p)
             else:
-                add(False, VASO_STEP + far, keep * p)
+                add(False, start(VASO_STEP + far), keep * p)
             add(False, 0.0, keep * (1.0 - p))
-        elif m > self.target[i] + 10.0 and self.vaso[i] > 0:
+        elif m > self.target[i] + WEAN_MARGIN and self.vaso[i] > 0:
             add(False, -VASO_STEP, keep * 0.5)
             add(False, 0.0, keep * 0.5)
         else:
