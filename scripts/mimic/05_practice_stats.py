@@ -889,6 +889,48 @@ def lines(section: str, sim: dict, real: dict, labels, out: Path, ylabel: str) -
     plt.close(fig)
 
 
+# Histograms for the team site: key -> (title, lower, upper, bins)
+SITE_PANELS = {
+    "map_all_readings_48h": ("MAP readings (mmHg)", 30, 120, 30),
+    "map_hours_below_65": ("Hours with MAP < 65", 0, 36, 24),
+    "lactate_all_readings_48h": ("Lactate readings (mmol/L)", 0, 12, 24),
+    "vaso_max_dose": ("Largest vasopressor dose (mcg/kg/min)", 0, 1.2, 24),
+    "vaso_hours_on": ("Hours on vasopressor, of 48", 0, 48, 24),
+    "bolus_litres_0_48h": ("Fluid given as boluses, 48 h (L)", 0, 8, 16),
+    "map_gap_after_low": ("Hours to the next MAP after one below 65", 0, 2, 24),
+    "vaso_hours_between_increases_per_stay": (
+        "Hours between dose increases, per stay",
+        0,
+        6,
+        24,
+    ),
+}
+
+
+def site_hist(sim: dict, real: dict) -> dict:
+    """Shares per bin on shared edges, for both sides; bins under MIN_N are None."""
+    out = {}
+    for key, (title, lo, hi, nb) in SITE_PANELS.items():
+        edges = np.linspace(lo, hi, nb + 1)
+        entry = {"title": title, "edges": [round(float(e), 4) for e in edges]}
+        for side, d in (("sim", sim), ("mimic", real)):
+            x = np.asarray(d.get(key, []), float)
+            x = x[np.isfinite(x)]
+            counts, _ = np.histogram(np.clip(x, lo, hi - 1e-9), edges)
+            total = counts.sum()
+            entry[side] = {
+                "n": int(len(x)),
+                "median": round(float(np.median(x)), 3) if len(x) >= MIN_N else None,
+                "share": [
+                    round(float(c / total), 4) if c >= MIN_N else None for c in counts
+                ]
+                if total
+                else [],
+            }
+        out[key] = entry
+    return out
+
+
 def _json(obj):
     if isinstance(obj, dict):
         return {str(k): _json(v) for k, v in obj.items()}
@@ -985,6 +1027,7 @@ def main() -> None:
                 json.loads(sim_c.read_text()),
                 _json(curves),
             )
+            (out / "hist.json").write_text(json.dumps(site_hist(sd, dists)))
             histograms(
                 CLINICIAN_PANELS, sd, dists, labels, out / "clinician.png", overlap=True
             )
