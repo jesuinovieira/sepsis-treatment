@@ -64,7 +64,8 @@ CLINICIAN_PANELS = {
     ),
     "vaso_increase_size": ("Size of a dose\nincrease (mcg/kg/min)", 0.3),
     "hours_between_decisions": ("Hours between\ntreatment decisions", 8),
-    "fluid_litres_0_48h": ("Fluid in 48 h (L)", 12),
+    "fluid_litres_0_48h": ("Fluid in 48 h, all (L)", 12),
+    "bolus_litres_0_48h": ("Fluid in 48 h, boluses (L)", 8),
     "fluid_litres_before_first_vaso": ("Fluid before first\nvasopressor (L)", 6),
     "bolus_size_litres": ("Bolus size (L)", 2),
     "map_on_vaso_per_stay_median": (
@@ -73,7 +74,7 @@ CLINICIAN_PANELS = {
     ),
 }
 PATIENT_PANELS = {
-    "map_first": ("First MAP (mmHg)", None),
+    "map_first": ("MAP at t = 0 (mmHg)", None),
     "map_min_first_6h": ("Lowest MAP, first 6 h", None),
     "lactate_first": ("First lactate (mmol/L)", 12),
     "lactate_max_48h": ("Highest lactate, 48 h", 15),
@@ -133,7 +134,21 @@ def shock_only(d: Data) -> Data:
         k: getattr(d, k)
         for k in ("stays", "vaso", "fluid", "abx", "readings", "agents")
     }
-    sub = {k: x[x["stay_id"].isin(keep)] if len(x) else x for k, x in sub.items()}
+    sub = {
+        k: x[x["stay_id"].isin(keep)].copy() if len(x) else x for k, x in sub.items()
+    }
+    # Clock: t = 0 at the first vasopressor (shock recognised), as in the simulator, whose
+    # patients start untreated in shock; ICU admission if one is already running
+    onset = (
+        clip(sub["vaso"][sub["vaso"]["dose"] > 0], 0, 24).groupby("stay_id")["a"].min()
+    )
+    for k, cols in (("vaso", ("t0", "t1")), ("fluid", ("t0", "t1")), ("abx", ("t0",))):
+        for c in cols:
+            sub[k][c] = sub[k][c] - sub[k]["stay_id"].map(onset)
+    sub["readings"]["t"] = sub["readings"]["t"] - sub["readings"]["stay_id"].map(onset)
+    if len(sub["agents"]):
+        for c in ("t0", "t1"):
+            sub["agents"][c] = sub["agents"][c] - sub["agents"]["stay_id"].map(onset)
     return Data(**sub, weight=d.weight[d.weight.index.isin(keep)], groups=d.groups)
 
 
@@ -475,7 +490,10 @@ def compute(d: Data) -> tuple[dict, dict[str, np.ndarray], dict]:
     S["charting"]["lactate_none_in_48h"] = share(~ids.isin(lac["stay_id"].unique()))
 
     # ---- ranges: values at admission and over 48 h
-    q("ranges", "map_first", mw[mw["t"] < 2].groupby("stay_id")["value"].first())
+    # MAP at t = 0: the last reading in the hour before, else the first in the hour after
+    at0 = last_reading(m, ids, np.zeros(len(ids)), 1.0)
+    at0 = np.where(np.isnan(at0), first_reading(m, ids, np.zeros(len(ids)), 1.0), at0)
+    q("ranges", "map_first", at0)
     q("ranges", "map_min_first_6h", mw[mw["t"] < 6].groupby("stay_id")["value"].min())
     q("ranges", "map_all_readings_48h", mw["value"])
     q("ranges", "lactate_first", early.groupby("stay_id")["value"].first())
@@ -528,12 +546,15 @@ def compute(d: Data) -> tuple[dict, dict[str, np.ndarray], dict]:
     )
     q("fluid", "fluid_litres_0_48h", f48)
     q("fluid", "bolus_size_litres", bolus["litres"])
+    bvol = bolus.groupby("stay_id")["litres"].sum().reindex(ids, fill_value=0)
+    q("fluid", "bolus_litres_0_48h", bvol)
     q(
         "fluid",
         "boluses_per_stay_48h",
         bolus.groupby("stay_id").size().reindex(ids, fill_value=0),
     )
-    before = prorated(d.fluid, 0, first).reindex(first.index, fill_value=0)
+    # ICU fluid before the first vasopressor (from up to 24 h before t = 0)
+    before = prorated(d.fluid, -24, first).reindex(first.index, fill_value=0)
     q("fluid", "fluid_litres_before_first_vaso", before)
     S["fluid"]["before_first_vaso_lt_1L"] = share(before < 1.0)
     S["fluid"]["before_first_vaso_ge_2L"] = share(before >= 2.0)
