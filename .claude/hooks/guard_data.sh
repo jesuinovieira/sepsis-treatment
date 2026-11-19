@@ -11,6 +11,17 @@
 
 payload="$(cat)"
 
+# Team decision 2026-11-09 (docs/decisions.md): a session may RUN a numbered pipeline
+# script on full data and see what it prints (aggregates only). Allowed only as one
+# plain command on one line: no pipe, redirect, chaining, substitution or second line.
+# Reading the files stays blocked below. jq missing -> no exception (fail closed).
+tool="$(printf '%s' "$payload" | jq -r '.tool_name // empty' 2>/dev/null)"
+cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null)"
+pipeline='^(uv run )?python scripts/(mimic/)?[0-9][0-9]_[a-z0-9_]+\.py( +--[a-z][a-z-]*([= ][A-Za-z0-9_.-]+)?)* *$'
+if [ "$tool" = "Bash" ] && [[ "$cmd" != *$'\n'* ]] && printf '%s' "$cmd" | grep -Eq "$pipeline"; then
+  exit 0
+fi
+
 # Patterns that identify credentialed data (case-insensitive, extended regex).
 #   data/full, data\full, data\full   -> the credentialed data tree in this repo
 #   MIMIC_FULL                         -> env var naming the cluster path

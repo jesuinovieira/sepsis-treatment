@@ -159,4 +159,4 @@ checked against its supplement yet.
 - The behaviour-with-timing analysis on the `event` variant: at each step, the probability that a dose changes given the state and the prompt, to learn which prompts drive decisions and how often decisions happen with no visible trigger.
 - The decisions of 2026-11-05: a 4 h, +/-100 variant as the baseline default; state scaling fitted on train; action components with the action count read from the bins (**schema**); the rule for expanding a step action back into hourly doses for the simulator.
 - Download EHR2Path's `precomputed_data.zip` and point `split.released_lists` at it.
-- Cluster run list for the full data (humans only).
+- Cluster run list for the full data (humans, or an AI session under the CLAUDE.md data rules).
