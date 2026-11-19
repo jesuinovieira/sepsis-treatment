@@ -9,6 +9,7 @@
 
 ## Simulator
 
+- 2026-11-18: 20-seed sweep on the grounded simulator (`outputs/sim/runs/2026-11-18-sweep-v3`). Mortality: no treatment 0.94, clinician as logged 0.40 (no random actions 0.33); FQI corrected table 4 h 0.41, 2 h 0.37, 1 h 0.38; usual table 4 h 0.74, 2 h 0.62, 1 h 0.84; 4 h without the support constraint 0.48. Correcting the table matters most; finer bins now help a little. (JV)
 - 2026-11-18: simulator grounded on MIMIC-IV septic shock (vasopressor and lactate > 2 in the first 24 h, cardiac surgery unit excluded, 3,089 stays, clock at the first vasopressor; `scripts/mimic/05_practice_stats.py`, aggregates only). Changed: lactate starts at its steady state and clears at about 14%/h; pressure is charted hourly and a low reading is rechecked after 15 min with probability 0.35; lactate is repeated every 3 h while above 2; the clinician starts the vasopressor at 0.1 and weans 5 mmHg above target. Kept, with reasons: antibiotic timing (a hidden effect onset; earlier onset drops mortality from 0.43 to 0.25), treatment responses (noisy observational estimates; dose and volume levels match), recovery speed, bolus size (volume matches), 20% random actions (MIMIC's actions against the protocol are partly artefacts of charting and drug switching). (JV)
 - 2026-11-16: shared harness. Per seed: 3,000 train logs, 1,000 held-out logs, 1,000 test patients, cached. (JV)
 - 2026-11-16: same charting noise for every policy (common random numbers). (JV)
