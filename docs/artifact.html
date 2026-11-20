@@ -2673,7 +2673,7 @@ const SIM_DOES = [
 const REC = { yes: ["core", "worth it"], maybe: ["choose", "if time"], no: ["extra", "skip"], done: ["done", "done"] };
 const DEC = [
   ["Simulator", "the patient", [
-    ["S1", "Freeze and version", "yes", "Before the main runs; any later change means rerunning everything."],
+    ["S1", "Freeze and version", "done", "Nov 19: frozen as tag sim-v1 (sim hash e0fa69cea89b); the 20-seed sweep ran on it. Tables, actions and learners stay open."],
     ["S2", "Anchor charting to MIMIC-IV", "done", "Nov 18: hourly charting with rechecks, lactate by its level, matched to 3,089 septic-shock stays (Updates)."],
     ["S3", "Patient groups", "done", "Nov 19: every result reports mortality in six patient groups; the ranking holds in each (Updates)."],
     ["S4", "More random charting", "done", "Nov 19: some patients charted more often, as in MIMIC-IV; no missed readings, real gaps rarely exceed an hour (Updates)."],
@@ -2684,7 +2684,7 @@ const DEC = [
     ["C3", "Check against MIMIC-IV", "done", "Nov 18: timing of decisions, doses, fluid and pressure compared side by side (Updates)."]]],
   ["Modeling", "state, action, reward", [
     ["M1", "State for each model", "done", "Nov 19: the learners see the 7 chart features (checked against the code), read at the window's start or end. MPC's estimate and the learned model's inputs come with P1 and P2."],
-    ["M2", "A reward the chart contains", "maybe", "No real chart has the damage (4b). Needed on real data, not for the simulator results."],
+    ["M2", "A reward the chart contains", "done", "Nov 19: with the outcome only, as on MIMIC-IV, FQI falls from 0.40 to 0.45 at 4 h and collapses to 0.85 at 1 h (Updates). Our dense reward is optimistic."],
     ["M3", "Action levels", "yes", "Nov 19: they decide the bin-size result. At 1 h most dose increases stay inside a level, so learners hold the dose (Updates). Try changes (up, hold, down) instead of levels."]]],
   ["Methods", "learners and planners", [
     ["P1", "Model and MPC interface", "yes", "Blocks Q3 and Q4: agree on predict(x, u, Δt) or rollout(x₀, plan) first."],
@@ -3079,7 +3079,22 @@ ENTRIES.upd1119c = { nav: "Grounded or not", sub: "", title: "Nov 19 · What is 
       src("So trust the simulator's directions (which fix helps, which table misleads) more than its sizes. MIMIC-IV: 3,089 septic-shock stays, clock at the first vasopressor, aggregates only. Ours: the clinician's training logs of seed 0. <code>scripts/mimic/05_practice_stats.py</code>.")])) },
 ] };
 
-const SECTIONS = [["Project", ["project", "questions", "sim", "explorer"]], ["Updates", ["upd1119c", "upd1119b", "upd1119", "upd1118"]], ["Literature", ["aic", "emp", "sa", "cmp", "field"]], ["Appendix", ["formulation", "pipeline"]]];
+const M2_ROWS = [["4 h", "0.40", "0.45", "0.45"], ["1 h", "0.41", "0.85", "0.87"]];
+ENTRIES.upd1119d = { nav: "Outcome-only reward", sub: "", title: "Nov 19 · Learning from the outcome only, as on MIMIC-IV", color: "--add", steps: [
+  { name: "Finding", build: (st) => page(st, `Rewarded only with the outcome, <mark>FQI falls behind the clinician at 4 h and collapses at 1 h</mark>`,
+    col([row("minmax(0, 1fr) minmax(0, 1.2fr)", [
+      box("Mortality, FQI on the corrected table", [h("div", { class: "tblwrap" }, html("table", "ud num tight", `<thead><tr><th>Window</th><th>Damage every window (ours)</th><th>Outcome only: death</th><th>Outcome only: probability</th></tr></thead><tbody>${M2_ROWS.map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody>`)),
+        src("5 seeds; same tables, test patients and learner as the sweep. Clinician as logged 0.42; no treatment 0.94.")]),
+      box("What it means", [ul([
+        "Our learners get the hidden damage in every window, which no real chart has. MIMIC-IV studies reward only the final outcome (the AI Clinician: ±100 for 90-day survival).",
+        "With only the outcome, every earlier window gets zero reward, so the values of actions barely differ. At 1 h (48 decisions) FQI ends up holding back treatment: 39 h below 65.",
+        "A random death and its probability give the same result: the problem is the late signal, not the noise.",
+        "So our dense-reward results are optimistic, and the finer-bins failure would be worse on real data.",
+      ])], "accent")]),
+      src("<code>tmp/reward/terminal.py</code>. Simulator frozen as <code>sim-v1</code> the same day (decision S1).")])) },
+] };
+
+const SECTIONS = [["Project", ["project", "questions", "sim", "explorer"]], ["Updates", ["upd1119d", "upd1119c", "upd1119b", "upd1119", "upd1118"]], ["Literature", ["aic", "emp", "sa", "cmp", "field"]], ["Appendix", ["formulation", "pipeline"]]];
 const ORDER = SECTIONS.flatMap(([, ks]) => ks);
 const NUM = Object.fromEntries(ORDER.map((k, i) => [k, i + 1]));
 
