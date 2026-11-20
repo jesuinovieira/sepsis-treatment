@@ -410,6 +410,7 @@ def compute(d: Data) -> tuple[dict, dict[str, np.ndarray], dict]:
     ids = pd.Series(d.stays["stay_id"].astype(np.int64).to_numpy())
     S: dict = {k: {} for k in ("cohort", "charting", "ranges", "vasopressor", "fluid")}
     S |= {k: {} for k in ("decisions", "policy", "responses", "variation", "outcomes")}
+    S["actions"] = {}
     D: dict[str, np.ndarray] = {}
     C: dict = {"policy": {}, "trajectories": {}, "outcomes": {}}
 
@@ -761,6 +762,55 @@ def compute(d: Data) -> tuple[dict, dict[str, np.ndarray], dict]:
     hl = lac.assign(h=(np.floor(lac["t"] / 4) * 4).astype(int)).set_index("h")["value"]
     C["trajectories"]["lactate (mmol/L, 4-h bins)"] = band(hl, list(range(0, H, 4)))
     S["trajectories"] = C["trajectories"]
+
+    # ---- actions: does a dose level show the dose changes? Windows that start with MAP below
+    # 60 on vasopressor: does the dose rise in the window, and does its coded level rise?
+    # Levels: the simulator's (none, <= 0.1, <= 0.25, higher) and AI-Clinician-style ones
+    # (none, then quartiles of this data's nonzero window peaks)
+    def level(d, edges):
+        return np.digitize(d, np.add(edges, 1e-6), right=True)
+
+    for hours in (1, 2, 4):
+        k = int(H // hours)
+        win = pd.DataFrame(
+            {
+                "stay_id": np.repeat(ids.to_numpy(), k),
+                "ws": np.tile(np.arange(k) * float(hours), len(ids)),
+            }
+        )
+        win["map"] = last_reading(m, win["stay_id"], win["ws"])
+        win["now"] = dose_at(vpos, win["stay_id"], win["ws"])
+        peaks = {}
+        for j in range(k):
+            c = clip(vpos, j * float(hours), (j + 1) * float(hours))
+            for sid, dmax in c.groupby("stay_id")["dose"].max().items():
+                peaks[(sid, j * float(hours))] = dmax
+        win["peak"] = [
+            peaks.get((a, b), 0.0)
+            for a, b in zip(win["stay_id"], win["ws"], strict=True)
+        ]
+        nz = win.loc[win["peak"] > 0, "peak"]
+        quart = (0.0, *np.quantile(nz, [0.25, 0.5, 0.75])) if len(nz) else VASO_EDGES
+        sel = win[(win["map"] < 60) & (win["now"] > 0)]
+        if len(sel) < MIN_N:
+            S["actions"][f"{hours}h"] = {"n": int(len(sel)), "suppressed": True}
+            continue
+        S["actions"][f"{hours}h"] = {
+            "windows": int(len(sel)),
+            "dose_rises": round(float((sel["peak"] > sel["now"] + 1e-6).mean()), 3),
+            "level_rises": round(
+                float(
+                    (
+                        level(sel["peak"], VASO_EDGES) > level(sel["now"], VASO_EDGES)
+                    ).mean()
+                ),
+                3,
+            ),
+            "quartile_level_rises": round(
+                float((level(sel["peak"], quart) > level(sel["now"], quart)).mean()), 3
+            ),
+            "quartile_edges": [round(float(e), 3) for e in quart],
+        }
     return S, D, C
 
 
