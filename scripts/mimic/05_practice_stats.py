@@ -811,6 +811,30 @@ def compute(d: Data) -> tuple[dict, dict[str, np.ndarray], dict]:
             ),
             "quartile_edges": [round(float(e), 3) for e in quart],
         }
+
+    # ---- windows: how cleanly a fixed window keeps cause before effect (PR #6 review).
+    # same_window_response: of windows with a MAP below 65, the share where a vasopressor
+    # start or rise, or a bolus, follows that reading inside the window, so the window's one
+    # action mixes the dose before the low reading with the one after it.
+    # decision_first: of windows with a MAP reading and a treatment change, the share where
+    # the change comes first. From hour 4, since hour 0 is the first vasopressor by design.
+    S["windows"] = {}
+    resp = ev[ev["kind"].isin(["vaso_start", "vaso_up", "bolus"])]
+
+    def per_window(df: pd.DataFrame, hours: int, how: str) -> pd.Series:
+        w = (df["t"] // hours).astype(int)
+        return df.assign(w=w).groupby(["stay_id", "w"])["t"].agg(how)
+
+    for hours in (1, 2, 4):
+        low = per_window(mw[mw["value"] < 65], hours, "min")
+        late = per_window(resp, hours, "max").reindex(low.index)
+        r0 = per_window(mw[mw["t"] >= 4], hours, "min")
+        e0 = per_window(ev[ev["t"] >= 4], hours, "min")
+        both = r0.index.intersection(e0.index)
+        S["windows"][f"{hours}h"] = {
+            "same_window_response": share(late >= low),
+            "decision_first": share(e0[both] < r0[both]),
+        }
     return S, D, C
 
 
