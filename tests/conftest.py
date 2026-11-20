@@ -12,7 +12,9 @@ from sepsis.data import build_db, cohort, facts
 def demo():
     """Everything the shared layer produces on the demo, plus the default variant config."""
     if not build_db.db_path("demo").is_file():
-        pytest.skip("demo database not built; run scripts/01_build_db.py --data demo")
+        pytest.skip(
+            "demo database not built; run scripts/mimic/01_build_db.py --data demo"
+        )
     cfg = config.load_data_config("demo")
     vcfg = config.load_variant("default")
     coh, cohort_summary = cohort.build_cohort("demo", cfg)

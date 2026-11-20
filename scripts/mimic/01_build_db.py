@@ -1,4 +1,4 @@
-"""Build the DuckDB database and mimic-code concepts. Usage: python scripts/01_build_db.py --data demo"""
+"""Build the DuckDB database and mimic-code concepts. Usage: python scripts/mimic/01_build_db.py --data demo"""
 
 from __future__ import annotations
 

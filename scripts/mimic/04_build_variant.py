@@ -1,5 +1,5 @@
 """Build one variant's tuple file from the facts.
-Usage: python scripts/04_build_variant.py --data demo --variant default"""
+Usage: python scripts/mimic/04_build_variant.py --data demo --variant default"""
 
 from __future__ import annotations
 

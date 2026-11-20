@@ -1,4 +1,6 @@
-"""The guard in sepsis.paths must refuse full data inside an AI coding session."""
+"""sepsis.paths: the demo/full switch, and hidden error details on full data in an AI session."""
+
+import sys
 
 import pytest
 
@@ -10,12 +12,17 @@ def test_demo_always_allowed(monkeypatch):
     assert paths.data_dir("demo") == paths.DATA_ROOT / "demo"
 
 
-def test_full_refused_in_ai_session(monkeypatch):
+def test_full_in_ai_session_hides_error_details(monkeypatch, capsys):
     monkeypatch.setenv("CLAUDECODE", "1")
-    with pytest.raises(paths.FullDataForbiddenError):
-        paths.data_dir("full")
-    with pytest.raises(paths.FullDataForbiddenError):
-        paths.outputs_dir("full", "policies")
+    monkeypatch.setattr("sys.excepthook", sys.__excepthook__)
+    paths.data_dir("full")
+    assert sys.excepthook is paths._excepthook_without_details
+    try:
+        raise ValueError("secret value 123")
+    except ValueError as e:
+        sys.excepthook(type(e), e, e.__traceback__)
+    err = capsys.readouterr().err
+    assert "ValueError" in err and "secret" not in err and "123" not in err
 
 
 def test_full_allowed_outside_ai_session(monkeypatch):

@@ -1,0 +1,17 @@
+# Reference policies and FQI on the usual 4-h table, scored in the simulator.
+# Run: uv run python scripts/sim/01_run.py --config baseline   (add --slurm on the cluster)
+data:                  # the same for every policy; cached per seed (sepsis/evaluation/harness.py)
+  train: 3000          # patients in the clinician's training logs
+  ope: 1000            # patients in held-out clinician logs, for off-policy estimates
+  test: 1000           # new patients every policy treats, with the same charting noise
+  clinician_eps: 0.2   # share of random actions of the logging clinician
+  episode_hours: 48    # decisions are made in this window
+  follow_up_hours: 120 # then no new treatment; mortality is read at the end
+seeds: [0]
+plugins: []            # modules that register more policies or estimators
+policies:              # policy: a registered name; name: optional label; the rest are its settings
+  - {policy: no_treatment}
+  - {policy: clinician, name: clinician (as logged)}
+  - {policy: clinician, eps: 0.0, name: clinician (no random actions)}
+  - {policy: fqi, hours: 4, align: same, support: 0.3}
+estimators: []         # e.g. {estimator: wis}, once registered

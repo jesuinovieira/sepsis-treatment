@@ -45,7 +45,9 @@ def test_create_sql_patched():
 def demo_db():
     db = build_db.db_path("demo")
     if not db.is_file():
-        pytest.skip("demo database not built; run scripts/01_build_db.py --data demo")
+        pytest.skip(
+            "demo database not built; run scripts/mimic/01_build_db.py --data demo"
+        )
     con = duckdb.connect(str(db), read_only=True)
     yield con
     con.close()

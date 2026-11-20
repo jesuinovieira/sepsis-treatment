@@ -1,0 +1,24 @@
+# Q1: both alignments at 4, 2 and 1 h, 4 h without the support constraint, and 4 h
+# discounted (0.99/h) as a check. Run: uv run python scripts/sim/01_run.py --config sweep --seeds $(seq 0 19) --slurm
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [0]
+plugins: []
+policies:
+  - {policy: no_treatment}
+  - {policy: clinician, name: clinician (as logged)}
+  - {policy: clinician, eps: 0.0, name: clinician (no random actions)}
+  - {policy: fqi, hours: 4, align: same, support: 0.3}
+  - {policy: fqi, hours: 4, align: before, support: 0.3}
+  - {policy: fqi, hours: 2, align: same, support: 0.3}
+  - {policy: fqi, hours: 2, align: before, support: 0.3}
+  - {policy: fqi, hours: 1, align: same, support: 0.3}
+  - {policy: fqi, hours: 1, align: before, support: 0.3}
+  - {policy: fqi, hours: 4, align: before, support: null}
+  - {policy: fqi, hours: 4, align: before, support: 0.3, gamma_per_hour: 0.99}
+estimators: []

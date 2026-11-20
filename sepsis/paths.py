@@ -5,15 +5,23 @@ Two data modes:
 * ``demo``: the open MIMIC-IV Clinical Database Demo (100 patients). Lives in
   ``data/demo/``. The only data an LLM coding session may ever touch.
 * ``full``: credentialed MIMIC-IV 2.2 (+ ED, Note). Lives in ``data/full/`` or at
-  ``$MIMIC_FULL_DIR`` on the Mila cluster. Humans only, cluster only.
+  ``$MIMIC_FULL_DIR`` on the Mila cluster. Lives on the cluster only. Anyone may run
+  the pipeline on it; an AI session never reads it (CLAUDE.md).
 
 Every script resolves paths through this module so the guard below applies
 everywhere. Never build a path under ``data/`` by hand.
+
+Since 2026-11-09 (team decision, ``docs/decisions.md``) an AI session may run the
+pipeline on full data and see its statistics, but never reads the data (``CLAUDE.md``).
+On full data inside an AI session, uncaught errors print their type and code location,
+not their message, which could hold a patient value.
 """
 
 from __future__ import annotations
 
 import os
+import sys
+import traceback
 from pathlib import Path
 from typing import Literal
 
@@ -24,7 +32,7 @@ DATA_ROOT = REPO_ROOT / "data"
 OUTPUTS_ROOT = REPO_ROOT / "outputs"
 
 # Environment variables that AI coding tools set in the processes they spawn.
-# If any is present we are inside an AI session and full data is off limits.
+# If any is present we are inside an AI session (see assert_mode_allowed).
 _AI_SESSION_ENV_VARS = (
     "CLAUDECODE",  # Claude Code
     "CLAUDE_CODE",
@@ -34,23 +42,29 @@ _AI_SESSION_ENV_VARS = (
 )
 
 
-class FullDataForbiddenError(RuntimeError):
-    """Raised when full (credentialed) data is requested inside an AI coding session."""
-
-
 def in_ai_session() -> bool:
     return any(os.environ.get(v) for v in _AI_SESSION_ENV_VARS)
 
 
 def assert_mode_allowed(mode: Mode) -> None:
-    """Refuse ``full`` mode inside an AI coding session. Called by every path helper."""
+    """Check ``mode``; on full data inside an AI session, hide error messages. Called by
+    every path helper."""
     if mode not in ("demo", "full"):
         raise ValueError(f"mode must be 'demo' or 'full', got {mode!r}")
     if mode == "full" and in_ai_session():
-        raise FullDataForbiddenError(
-            "Refusing to touch credentialed MIMIC-IV data from inside an AI coding session. "
-            "Run full-data jobs on the cluster, outside any AI tool. See CLAUDE.md."
-        )
+        sys.excepthook = _excepthook_without_details
+
+
+def _excepthook_without_details(exc_type, exc, tb) -> None:
+    """Print an uncaught error's type and where it was raised, not its message: a message
+    or a value in it could be patient data."""
+    where = "\n".join(
+        f"  {f.filename}:{f.lineno} in {f.name}" for f in traceback.extract_tb(tb)
+    )
+    sys.stderr.write(
+        "Traceback (details hidden: full data in an AI session):\n"
+        f"{where}\n{exc_type.__name__}\n"
+    )
 
 
 def data_dir(mode: Mode) -> Path:
