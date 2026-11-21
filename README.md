@@ -32,7 +32,7 @@ uv run pytest
 ## Layout
 
 - `sepsis/sim/`: patient model, charting, clinician, binning.
-- `sepsis/policies/`: FQI.
+- `sepsis/policies/`: FQI, CQL, behaviour cloning, the clinician on a window grid.
 - `sepsis/dynamics/`: learned patient models (`tfm.py`).
 - `sepsis/evaluation/`: harness, true value, results.
 - `sepsis/data/`, `sepsis/mdp/`: MIMIC-IV pipeline (on hold).

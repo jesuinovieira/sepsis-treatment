@@ -45,7 +45,8 @@ import yaml
 
 from sepsis import paths
 from sepsis.evaluation import true_value
-from sepsis.policies import fqi
+from sepsis.policies import bc, fqi
+from sepsis.policies.clinician import WindowClinician
 from sepsis.sim import binning, model, sim
 
 CONFIG_DIR = paths.REPO_ROOT / "configs" / "sim"
@@ -228,11 +229,86 @@ def _fqi(
     return controller
 
 
+@register("cql")
+def _cql(
+    data: SeedData,
+    seed: int,
+    hours: float = 4.0,
+    align: str = "same",
+    alpha: float = 1.0,
+    steps: int = 20_000,
+    gamma_per_hour: float = 1.0,
+) -> sim.Controller:
+    """Conservative Q-learning on the training logs binned into `hours` windows."""
+    from sepsis.policies import cql  # torch is an optional extra: import it only here
+
+    window, coder, table = _window_table(data, hours, align)
+    t0 = time.time()
+    choose = cql.fit(
+        table, coder, alpha, steps, gamma_per_hour=gamma_per_hour, seed=seed
+    )
+    controller = sim.GridPolicy(choose, window)
+    controller.info = choose.info | {"fit_seconds": time.time() - t0}  # ty: ignore[unresolved-attribute]
+    controller.align = align  # ty: ignore[unresolved-attribute]  # for estimators
+    return controller
+
+
+@register("bc")
+def _bc(
+    data: SeedData,
+    seed: int,
+    hours: float = 4.0,
+    align: str = "same",
+    sample: bool = False,
+) -> sim.Controller:
+    """Behaviour cloning on the same tables: the clinician's most likely action per
+    state, or with `sample` an action drawn from its estimated probabilities (a
+    control for importance sampling, which reads them from `action_probs`)."""
+    window, coder, table = _window_table(data, hours, align)
+    t0 = time.time()
+    probs = bc.fit(table, coder, seed=seed)
+    make = bc.Sampled if sample else bc.greedy
+    controller = make(probs, coder, window)
+    controller.info = {"fit_seconds": time.time() - t0}  # ty: ignore[unresolved-attribute]
+    controller.align = align  # ty: ignore[unresolved-attribute]  # for estimators
+    return controller
+
+
+@register("clinician_window")
+def _clinician_window(
+    data: SeedData, seed: int, hours: float | None = 4.0, eps: float = 0.0
+) -> sim.Controller:
+    """The clinician's own rules, deciding at the first reading of each `hours` window
+    (None: every reading). No learning: what deciding less often costs."""
+    return WindowClinician(hours, eps=eps)
+
+
+def _window_table(
+    data: SeedData, hours: float, align: str
+) -> tuple[int, binning.ActionCoder, dict[str, np.ndarray]]:
+    """Window length in ticks, action coder and transition table of the training logs."""
+    window = int(round(hours / model.TICK))
+    coder = binning.ActionCoder.fit(data.logs, window)
+    return window, coder, binning.transitions(data.logs, window, align, coder)
+
+
 def label(entry: dict[str, Any]) -> str:
     """A policy's name in the results: the entry's `name`, or one built from it."""
     if "name" in entry:
         return entry["name"]
     params = {k: v for k, v in entry.items() if k != "policy"}
+    if entry["policy"] in ("cql", "bc"):
+        p = {"hours": 4.0, "align": "same"} | params
+        text = f"{entry['policy'].upper()} {p.pop('hours'):g} h bins, align={p.pop('align')}"
+        if p.pop("sample", False):
+            text += ", sampled"
+        return text + "".join(f", {k}={v}" for k, v in p.items())
+    if entry["policy"] == "clinician_window":
+        p = {"hours": 4.0, "eps": 0.0} | params
+        text = "clinician " + (
+            "every reading" if p["hours"] is None else f"every {p['hours']:g} h"
+        )
+        return text + (f", eps={p['eps']}" if p["eps"] else "")
     if entry["policy"] == "fqi":
         p = {
             "hours": 4.0,

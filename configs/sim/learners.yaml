@@ -1,0 +1,30 @@
+# P3: is "finer bins don't help" FQI's problem alone? CQL and behaviour cloning on the
+# corrected tables at 4, 2 and 1 h, next to the clinician's own rules deciding every
+# reading or every 4, 2, 1 h (no learning). CQL needs torch: uv sync --extra ml.
+# Run: uv run python scripts/sim/01_run.py --config learners --seeds $(seq 0 19) --slurm
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [0]
+plugins: []
+policies:
+  - {policy: clinician, name: clinician (as logged)}
+  - {policy: clinician_window, hours: null}
+  - {policy: clinician_window, hours: 1}
+  - {policy: clinician_window, hours: 2}
+  - {policy: clinician_window, hours: 4}
+  - {policy: fqi, hours: 4, align: before, support: 0.3}
+  - {policy: fqi, hours: 2, align: before, support: 0.3}
+  - {policy: fqi, hours: 1, align: before, support: 0.3}
+  - {policy: cql, hours: 4, align: before}
+  - {policy: cql, hours: 2, align: before}
+  - {policy: cql, hours: 1, align: before}
+  - {policy: bc, hours: 4, align: before}
+  - {policy: bc, hours: 2, align: before}
+  - {policy: bc, hours: 1, align: before}
+  - {policy: bc, hours: 4, align: before, sample: true}  # the WIS control: stochastic, exposes action_probs
+estimators: []
