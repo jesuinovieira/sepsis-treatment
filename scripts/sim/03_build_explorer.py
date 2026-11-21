@@ -1,13 +1,13 @@
 """Write the data behind the team site's Explorer page: a few patients, one seed.
 
-    uv run python scripts/sim/03_build_explorer.py --sweep outputs/sim/runs/<run>
+    uv run python scripts/sim/03_build_explorer.py --sweep outputs/sim/runs/<run> [<run> ...]
     uv run python scripts/sim/03_build_explorer.py --slurm ...      # same, as a CPU job
 
 Eight test patients of one seed, from the mildest to
 the sickest course under the clinician, each under the clinician and the policies
 below; what the 4/2/1-h tables read from the clinician's chart; and, from `--sweep`
-(a harness run folder or the older results.json folder), each policy's outcome on
-every seed. Output: outputs/sim/explorer.json (small, synthetic).
+(harness run folders, merged, or one older results.json folder), each policy's outcome
+on every seed. Output: outputs/sim/explorer.json (small, synthetic).
 """
 
 from __future__ import annotations
@@ -46,7 +46,9 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--config", default="sweep", help="data settings to use")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--sweep", type=Path, help="run folder with results for every seed")
+    p.add_argument(
+        "--sweep", type=Path, nargs="+", help="run folders with results for every seed"
+    )
     p.add_argument(
         "--out", type=Path, default=paths.OUTPUTS_ROOT / "sim" / "explorer.json"
     )
@@ -161,20 +163,29 @@ def series(a: np.ndarray, digits: int) -> list[float | None]:
     return [None if np.isnan(v) else round(float(v), digits) for v in a]
 
 
-def sweep(folder: Path) -> dict:
-    """Every policy's outcome on every seed, from a harness run or an older sweep."""
-    if (folder / "results.jsonl").exists():
-        df = results.load([folder])
+def sweep(folders: list[Path]) -> dict:
+    """Every policy's outcome on every seed, from harness runs or one older sweep.
+
+    A policy found in several runs on the same seed keeps its latest row."""
+    if all((f / "results.jsonl").exists() for f in folders):
+        df = results.load(folders)
         rows = df.to_dict("records")
-        version = str(df["version"].iloc[0])
+        version = ", ".join(sorted(df["version"].astype(str).unique()))
     else:
-        old = json.loads((folder / "results.json").read_text())
+        assert len(folders) == 1, "an older results.json folder cannot be merged"
+        old = json.loads((folders[0] / "results.json").read_text())
         rows, version = old["rows"], old["version"]
     keep = [{k: r[k] for k in SWEEP_COLS if k in r} for r in rows]
     for r in keep:
         for k in SWEEP_COLS[2:]:
             r[k] = round(float(r[k]), 4)
-    return {"source": folder.name, "version": version, "rows": keep}
+    # A per-seed or merged subfolder is named after its run, the folder above it
+    names = {
+        f.parent.name if f.name.startswith(("seed", "merged")) else f.name
+        for f in folders
+    }
+    source = ", ".join(sorted(names))
+    return {"source": source, "version": version, "rows": keep}
 
 
 if __name__ == "__main__":
