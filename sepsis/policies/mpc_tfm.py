@@ -504,11 +504,18 @@ def _tfm(
         k = tick // st.every
         if optimizer == "grad" and plan["actions"] is None:  # the first plan
             plan["actions"] = planner.grad_plan(k, s, steps, lr, sweeps)
+            with torch.no_grad():  # what the model promises, to compare with the truth
+                c = planner.cost(planner.onehot(plan["actions"]), k, s)
+            info["predicted_damage"] = c.mean().item() * learned.norm.d_scale
         elif optimizer == "grad":  # later: the last plan, polished from now
             plan["actions"] = planner.polish(plan["actions"], k, s)
         else:  # CEM from the last distribution, kept a little open
             probs = 0.7 * plan["probs"] + 0.3 / a
             plan["actions"], plan["probs"] = planner.cem_plan(probs, k, s)
+            if k == 0:
+                with torch.no_grad():
+                    c = planner.cost(planner.onehot(plan["actions"]), k, s)
+                info["predicted_damage"] = c.mean().item() * learned.norm.d_scale
         info["plan_seconds"] += time.time() - t1
         return st.dose(plan["actions"][:, k].cpu().numpy())
 
