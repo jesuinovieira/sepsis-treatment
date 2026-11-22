@@ -35,6 +35,23 @@
 - Results: `outputs/sim/runs/<date>-<name>-<id>/results.jsonl`, one row per seed and policy.
 - Load all runs: `sepsis.evaluation.results.load()`.
 
+## MPC (`sepsis/policies/mpc.py`, `mpc_tfm.py`)
+
+- Plugins: `configs/sim/mpc.yaml` (true model), `mpc_tfm.yaml` (TFM). One GPU job per seed; `uv sync --extra ml --extra gpu`.
+- Same 12 actions as the learners (1-h dose levels), same playback (`sim.GridPolicy`).
+- Plans to the end of the follow-up; minimizes final damage, so mortality too.
+- Planner: gradients on relaxed action probabilities, round to the nearest doses, then polish one decision at a time.
+- Rounding alone is useless (damage 5-9 vs 0.15 after polishing): never skip the polish.
+- `mpc_oracle`: true equations, true patient, one plan at admission. Planned damage equals simulated damage.
+- `mpc_oracle` below 1 h starts from the hourly plan, so it is never worse.
+- `mpc_fit`: true equations, chart only. Refits 8 numbers per patient each hour (`sepsis/dynamics/patient.py`), then re-polishes the plan.
+- `mpc_tfm`: TFM fitted to the training logs, plus heads for damage between readings and over the follow-up.
+- Chart TFM needs the litres given so far: without it, edema is invisible and the planner floods patients.
+- Damage heads are bounded by what the logs show; the follow-up head learns log(1 + damage). Unbounded, they returned damage 10-20 on drifted states.
+- TFM reads 12 readings of history (3 predicts the follow-up badly).
+- `support: true`: a plan pays 1 unit of damage per litre above the logs' 99th percentile of fluid given by that hour.
+- Gaps: oracle to `mpc_fit` = missing information; `mpc_fit` to chart TFM = model error; oracle to full-state TFM = model error alone.
+
 ## Practices
 
 - Keep the model as small as the question needs.

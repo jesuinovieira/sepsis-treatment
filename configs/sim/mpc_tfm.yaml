@@ -1,5 +1,6 @@
 # Q4: MPC through TFM fitted to the training logs, on the chart (vs mpc_fit) and on the
-# full hidden state (vs the oracle), every hour; and the CEM check of the gradient plans.
+# full hidden state (vs the oracle), every hour; the CEM check of the gradient plans;
+# and both with plans kept within the fluid the logs contain (support).
 # Needs torch and a GPU: uv sync --extra ml --extra gpu; one job per seed.
 data:
   train: 3000
@@ -14,4 +15,6 @@ policies:
   - {policy: mpc_tfm, state: chart}
   - {policy: mpc_tfm, state: full}
   - {policy: mpc_tfm, state: chart, optimizer: cem}  # same model as the first entry
+  - {policy: mpc_tfm, state: chart, support: true}  # no more fluid than the logs had
+  - {policy: mpc_tfm, state: full, support: true}
 estimators: []

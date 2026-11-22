@@ -41,7 +41,7 @@ from sepsis.sim import model, sim
 from sepsis.sim.model import TICK
 
 HOURS = 48.0  # time is scaled by the stay's length for the network: t / HOURS in [0, 1]
-MEMORY = 3
+MEMORY = 12  # readings of history: 12 predicts the follow-up far better than 3 (R2 0.90 vs 0.21)
 FULL_DIMS = (0, 1, 2, 3, 4)  # V, E, c, s, L; damage is learned by its own head
 
 
@@ -206,59 +206,97 @@ def terminal_rows(
 
 # ---------------------------------------------------------------- the learned model
 class Heads(nn.Module):
-    """Damage over an interval, and damage of the follow-up, both >= 0 and in units of
-    `Norm.d_scale` (typical damage per hour)."""
+    """Damage over an interval, and damage of the follow-up, in units of
+    `Norm.d_scale` (typical damage per hour). Both are bounded by 1.5 times the most
+    the logs ever show (per hour for the first), so that states the model drifts into
+    cannot produce absurd costs."""
 
-    def __init__(self, dim: int, cond_dim: int, width: int = 128) -> None:
+    def __init__(
+        self, dim: int, cond_dim: int, rate_max: float, end_max: float
+    ) -> None:
         super().__init__()
         n_in = dim * (1 + MEMORY) + cond_dim
-        self.step = tfm.mlp(n_in + 2 * tfm.N_FREQS + 1, 1, width)
-        self.end = tfm.mlp(n_in + 1, 1, width)
+        self.step = tfm.mlp(n_in + 2 * tfm.N_FREQS + 1, 1, 128)
+        self.end = tfm.mlp(n_in + 1, 1, 128)
+        self.rate_max, self.end_max = 1.5 * rate_max, 1.5 * end_max
 
     def damage(self, t, dt, x, cond, mem):
+        """t, dt scaled by HOURS, as the flow sees them."""
         z = torch.cat([x, cond, mem, tfm.time_encoding(t), dt[:, None] * 10], 1)
-        return nn.functional.softplus(self.step(z))[:, 0]
+        return self.rate_max * dt * HOURS * torch.sigmoid(self.step(z))[:, 0]
 
     def follow_up(self, left, x, cond, mem):
+        """Learned on log(1 + damage): most patients add little after 48 h, a few a
+        lot, and a bound on the log scale keeps typical values off the flat tail."""
+        return torch.expm1(self.log_follow_up(left, x, cond, mem))
+
+    def log_follow_up(self, left, x, cond, mem):
         z = torch.cat([x, cond, mem, left[:, None] * 10], 1)
-        return nn.functional.softplus(self.end(z))[:, 0] * (HOURS + 120.0)
+        return np.log1p(self.end_max) * torch.sigmoid(self.end(z))[:, 0]
 
 
-def _fit_heads(
-    heads, pairs, term, val_pairs, val_term, epochs=200, lr=1e-3, patience=15
-):
-    """Mean squared error, Adam, early stopping on the validation loss."""
-    opt = torch.optim.Adam(heads.parameters(), lr=lr)
-
-    def losses(p, tm):
-        d = heads.damage(p["t0"], p["t1"] - p["t0"], p["x0"], p["cond"], p["mem"])
-        f = heads.follow_up(tm["left"], tm["x"], tm["cond"], tm["mem"])
-        return ((d - p["dmg"]) ** 2).mean(), ((f - tm["y"]) ** 2).mean() / (
-            HOURS + 120.0
-        )
-
+def _fit(net_loss, params, n, val_loss, epochs=300, lr=1e-3, patience=20, batch=4096):
+    """Adam on minibatches of `n` rows, early stopping on `val_loss()`; returns the
+    best validation loss and restores the best weights of `params` (a module)."""
+    opt = torch.optim.Adam(params.parameters(), lr=lr, weight_decay=1e-5)
     best, best_state, bad = float("inf"), None, 0
-    n = len(pairs["x0"])
     for _ in range(epochs):
-        for idx in torch.randperm(n, device=pairs["x0"].device).split(4096):
-            p = {k: v[idx] for k, v in pairs.items()}
-            a, b = losses(p, term)
+        for idx in torch.randperm(n).split(batch):
+            loss = net_loss(idx)
             opt.zero_grad()
-            (a + b).backward()
+            loss.backward()
             opt.step()
         with torch.no_grad():
-            a, b = losses(val_pairs, val_term)
-            v = (a + b).item()
+            v = val_loss().item()
         if v < best:
             best, bad = v, 0
-            best_state = {k: t.clone() for k, t in heads.state_dict().items()}
+            best_state = {k: t.clone() for k, t in params.state_dict().items()}
         else:
             bad += 1
             if bad >= patience:
                 break
     if best_state is not None:
-        heads.load_state_dict(best_state)
+        params.load_state_dict(best_state)
     return best
+
+
+def _fit_heads(heads: Heads, pairs, term, val_pairs, val_term) -> dict[str, float]:
+    """Each head on its own, mean squared error relative to its bound; returns the
+    held-out R^2 of each."""
+
+    def step_loss(p, idx=None):
+        p = p if idx is None else {k: v[idx] for k, v in p.items()}
+        d = heads.damage(p["t0"], p["t1"] - p["t0"], p["x0"], p["cond"], p["mem"])
+        return (((d - p["dmg"]) / heads.rate_max) ** 2).mean()
+
+    def end_loss(tm, idx=None):
+        tm = tm if idx is None else {k: v[idx] for k, v in tm.items()}
+        f = heads.log_follow_up(tm["left"], tm["x"], tm["cond"], tm["mem"])
+        return ((f - torch.log1p(tm["y"])) ** 2).mean()
+
+    _fit(
+        lambda i: step_loss(pairs, i),
+        heads.step,
+        len(pairs["x0"]),
+        lambda: step_loss(val_pairs),
+    )
+    _fit(
+        lambda i: end_loss(term, i),
+        heads.end,
+        len(term["y"]),
+        lambda: end_loss(val_term),
+        batch=256,
+    )
+
+    with torch.no_grad():
+        p, tm = val_pairs, val_term
+        d = heads.damage(p["t0"], p["t1"] - p["t0"], p["x0"], p["cond"], p["mem"])
+        f = heads.follow_up(tm["left"], tm["x"], tm["cond"], tm["mem"])
+
+    def r2(pred, y):
+        return float(1 - ((pred - y) ** 2).mean() / y.var())
+
+    return {"heads_r2_damage": r2(d, p["dmg"]), "heads_r2_follow_up": r2(f, tm["y"])}
 
 
 @dataclass
@@ -303,16 +341,15 @@ def learn(data: SeedData, state: str, seed: int, epochs: int = 300) -> Learned:
         patience=20,
         seed=seed,
     )
-    heads = Heads(dim, cond_dim).to(dev)
-    head_loss = _fit_heads(heads, train, term, val, val_term)
+    rate = train["dmg"] / ((train["t1"] - train["t0"]) * HOURS).clamp(min=TICK)
+    heads = Heads(dim, cond_dim, rate.max().item(), term["y"].max().item()).to(dev)
+    head_r2 = _fit_heads(heads, train, term, val, val_term)
     flow.eval()
     heads.eval()
     with torch.no_grad():  # one-step error on held-out patients, in the data's units
         x1 = flow.step(val["t0"], val["t1"], val["x0"], val["cond"], val["mem"])
         rmse = ((x1 - val["x1"]) ** 2).mean(0).sqrt().cpu().numpy() * norm.x_std
-    info = {f"tfm_rmse_{i}": float(e) for i, e in enumerate(rmse)} | {
-        "heads_val_loss": head_loss
-    }
+    info = {f"tfm_rmse_{i}": float(e) for i, e in enumerate(rmse)} | head_r2
     return Learned(flow, heads, norm, info)
 
 
@@ -334,8 +371,14 @@ class Start(NamedTuple):
 class Planner:
     """Cost of plans under the learned model, and the optimizers."""
 
-    def __init__(self, learned: Learned, st: Setup, n_steps: int = 5) -> None:
+    def __init__(
+        self, learned: Learned, st: Setup, cap: np.ndarray | None = None, n_steps=5
+    ) -> None:
+        """`cap` (hours + 1,): most litres the plan may have given by each hour without
+        a penalty (the support check); None for no limit."""
         self.m, self.st, self.n_steps = learned, st, n_steps
+        self.cap = None if cap is None else torch.as_tensor(cap, device=_device())
+        self.penalty = 1.0 / learned.norm.d_scale  # 1 unit of damage per litre over
         dev = _device()
         self.fluid = torch.as_tensor(st.menu.fluid, device=dev)
         self.vaso = torch.as_tensor(st.menu.vaso, device=dev)
@@ -364,6 +407,9 @@ class Planner:
             )
             mem = torch.cat([mem[:, x.shape[1] :], x], 1)
             x, t, given = nxt, t1, given + litres
+            if self.cap is not None:
+                over = torch.relu(given - self.cap[j + 1])
+                total = total + self.penalty * over
         left = torch.zeros_like(t)
         return total + self.m.heads.follow_up(left, x, cond, mem)
 
@@ -468,8 +514,11 @@ def _tfm(
     lr: float = 0.3,
     sweeps: int = 3,
     epochs: int = 300,
+    support: bool = False,
 ) -> sim.Controller:
-    """MPC through TFM fitted to the training logs, on the chart or the full state."""
+    """MPC through TFM fitted to the training logs, on the chart or the full state.
+    With `support`, plans pay for giving more fluid by any hour than 99% of the logged
+    patients had (the model knows nothing beyond that)."""
     assert state in ("chart", "full") and optimizer in ("grad", "cem")
     t0 = time.time()
     key = (id(data.logs), seed, state, epochs)
@@ -477,7 +526,12 @@ def _tfm(
         _LEARNED[key] = learn(data, state, seed, epochs)
     learned = _LEARNED[key]
     st = Setup.of(data, hours)
-    planner = Planner(learned, st)
+    cap = None
+    if support:
+        given = np.cumsum(data.logs.fluid_rate, axis=1) * TICK
+        given = np.concatenate([np.zeros((data.logs.n, 1)), given], axis=1)
+        cap = np.percentile(given[:, :: st.every], 99, axis=0)
+    planner = Planner(learned, st, cap)
     dev = _device()
     n = data.test["x0"].shape[0]
     a = len(st.menu)
