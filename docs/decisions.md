@@ -25,6 +25,10 @@
 - 2026-11-14: fluid action = litres started in the window, played back as 0.5 L boluses. Same meaning at every bin size. (JV)
 - 2026-11-12: simulator starter code copied in, not a submodule. Not settled. (JV)
 
+## Planning (Q3)
+
+- 2026-11-21: MPC cost and search fixed (`sepsis/policies/mpc.py`), measured on 6 simulated patients, 48 h, 30-min blocks. Integration steps above one tick are refused: a 15-min tail gave NaN with vasopressor running; 5-min steps stay within 0.011 damage of 1-min steps (64 patients). The any-dose search from all zeros stopped short (mean damage 0.055 at 600 steps) and was beaten by narrower plans on 3 patients; from the clinician's treatment or a small constant dose it reaches 0.043, and three starts agree to 0.001. So the ceiling runs from several first guesses (`from_starts`) and keeps any narrower plan that beats it (`keep_best`). Not proven optimal. (EL)
+
 ## Infra
 
 - 2026-11-09: an AI session may run scripts in full mode and read printed aggregates. Never reads the data. (team)
