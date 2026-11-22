@@ -11,6 +11,11 @@ seeds: [0]
 plugins: [sepsis.policies.oracle]
 policies:
   - {policy: clinician, eps: 0.0, name: clinician (no random actions)}
-  - {policy: oracle_any_dose, minutes: 60, name: "oracle, any dose, 1 h"}
+  - {policy: oracle_any_dose, minutes: 240, levels: {hours: 4}, name: "oracle, any dose, 4 h"}
+  - {policy: oracle_any_dose, minutes: 60, within: [240], levels: {hours: 1, from_hours: 4}, name: "oracle, any dose, 1 h"}
   - {policy: oracle_any_dose, minutes: 5, within: [60], name: "oracle, any dose, 5 min"}
+  - {policy: oracle_levels, hours: 4, name: "oracle, FQI actions, 4 h"}
+  - {policy: oracle_levels, hours: 1, from_hours: 4, name: "oracle, FQI actions, 1 h"}
+  - {policy: fqi, hours: 4, align: before, support: 0.3}
+  - {policy: fqi, hours: 1, align: before, support: 0.3}
 estimators: []
