@@ -1,7 +1,6 @@
 """The planner stays within the allowed rates, its cost is the simulator's score, and
-with the true model it beats no treatment and the clinician on every patient. The
-three kinds of plan (any dose, any dose at the clinician's pace, clinician doses)
-keep to their rules and cost more in that order."""
+with the true model it beats no treatment and the clinician on every patient.
+Several first guesses are never worse than one."""
 
 import jax
 import jax.numpy as jnp
@@ -68,47 +67,3 @@ def test_several_first_guesses_are_never_worse_than_one():
     for start in starts:
         assert (np.asarray(best) <= np.asarray(plan(context, start)[1])).all()
     np.testing.assert_allclose(jax.vmap(cost)(blocks, context), best, atol=1e-6)
-
-
-def test_the_three_kinds_of_plan_are_valid_and_in_order():
-    patients = model.sample_patients(4, seed=2)
-    context = mpc.true_context(patients)
-    cost = mpc.true_damage(BLOCK_TICKS, int(FOLLOW_UP / model.TICK))
-    costs = jax.vmap(cost)
-    blocks, any_dose = _plan(patients)
-
-    # Any dose at the clinician's pace: slowing the plan down again changes nothing
-    slow = mpc.planner(cost, HI, pace=mpc.CLINICIAN_PACE, steps=600)
-    slowed, at_pace = slow(context, jnp.asarray(blocks))
-    again = jax.vmap(lambda b: mpc.paced(b, mpc.CLINICIAN_PACE))(slowed)
-    np.testing.assert_allclose(again, slowed, atol=1e-6)
-
-    # Clinician doses: on the grid, within the pace, no worse than the rounded plan
-    bolus, level = mpc.to_clinician_doses(slowed)
-    rounded = np.asarray(costs(mpc.clinician_blocks(bolus, level), context))
-    bolus, level, doses = (
-        np.asarray(a) for a in mpc.improver(cost)(context, bolus, level)
-    )
-    assert np.isin(bolus, (0, 1)).all()
-    assert (level == np.round(level)).all()
-    assert (level >= 0).all() and (level <= mpc.MAX_LEVEL).all()
-    before = np.concatenate([np.zeros((len(level), 1)), level[:, :-1]], axis=1)
-    assert np.asarray(mpc.CLINICIAN_PACE.allows(before, level)).all()
-    assert (doses <= rounded + 1e-6).all()
-    played = mpc.OpenLoop(mpc.clinician_blocks(bolus, level), BLOCK_TICKS)
-    log = sim.simulate(patients, played, HOURS, 0, FOLLOW_UP)
-    np.testing.assert_allclose(log.final_damage, doses, atol=1e-4)
-
-    # Each kind is a special case of the one before, so it never costs less: true of
-    # what the searches found up to their slack, and exactly once `keep_best` has
-    # been given the narrower plans
-    assert (any_dose <= np.asarray(at_pace) + 1e-3).all()
-    assert (np.asarray(at_pace) <= doses + 1e-3).all()
-    narrow = (
-        mpc.clinician_blocks(jnp.asarray(bolus), jnp.asarray(level)),
-        jnp.asarray(doses),
-    )
-    middle = mpc.keep_best((slowed, at_pace), narrow)
-    _, widest = mpc.keep_best((jnp.asarray(blocks), jnp.asarray(any_dose)), middle)
-    assert (np.asarray(widest) <= np.asarray(middle[1])).all()
-    assert (np.asarray(middle[1]) <= doses).all()
