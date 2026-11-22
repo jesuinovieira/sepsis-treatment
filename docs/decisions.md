@@ -27,6 +27,7 @@
 
 ## Planning (Q3)
 
+- 2026-11-22: any-dose oracle in the harness (`sepsis/policies/oracle.py`, config `oracle`): true model, true state, one plan per test patient, doses held 1 h or 5 min; fluid up to 1 L/h, vasopressor up to 1.0. Check on seed 0 with 200 test patients (not a result): mortality clinician without random actions 0.342, oracle 1 h 0.120, oracle 5 min 0.119. Holding a dose for an hour costs the oracle almost nothing. The 5 min plan is handed the 1 h plan, so it is never worse. Best plan found, not proven optimal. About 4.5 min of search per 200 patients on a laptop: the 20 seeds of 1,000 are a cluster job. (EL)
 - 2026-11-21: MPC cost and search fixed (`sepsis/policies/mpc.py`), measured on 6 simulated patients, 48 h, 30-min blocks. Integration steps above one tick are refused: a 15-min tail gave NaN with vasopressor running; 5-min steps stay within 0.011 damage of 1-min steps (64 patients). The any-dose search from all zeros stopped short (mean damage 0.055 at 600 steps) and was beaten by narrower plans on 3 patients; from the clinician's treatment or a small constant dose it reaches 0.043, and three starts agree to 0.001. So the ceiling runs from several first guesses (`from_starts`) and keeps any narrower plan that beats it (`keep_best`). Not proven optimal. (EL)
 
 ## Infra

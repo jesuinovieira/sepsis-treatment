@@ -1,0 +1,16 @@
+# Q3: oracles that plan with the true model and the true state, next to the references.
+# Run: uv run python scripts/sim/01_run.py --config oracle   (add --test 200 for a quick look)
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [0]
+plugins: [sepsis.policies.oracle]
+policies:
+  - {policy: clinician, eps: 0.0, name: clinician (no random actions)}
+  - {policy: oracle_any_dose, minutes: 60, name: "oracle, any dose, 1 h"}
+  - {policy: oracle_any_dose, minutes: 5, within: [60], name: "oracle, any dose, 5 min"}
+estimators: []
