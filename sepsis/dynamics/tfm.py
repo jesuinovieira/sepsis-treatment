@@ -103,21 +103,28 @@ class TFM(nn.Module):
             loss = loss + ((self.noise(inputs) - err) ** 2).mean()
         return loss
 
-    @torch.no_grad()
-    def step(self, t0, t1, x, cond, mem, n_steps: int = 10, sample: bool = False):
+    def integrate(self, t0, t1, x, cond, mem, n_steps: int = 10) -> torch.Tensor:
         """Integrate the flow from x at t0 to t1; returns x at t1 (n, dim).
 
         Euler steps written as moving a fraction h / time_left of the way to the
         predicted next observation, capped at all of it. That is the same ODE, without
-        the blow-up of v = (x_hat - x) / time_left as time_left reaches zero. With
-        ``sample``, the end point gets Gaussian noise of the predicted spread.
+        the blow-up of v = (x_hat - x) / time_left as time_left reaches zero.
+        Differentiable, for planning through the model; `step` is the no-grad version.
         """
         h = (t1 - t0) / n_steps
-        x_start, t = x, t0
+        t = t0
         for _ in range(n_steps):
             x_hat, left = self(t, x, cond, mem)
             frac = (h / left.clamp(min=1e-6)).clamp(0, 1)
             x, t = x + frac[:, None] * (x_hat - x), t + h
+        return x
+
+    @torch.no_grad()
+    def step(self, t0, t1, x, cond, mem, n_steps: int = 10, sample: bool = False):
+        """`integrate` without gradients. With ``sample``, the end point gets Gaussian
+        noise of the predicted spread."""
+        x_start = x
+        x = self.integrate(t0, t1, x, cond, mem, n_steps)
         if sample:
             x = x + self.spread(t0, x_start, cond, mem) * torch.randn_like(x)
         return x

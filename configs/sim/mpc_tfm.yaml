@@ -1,0 +1,17 @@
+# Q4: MPC through TFM fitted to the training logs, on the chart (vs mpc_fit) and on the
+# full hidden state (vs the oracle), every hour; and the CEM check of the gradient plans.
+# Needs torch and a GPU: uv sync --extra ml --extra gpu; one job per seed.
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [0]
+plugins: [sepsis.policies.mpc, sepsis.policies.mpc_tfm]
+policies:
+  - {policy: mpc_tfm, state: chart}
+  - {policy: mpc_tfm, state: full}
+  - {policy: mpc_tfm, state: chart, optimizer: cem}  # same model as the first entry
+estimators: []
