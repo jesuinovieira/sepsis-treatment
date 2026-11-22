@@ -23,6 +23,12 @@ policies:
   - {policy: fqi, hours: 1, align: same, support: 0.3}
   - {policy: fqi, hours: 1, align: before, support: 0.3}
   - {policy: fqi, hours: 4, align: before, support: null}
+  # Controls: policies that overlap with the clinician by construction (P3's learners,
+  # learners.yaml). If the estimators work here and fail on FQI, the failure is the
+  # policies' lack of overlap, not the estimators.
+  - {policy: bc, hours: 4, align: before}                # greedy clone: deterministic, agrees often
+  - {policy: bc, hours: 4, align: before, sample: true}  # sampled clone: exact action_probs, every stay gets weight
+  - {policy: cql, hours: 4, align: before}               # a learner that stays near the data by design
 estimators:            # each entry varies one setting from the headline (sepsis/evaluation/ope.py)
   - {estimator: logged}                    # the clinician's own mortality: ignores the policy
   - {estimator: wis}                       # headline: policy's own alignment, sharp classifier, cross-fitted
