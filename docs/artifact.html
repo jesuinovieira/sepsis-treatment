@@ -3240,7 +3240,7 @@ ENTRIES.upd1119d = { nav: "Outcome-only reward", sub: "", title: "Nov 19 · Lear
 
 // ---------- Nov 22: who sees what. 20 seeds, branch mpc: outputs/sim/runs/2026-11-2{1,2}-mpc*, tmp/mpc/report.py ----------
 const WHO_SYM = { x: "x", y: "y", phi: String.raw`\phi`, phi2: String.raw`\phi'`, m: "m", H: "H", H12: "H_{12}", none: String.raw`\varnothing`,
-  r: "r", th: String.raw`\theta`, thh: String.raw`\hat\theta`, tau: String.raw`\tau`, f: "f", fh: String.raw`\hat f`, Q: String.raw`\hat Q`, pi: String.raw`\hat\pi`, rules: String.raw`\rho` };
+  r: "r", th: String.raw`\theta`, thh: String.raw`\hat\theta`, tau: String.raw`\tau`, f: "f", fh: String.raw`\hat f`, Q: String.raw`\hat Q`, pi: String.raw`\hat\pi`, rules: String.raw`\rho`, u: "u", a: "a" };
 const WHO_LEGEND = [
   ["Sees now", [["x", "the hidden state: circulating volume, edema, vasopressor effect, vasodilation, lactate"],
     ["y", "the chart: MAP readings (every 15 min to 1 h, ±3 mmHg) and lactate results (every 2 to 6 h, 30 min late)"],
@@ -3261,67 +3261,87 @@ const WHO_LEGEND = [
     ["Q", "the action with the best learned value (FQI: trees; CQL: a network held near the logs)"],
     ["pi", "the action the clinician most likely took (copying the clinician, BC)"],
     ["rules", "the scripted protocol: bolus if fluid helps, else raise the vasopressor"]]],
+  ["Learns from", [["u", "the doses actually given, as rates"],
+    ["a", "the 12 action levels: each window's doses replaced by their level's median, as in the learners' tables"],
+    ["-", "nothing learned: true equations or fixed rules"]]],
 ];
-// [policy, sees, history, patient, decides by, every, mortality, sd over seeds, fluid L, mean vaso, hours MAP < 65]
+// [policy, sees, history, patient, decides by, learns from, every, mortality, sd over seeds, fluid L, mean vaso, hours MAP < 65]
 const WHO_ROWS = [
   ["1 · Oracle: the true patient, the true equations", "--add", [
-    ["Oracle", "x", "none", "th", "f", "5 min", 0.143, 0.005, 2.08, 0.104, 6.3],
-    ["Oracle", "x", "none", "th", "f", "1 h", 0.153, 0.005, 1.90, 0.109, 6.5]]],
+    ["Oracle", "x", "none", "th", "f", "-", "5 min", 0.143, 0.005, 2.08, 0.104, 6.3],
+    ["Oracle", "x", "none", "th", "f", "-", "1 h", 0.153, 0.005, 1.90, 0.109, 6.5],
+    ["Oracle, that window's actions", "x", "none", "th", "f", "-", "2 h", 0.147, 0.005, 1.88, 0.109, 6.5],
+    ["Oracle, that window's actions", "x", "none", "th", "f", "-", "4 h", 0.152, 0.005, 1.86, 0.112, 6.6]]],
   ["2 · Fair ceiling: the true equations, the chart only", "--add", [
-    ["MPC, patient fitted to the chart", "y", "H", "thh", "f", "1 h", 0.168, 0.006, 1.97, 0.112, 6.6]]],
+    ["MPC, patient fitted to the chart", "y", "H", "thh", "f", "-", "1 h", 0.168, 0.006, 1.97, 0.112, 6.6]]],
   ["3 · MPC on a model learned from the logs (TFM)", "--add", [
-    ["TFM, full state", "x", "H12", "th", "fh", "1 h", 0.231, 0.014, 1.94, 0.219, 5.6],
-    ["TFM, full state, fluid cap", "x", "H12", "th", "fh", "1 h", 0.228, 0.009, 1.75, 0.220, 5.6],
-    ["TFM, chart", "y", "H12", "-", "fh", "1 h", 0.297, 0.059, 2.32, 0.109, 8.4],
-    ["TFM, chart, fluid cap", "y", "H12", "-", "fh", "1 h", 0.276, 0.043, 2.05, 0.112, 8.6],
-    ["TFM, chart, CEM search", "y", "H12", "-", "fh", "1 h", 0.288, 0.019, 1.73, 0.130, 10.1]]],
+    ["TFM, full state", "x", "H12", "th", "fh", "u", "1 h", 0.231, 0.014, 1.94, 0.219, 5.6],
+    ["TFM, full state, fluid cap", "x", "H12", "th", "fh", "u", "1 h", 0.228, 0.009, 1.75, 0.220, 5.6],
+    ["TFM, chart", "y", "H12", "-", "fh", "u", "1 h", 0.297, 0.059, 2.32, 0.109, 8.4],
+    ["TFM, chart, fluid cap", "y", "H12", "-", "fh", "u", "1 h", 0.276, 0.043, 2.05, 0.112, 8.6],
+    ["TFM, chart, CEM search", "y", "H12", "-", "fh", "u", "1 h", 0.288, 0.019, 1.73, 0.130, 10.1],
+    ["TFM on the 7 features", "phi", "-", "-", "fh", "u", "1 h", 0.297, 0.035, 1.78, 0.121, 11.1],
+    ["TFM on the 7 features", "phi", "-", "-", "fh", "u", "4 h", 0.341, 0.055, 1.55, 0.130, 11.3],
+    ["TFM on the 7 features", "phi", "-", "-", "fh", "a", "1 h", 0.427, 0.050, 2.28, 0.132, 11.6],
+    ["TFM on the 7 features", "phi", "-", "-", "fh", "a", "4 h", 0.577, 0.088, 2.65, 0.106, 17.1]]],
   ["4 · Learned from binned logs", "--fqi", [
-    ["CQL", "phi", "-", "-", "Q", "4 h", 0.360, 0.015, 0.93, 0.308, 8.7],
-    ["CQL", "phi", "-", "-", "Q", "2 h", 0.389, 0.033, 1.03, 0.206, 13.5],
-    ["CQL", "phi", "-", "-", "Q", "1 h", 0.606, 0.047, 1.02, 0.067, 26.2],
-    ["FQI", "phi", "-", "-", "Q", "4 h", 0.402, 0.016, 1.79, 0.217, 10.8],
-    ["FQI", "phi", "-", "-", "Q", "2 h", 0.399, 0.024, 1.76, 0.217, 10.5],
-    ["FQI", "phi", "-", "-", "Q", "1 h", 0.419, 0.020, 1.95, 0.190, 11.7],
-    ["BC", "phi", "-", "-", "pi", "4 h", 0.398, 0.012, 0.84, 0.363, 7.5],
-    ["BC", "phi", "-", "-", "pi", "1 h", 0.639, 0.050, 0.50, 0.187, 23.5],
-    ["FQI, usual table", "phi2", "-", "-", "Q", "4 h", 0.743, 0.044, 1.37, 0.190, 21.6]]],
+    ["CQL", "phi", "-", "-", "Q", "a", "4 h", 0.360, 0.015, 0.93, 0.308, 8.7],
+    ["CQL", "phi", "-", "-", "Q", "a", "2 h", 0.389, 0.033, 1.03, 0.206, 13.5],
+    ["CQL", "phi", "-", "-", "Q", "a", "1 h", 0.606, 0.047, 1.02, 0.067, 26.2],
+    ["CQL + history", "phi", "H12", "-", "Q", "a", "4 h", 0.366, 0.018, 0.96, 0.317, 8.4],
+    ["CQL + history", "phi", "H12", "-", "Q", "a", "2 h", 0.384, 0.023, 1.04, 0.216, 13.1],
+    ["CQL + history", "phi", "H12", "-", "Q", "a", "1 h", 0.607, 0.051, 1.18, 0.080, 24.4],
+    ["FQI", "phi", "-", "-", "Q", "a", "4 h", 0.402, 0.016, 1.79, 0.217, 10.8],
+    ["FQI", "phi", "-", "-", "Q", "a", "2 h", 0.399, 0.024, 1.76, 0.217, 10.5],
+    ["FQI", "phi", "-", "-", "Q", "a", "1 h", 0.419, 0.020, 1.95, 0.190, 11.7],
+    ["FQI + history", "phi", "H12", "-", "Q", "a", "4 h", 0.394, 0.014, 1.52, 0.249, 9.6],
+    ["FQI + history", "phi", "H12", "-", "Q", "a", "2 h", 0.386, 0.018, 1.44, 0.231, 10.3],
+    ["FQI + history", "phi", "H12", "-", "Q", "a", "1 h", 0.446, 0.021, 1.21, 0.286, 10.2],
+    ["BC", "phi", "-", "-", "pi", "a", "4 h", 0.398, 0.012, 0.84, 0.363, 7.5],
+    ["BC", "phi", "-", "-", "pi", "a", "1 h", 0.639, 0.050, 0.50, 0.187, 23.5],
+    ["FQI, usual table", "phi2", "-", "-", "Q", "a", "4 h", 0.743, 0.044, 1.37, 0.190, 21.6]]],
   ["References", "--clin", [
-    ["Clinician, no random actions", "m", "r", "tau", "rules", "each MAP", 0.325, 0.009, 1.20, 0.205, 9.3],
-    ["Clinician's rules", "m", "r", "tau", "rules", "1 h", 0.341, 0.009, 1.08, 0.199, 10.3],
-    ["Clinician's rules", "m", "r", "tau", "rules", "2 h", 0.376, 0.010, 0.96, 0.210, 10.7],
-    ["Clinician's rules", "m", "r", "tau", "rules", "4 h", 0.456, 0.008, 0.84, 0.225, 11.7],
-    ["Clinician, as logged (20% random)", "m", "r", "tau", "rules", "each MAP", 0.421, 0.009, 2.65, 0.189, 9.1],
-    ["No treatment", "-", "-", "-", "-", "", 0.940, 0.006, 0.0, 0.0, 46.2]]],
+    ["Clinician, no random actions", "m", "r", "tau", "rules", "-", "each MAP", 0.325, 0.009, 1.20, 0.205, 9.3],
+    ["Clinician's rules", "m", "r", "tau", "rules", "-", "1 h", 0.341, 0.009, 1.08, 0.199, 10.3],
+    ["Clinician's rules", "m", "r", "tau", "rules", "-", "2 h", 0.376, 0.010, 0.96, 0.210, 10.7],
+    ["Clinician's rules", "m", "r", "tau", "rules", "-", "4 h", 0.456, 0.008, 0.84, 0.225, 11.7],
+    ["Clinician, as logged (20% random)", "m", "r", "tau", "rules", "-", "each MAP", 0.421, 0.009, 2.65, 0.189, 9.1],
+    ["No treatment", "-", "-", "-", "-", "-", "", 0.940, 0.006, 0.0, 0.0, 46.2]]],
 ];
 // [from, to, what changes, gap in mortality, 95% interval over the 20 paired seeds]
 const WHO_PAIRS = [
-  ["Oracle 5 min", "Oracle 1 h", "the clock", "+0.010", "< 0.001"],
+  ["Oracle 1 h", "Oracle 4 h", "the clock, with perfect information", "−0.000", "< 0.001"],
   ["Oracle 1 h", "MPC, fitted", `\\(x, \\theta \\to y, \\hat\\theta\\): what the chart hides`, "+0.015", "< 0.001"],
-  ["Oracle 1 h", "TFM, full state", `\\(f \\to \\hat f\\): model error alone`, "+0.078", "0.005"],
-  ["MPC, fitted", "TFM, chart", `\\(f \\to \\hat f\\), and \\(H \\to H_{12}\\)`, "+0.130", "0.025"],
-  ["TFM, chart", "CQL 1 h", `\\(\\hat f \\to \\hat Q\\) and \\(y, H_{12} \\to \\phi\\): method and information together`, "+0.309", "0.032"],
+  ["Oracle 1 h", "TFM, full state", `\\(f \\to \\hat f\\): model error`, "+0.078", "0.005"],
+  ["TFM, chart", "TFM on the 7, 1 h", `\\(y, H_{12} \\to \\phi\\): history, for the planner`, "−0.001", "0.029"],
+  ["CQL 4 h", "CQL + history 4 h", `\\(\\phi \\to \\phi, H_{12}\\): history, for a learner`, "+0.006", "0.005"],
+  ["TFM on the 7, 1 h", "same, on levels", `\\(u \\to a\\): learning from the 12 levels`, "+0.130", "0.028"],
+  ["TFM on the 7, 4 h", "same, on levels", `\\(u \\to a\\), at 4 h`, "+0.235", "0.030"],
+  ["TFM on the 7, 1 h, levels", "FQI 1 h", `\\(\\hat f \\to \\hat Q\\): method, all else equal`, "−0.008", "0.021"],
+  ["TFM on the 7, 4 h, levels", "CQL 4 h", `\\(\\hat f \\to \\hat Q\\): method, all else equal`, "−0.217", "0.039"],
 ];
 const whoCell = (k) => (k === "-" ? `<span class="whon">–</span>` : `\\(${WHO_SYM[k]}\\)`);
-const whoTable = () => html("table", "ud num tight grps who", `<thead><tr><th>Policy</th><th class="c">Sees</th><th class="c">History</th><th class="c">Patient</th><th class="c">Decides by</th><th>Every</th><th>Mortality</th><th>Fluid (L)</th><th>Vaso (mean)</th><th>Hours MAP &lt; 65</th></tr></thead><tbody>${
-  WHO_ROWS.map(([g, c, rows]) => `<tr class="grp"><td colspan="10">${g}</td></tr>` + rows.map(([p, a, b, t, d, every, mo, sd, fl, va, hy]) =>
-    `<tr><td>${p}</td><td class="c">${whoCell(a)}</td><td class="c">${whoCell(b)}</td><td class="c">${whoCell(t)}</td><td class="c">${whoCell(d)}</td><td>${every}</td>` +
+const whoTable = () => html("table", "ud num tight grps who", `<thead><tr><th>Policy</th><th class="c">Sees</th><th class="c">History</th><th class="c">Patient</th><th class="c">Decides by</th><th class="c">Learns from</th><th>Every</th><th>Mortality</th><th>Fluid (L)</th><th>Vaso (mean)</th><th>Hours MAP &lt; 65</th></tr></thead><tbody>${
+  WHO_ROWS.map(([g, c, rows]) => `<tr class="grp"><td colspan="11">${g}</td></tr>` + rows.map(([p, a, b, t, d, l, every, mo, sd, fl, va, hy]) =>
+    `<tr><td>${p}</td><td class="c">${whoCell(a)}</td><td class="c">${whoCell(b)}</td><td class="c">${whoCell(t)}</td><td class="c">${whoCell(d)}</td><td class="c">${whoCell(l)}</td><td>${every}</td>` +
     `<td class="whm" title="± ${(1.96 * sd / Math.sqrt(20)).toFixed(3)}, 95% interval over 20 seeds"><span class="wbar"><i style="width:${(mo * 100).toFixed(1)}%;background:var(${c})"></i></span>${mo.toFixed(3)}</td>` +
     `<td>${fl.toFixed(2)}</td><td>${va.toFixed(2)}</td><td>${hy.toFixed(1)}</td></tr>`).join("")).join("")}</tbody>`);
-const whoLegend = () => h("div", { class: "row", style: "grid-template-columns: repeat(4, minmax(0, 1fr))" }, WHO_LEGEND.map(([title, items]) =>
+const whoLegend = () => h("div", { class: "row", style: "grid-template-columns: repeat(5, minmax(0, 1fr))" }, WHO_LEGEND.map(([title, items]) =>
   box(title, [html("dl", "model wholeg", items.map(([k, v]) => `<dt>${whoCell(k)}</dt><dd>${v}</dd>`).join(""))])));
 ENTRIES.upd1122 = { nav: "Who sees what", sub: "", title: "Nov 22 · MPC next to the learners: who sees what", color: "--add", steps: [
-  { name: "Table", build: (st) => page(st, `Planning on the chart beats every learner, <mark>but it also sees more than they do</mark>`,
+  { name: "Table", build: (st) => page(st, `History adds nothing; <mark>TFM wins by learning from the doses actually given, not the 12 levels</mark>`,
     col([h("div", { class: "tblwrap" }, whoTable()),
       whoLegend(),
       row("minmax(0, 1.5fr) minmax(0, 1fr)", [
         box("Pairs that change one thing (same patients, 20 seeds)", [h("div", { class: "tblwrap" }, html("table", "ud num tight", `<thead><tr><th>From</th><th>To</th><th>What changes</th><th>Mortality</th><th>±</th></tr></thead><tbody>${
           WHO_PAIRS.map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody>`))]),
         box("Reading it", [ul([
-          "Same symbol down a column, same information. Rows that differ in one column only are a fair pair.",
-          "TFM on the chart and the learners differ in two columns: what they see (\\(y, H_{12}\\) vs \\(\\phi\\)) and how they decide (\\(\\hat f\\) vs \\(\\hat Q\\)). So its lead mixes information and method.",
-          "Every MPC row chooses from the learners' 12 actions. Damage comes from the logs for TFM, as the learners' reward does.",
+          "Same symbol down a column, same information. Rows that differ in one column only are a fair pair (left).",
+          "History: 12 more readings change nothing, for TFM (0.297 either way) or for CQL and FQI (within 0.03).",
+          "Learns from: trained on the 12 levels instead of the doses given, TFM loses 0.13 at 1 h and 0.24 at 4 h. It then ties FQI at 1 h and trails CQL at 4 h. So most of its lead is the action coding (M3), not planning.",
+          "With perfect information the clock costs nothing (oracle 0.15 every 1 to 4 h): long windows cost when new readings must be acted on, which the oracle never needs.",
         ])], "accent")]),
-      src("Means over 20 seeds, 1,000 test patients each, the same for every row; hover a mortality for its 95% interval. Branch <code>mpc</code>: <code>sepsis/policies/mpc.py</code>, <code>mpc_tfm.py</code>; <code>docs/decisions.md</code>, Nov 22.")])) },
+      src("Means over 20 seeds, 1,000 test patients each, the same for every row; hover a mortality for its 95% interval. Every MPC row chooses from the learners' 12 actions (the 2-h and 4-h oracles from that window's). The history and 7-feature rows are tests, outside the main code: <code>tmp/mpc/hist_learners.py</code>, <code>tmp/mpc/tfm_phi.py</code>. Branch <code>mpc</code>; <code>docs/decisions.md</code>, Nov 22.")])) },
 ] };
 
 // ---------- TFM explained. Zhang et al. 2024 (TFM), arXiv 2410.21154; ours: sepsis/dynamics/tfm.py, sepsis/policies/mpc_tfm.py ----------
@@ -3451,7 +3471,7 @@ const TFM_QA = [
   ["How do you get an SDE from flow matching?", String.raw`Make the path between two readings a Brownian bridge, \(x_s \sim \mathcal N\big((1-s)\,x_k + s\,x_{k+1},\ \sigma^2 s(1-s)\big)\). That bridge is generated by \(dx = \frac{x_{k+1} - x}{1-s}\,ds + \sigma\,dW\) (Lemma 3.1). Regress a network on that drift, or equivalently on \(x_{k+1}\) itself (Prop. 3.3), and the learned SDE \(dx = \frac{\hat x_{k+1} - x}{\text{time left}}\,dt + \sigma\,dW\) reproduces the observed marginals. With \(\sigma = 0\) it is an ODE. A second head can learn \(\sigma\) from the prediction error (the uncertainty head). We train with a small constant noise, as the authors' code does, and plan with the deterministic flow.`],
   ["How does it handle irregular sampling?", String.raw`Time is continuous. Each pair keeps its own gap, the network sees the absolute time, and it also predicts the time left until the next reading (§3.3). Velocity = (predicted reading − current) / time left, integrated over any interval. Our MAP readings come 15 min to 1 h apart; nothing is resampled to a grid. The gap itself is informative: low pressures are rechecked sooner.`],
   ["And several variables, measured at different times?", String.raw`\(x\) is a vector, and one network predicts all of it. In the chart version the events are MAP readings and the last lactate result is carried forward (lactate is ordered every 2 to 6 h and arrives 30 min late). Doses are not part of \(x\): they condition the flow (mean fluid and vasopressor rates until the next reading, litres given so far). The full-state version predicts the 5 hidden variables, with the patient's 6 parameters as fixed inputs.`],
-  ["Why does it need history?", String.raw`A vector field gives one velocity per time and point. Two patients at the same reading at the same time, heading different ways, get the average (figure; the paper's crossing oscillators). Past readings tell them apart (A2 in the paper). The chart is a partial view, so this is the usual case for us: memory 12 instead of 3 raised the follow-up damage head's R² from 0.21 to 0.90.`, true],
+  ["Why would it need history?", String.raw`A vector field gives one velocity per time and point. Two patients at the same reading at the same time, heading different ways, get the average (figure; the paper's crossing oscillators). Past readings tell them apart (A2 in the paper). In our simulator, though, the learners' 7 summaries already carry what matters (mean MAP, lactate age, litres given, current dose): TFM on them, with no memory, planned as well as with 12 readings (mortality 0.297 both, 20 seeds).`, true],
   ["Why not train a neural ODE or SDE the usual way?", String.raw`The usual way backpropagates through a solver over whole trajectories: slow, memory-hungry and unstable. TFM is simulation-free: one network call per pair of readings, like a regression. The solver runs only to predict, and there it is differentiable, which the planner uses.`],
   ["Why not just predict the next reading with a plain network?", String.raw`Our Nov 17 check: a plain network is a little better one step ahead (16.0 vs 18.7 mmHg² mean squared error) but drifts more over 48 h (99 vs 70). TFM also gives any horizon and any interval from one model.`],
   ["Can it predict treatments the clinician never gave?", String.raw`Not reliably: it is fitted to the clinician's logs. In the Nov 17 check it thought untreated patients recover, and it ranked a vasopressor-only plan above the clinician when the truth was the reverse. A planner seeks out such errors: chart TFM promises damage 0.19 per patient and delivers 0.66. Penalizing fluid beyond the logs' 99th percentile helps a little (mortality 0.297 → 0.276).`],

@@ -41,7 +41,7 @@ from sepsis.sim import model, sim
 from sepsis.sim.model import TICK
 
 HOURS = 48.0  # time is scaled by the stay's length for the network: t / HOURS in [0, 1]
-MEMORY = 12  # readings of history: 12 predicts the follow-up far better than 3 (R2 0.90 vs 0.21)
+MEMORY = 12  # readings of history (seed 0: follow-up R2 0.90 vs 0.21 with 3); planning gained nothing from it
 FULL_DIMS = (0, 1, 2, 3, 4)  # V, E, c, s, L; damage is learned by its own head
 
 
