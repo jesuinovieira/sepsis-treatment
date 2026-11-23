@@ -73,6 +73,29 @@ def test_behaviour_classifier_sharp_commits_and_smooth_hedges():
     assert sharp[rows, A].mean() > 0.8 > smooth[rows, A].mean()
 
 
+def test_behaviour_floor_keeps_every_action_possible_and_rows_normalised():
+    # A classifier's zero is an estimation error: the floor gives the unseen action a
+    # small probability, and the row still sums to one
+    rng = np.random.default_rng(1)
+    S = rng.normal(size=(600, 2))
+    A = (S[:, 0] > 0).astype(int) * 2  # action 1 never happens
+    patient = np.arange(600) % 30
+    P = ope.behaviour_prob(S, A, patient, n_actions=3, seed=0)
+    assert P[:, 1].min() > 0.5 * ope.MIN_PROB and P[:, 1].max() < 2 * ope.MIN_PROB
+    assert P.sum(axis=1) == pytest.approx(np.ones(600), abs=1e-6)
+    lower = ope.behaviour_prob(S, A, patient, n_actions=3, seed=0, floor=1e-6)
+    assert lower[:, 1].max() < P[:, 1].min()
+
+
+def test_softening_and_floor_settings_are_named():
+    assert ope._soft_flag(0.99) == "soft" and ope._soft_flag(0.9) == "soft90"
+    assert ope._column("wis", "policy", soft90=True) == "wis_soft90"
+    assert (
+        ope._column("wis", "before", **{"floor1e-06": True}) == "wis_before_floor1e-06"
+    )
+    assert ope._column("fqe", "policy", knn=True) == "fqe_knn"
+
+
 def test_scoring_the_same_rows_inflates_the_logged_action():
     rng = np.random.default_rng(1)
     S = rng.normal(size=(600, 3))

@@ -39,9 +39,12 @@ each patient is scored by trees that never saw it (`cross_fit`).
 Settings of an estimator entry, each written into the column name when it differs
 from the default: `align` (`policy`, the alignment the policy was trained on;
 `same`; `before`), `recipe` (`sharp`, `smooth`), `cross_fit` (true, false),
-`soften` (none, or the probability the policy is scored as giving its own action).
+`soften` (none, or the probability the policy is scored as giving its own action),
+`floor` (the least behaviour probability a row is scored with; default `MIN_PROB`, a
+value other than the default is written into the name, `wis_floor1e-06`).
 So `{estimator: wis, align: same}` writes `wis_same`, and `{estimator: wis,
-soften: 0.99}` writes `wis_soft`. Tables and behaviour probabilities depend on
+soften: 0.99}` writes `wis_soft` (another level writes its percentage, `wis_soft90`).
+`{estimator: fqe, model: knn}` writes `fqe_knn`. Tables and behaviour probabilities depend on
 the window and these settings, not on the policy, and are cached per seed.
 """
 
@@ -53,12 +56,19 @@ from typing import Any
 import numpy as np
 from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor
 from sklearn.model_selection import GroupKFold
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 from sepsis.evaluation.harness import SeedData, register_estimator
 from sepsis.policies.fqi import _inputs
 from sepsis.sim import binning, model, sim
 
-MIN_PROB = 1e-6  # floor on an estimated behaviour probability, so a weight stays finite
+# Floor on an estimated behaviour probability. The scripted clinician takes a random action
+# a fifth of the time, so no action's true probability is below about 0.2 / 12 at tick level;
+# a classifier's zero is an estimation error, and dividing by it (a floor of 1e-6 was the
+# first version) let a handful of rows carry all the weight. Decision 2026-11-22.
+MIN_PROB = 0.02
 FOLDS = 5  # cross-fitting folds for the behaviour classifier
 # How the behaviour classifier is grown. `sharp` can commit to an action (every
 # feature considered at each split, small leaves); `smooth` is the recipe FQI uses for
@@ -68,6 +78,20 @@ RECIPES = {
     "smooth": {"n_estimators": 100, "min_samples_leaf": 20, "max_features": "sqrt"},
 }
 ALIGNS = ("policy", "same", "before")
+# Regression families for FQE, by name; each takes a seed
+FQE_MODELS = {
+    "trees": lambda seed: ExtraTreesRegressor(
+        n_estimators=40, min_samples_leaf=10, n_jobs=-1, random_state=seed
+    ),
+    "knn": lambda seed: make_pipeline(
+        StandardScaler(), KNeighborsRegressor(n_neighbors=20, weights="distance")
+    ),
+}
+
+
+def _soft_flag(soften: float) -> str:
+    """`soft` for the AI Clinician's 0.99, else the level as a percentage (`soft90`)."""
+    return "soft" if soften == 0.99 else f"soft{int(round(soften * 100))}"
 
 
 # ---------------------------------------------------------------- the held-out table
@@ -179,6 +203,7 @@ def behaviour_prob(
     seed: int,
     recipe: str = "sharp",
     cross_fit: bool = True,
+    floor: float = MIN_PROB,
 ) -> np.ndarray:
     """Estimated probability that the clinician takes each action in each row,
     (rows, n_actions); the logged action's is `P[np.arange(rows), A]`.
@@ -199,7 +224,8 @@ def behaviour_prob(
             S[fit], A[fit]
         )
         P[np.ix_(held, clf.classes_)] = clf.predict_proba(S[held])
-    return np.maximum(P, MIN_PROB)  # actions unseen in a fit get the floor, not 0
+    P = np.maximum(P, floor)  # actions unseen in a fit get the floor, not 0
+    return P / P.sum(axis=1, keepdims=True)
 
 
 def wis(
@@ -230,7 +256,9 @@ def wis(
     }
 
 
-def fqe(t: Table, seed: int, iterations: int | None = None) -> float:
+def fqe(
+    t: Table, seed: int, iterations: int | None = None, model: str = "trees"
+) -> float:
     """Fitted Q evaluation of the policy's mortality.
 
     The reward is the stay's mortality at its last window and zero before, so the
@@ -238,16 +266,20 @@ def fqe(t: Table, seed: int, iterations: int | None = None) -> float:
     unless `iterations` says otherwise. A stochastic policy's value is the average
     of Q over its actions. Not clipped to [0, 1]: a value outside it is regression
     drift worth seeing.
+
+    `model`: `trees` (extremely randomised trees, FQI's own family) or `knn` (20
+    nearest neighbours on standardised inputs), a different family to test whether
+    FQE's optimism comes from evaluating FQI with the kind of model that chose its
+    actions.
     """
+    assert model in FQE_MODELS, model
     r = np.where(t.done, t.mortality[t.patient], 0.0)
     if iterations is None:
         iterations = int(t.done.size / max(t.done.sum(), 1))
     X = _inputs(t.S, t.A, t.coder)
     target, reg = r.copy(), None
     for it in range(iterations):
-        reg = ExtraTreesRegressor(
-            n_estimators=40, min_samples_leaf=10, n_jobs=-1, random_state=seed + it
-        ).fit(X, target)
+        reg = FQE_MODELS[model](seed + it).fit(X, target)
         target = r + np.where(t.done, 0.0, _q_policy(reg, t.S2, t.pi2, t.P2, t.coder))
     assert reg is not None, "needs at least one sweep"
     first = np.zeros(t.patient.size, bool)
@@ -257,7 +289,7 @@ def fqe(t: Table, seed: int, iterations: int | None = None) -> float:
 
 
 def _q_policy(
-    reg: ExtraTreesRegressor,
+    reg: Any,
     S: np.ndarray,
     pi: np.ndarray,
     P: np.ndarray | None,
@@ -330,6 +362,7 @@ def wis_estimator(
     recipe: str = "sharp",
     cross_fit: bool = True,
     soften: float | None = None,
+    floor: float = MIN_PROB,
 ) -> dict[str, Any]:
     """Columns `<name>`, `<name>_ess`, `<name>_matched`, `<name>_agree`, with
     `<name>` = `wis` plus the settings that differ from the default (e.g.
@@ -349,14 +382,15 @@ def wis_estimator(
     flags = {
         **({recipe: True} if recipe != "sharp" else {}),
         "nocf": not cross_fit,
-        "soft": soften is not None,
+        **({_soft_flag(soften): True} if soften is not None else {}),
+        **({f"floor{floor:g}": True} if floor != MIN_PROB else {}),
     }
     name = _column("wis", align, **{k: v for k, v in flags.items() if v})
     cols = (name, f"{name}_ess", f"{name}_matched", f"{name}_agree")
     t = _table(controller, data, align)
     if t is None:
         return dict.fromkeys(cols, np.nan)
-    P_b = _behaviour(controller, data, t, align, seed, recipe, cross_fit)
+    P_b = _behaviour(controller, data, t, align, seed, recipe, cross_fit, floor)
     agree = t.pi == t.A
     pi_prob = t.prob_of(t.A)
     if soften is not None and t.P is None:
@@ -368,16 +402,20 @@ def wis_estimator(
 
 @register_estimator("fqe")
 def fqe_estimator(
-    controller: sim.Controller, data: SeedData, seed: int, align: str = "policy"
+    controller: sim.Controller,
+    data: SeedData,
+    seed: int,
+    align: str = "policy",
+    model: str = "trees",
 ) -> dict[str, Any]:
     """Columns `fqe` and `fqe_support` (suffixed `_same`/`_before` when the
-    alignment is fixed).
+    alignment is fixed, `_knn` for that regression family).
 
     `_support` is the clinician's estimated probability (default classifier) of the
     action the policy takes, averaged over the held-out states: how much of what FQE
     evaluates the logs can speak for. Low means FQE is extrapolating.
     """
-    name = _column("fqe", align)
+    name = _column("fqe", align, **({model: True} if model != "trees" else {}))
     t = _table(controller, data, align)
     if t is None:
         return {name: np.nan, f"{name}_support": np.nan}
@@ -386,7 +424,7 @@ def fqe_estimator(
         support = P_b[np.arange(t.pi.size), t.pi]
     else:
         support = (P_b * t.P).sum(axis=1)
-    return {name: fqe(t, seed), f"{name}_support": float(support.mean())}
+    return {name: fqe(t, seed, model=model), f"{name}_support": float(support.mean())}
 
 
 def _behaviour(
@@ -397,12 +435,20 @@ def _behaviour(
     seed: int,
     recipe: str,
     cross_fit: bool,
+    floor: float = MIN_PROB,
 ) -> np.ndarray:
     """The behaviour probabilities of `t`'s table, computed once per seed and setting."""
     return _cached(
         data,
-        ("prob", t.coder.window, resolve_align(controller, align), recipe, cross_fit),
+        (
+            "prob",
+            t.coder.window,
+            resolve_align(controller, align),
+            recipe,
+            cross_fit,
+            floor,
+        ),
         lambda: behaviour_prob(
-            t.S, t.A, t.patient, t.coder.n_actions, seed, recipe, cross_fit
+            t.S, t.A, t.patient, t.coder.n_actions, seed, recipe, cross_fit, floor
         ),
     )
