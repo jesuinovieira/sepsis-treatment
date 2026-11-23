@@ -198,3 +198,23 @@ def test_a_stochastic_policy_keeps_every_stay_and_averages_q(tmp_path):
     assert df["wis_matched"] == DATA["ope"] and df["wis_ess"] > 1.0
     assert 0.0 <= df["wis"] <= 1.0 and df["wis_soft"] == df["wis"]
     assert np.isfinite(df["fqe"]) and 0.0 < df["fqe_support"] <= 1.0
+
+
+def test_fqe_on_the_clinicians_own_actions_recovers_the_logged_mortality():
+    # The policy evaluated is the one that produced the stays, so the value at
+    # admission must be the logged mortality. One sweep per window is not enough for
+    # it to arrive (regression smoothing attenuates it); the stopping rule runs on
+    from sepsis.sim import model
+
+    data = harness.load_data(0, DATA)
+    window = int(round(2 / model.TICK))
+    b = ope.bin_logs(data.ope_logs, window, "before")
+    fields = {k: getattr(b, k) for k in ope.Binned.__dataclass_fields__}
+    pi2 = np.concatenate([b.A[b.n :], b.A[-b.n :]])  # the next window's row is i + n
+    t = ope.Table(**fields, pi=b.A, pi2=pi2)
+    horizon = b.A.size // b.n
+    value, sweeps = ope.fqe(t, seed=0)
+    short, _ = ope.fqe(t, seed=0, iterations=horizon)
+    assert horizon < sweeps <= ope.FQE_MAX_SWEEPS * horizon
+    assert abs(value - b.mortality.mean()) < 0.05
+    assert abs(value - b.mortality.mean()) < abs(short - b.mortality.mean())

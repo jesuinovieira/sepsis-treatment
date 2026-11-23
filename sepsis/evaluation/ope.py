@@ -84,9 +84,12 @@ FQE_MODELS = {
         n_estimators=40, min_samples_leaf=10, n_jobs=-1, random_state=seed
     ),
     "knn": lambda seed: make_pipeline(
-        StandardScaler(), KNeighborsRegressor(n_neighbors=20, weights="distance")
-    ),
+        StandardScaler(),
+        KNeighborsRegressor(n_neighbors=20),  # uniform: distance
+    ),  # weights memorise the training rows and the sweep returns the logged outcomes
 }
+FQE_TOL = 0.002  # sweeps stop once the admission estimate moves less than this
+FQE_MAX_SWEEPS = 4  # ... or after this many sweeps per window
 
 
 def _soft_flag(soften: float) -> str:
@@ -258,14 +261,19 @@ def wis(
 
 def fqe(
     t: Table, seed: int, iterations: int | None = None, model: str = "trees"
-) -> float:
-    """Fitted Q evaluation of the policy's mortality.
+) -> tuple[float, int]:
+    """Fitted Q evaluation of the policy's mortality, and the sweeps it took.
 
     The reward is the stay's mortality at its last window and zero before, so the
-    value at admission is the probability of death. One backward sweep per window
-    unless `iterations` says otherwise. A stochastic policy's value is the average
-    of Q over its actions. Not clipped to [0, 1]: a value outside it is regression
-    drift worth seeing.
+    value at admission is the probability of death. Sweeps run until the admission
+    estimate moves by less than `FQE_TOL` between two sweeps, after at least one
+    sweep per window and at most `FQE_MAX_SWEEPS` per window, unless `iterations`
+    fixes the count. One sweep per window is enough only if every regression step
+    passed the value on unchanged; smoothing attenuates it, and with exactly one
+    sweep per window the value reaching admission was a third short on the
+    clinician's own actions (decision 2026-11-23). A stochastic policy's value is
+    the average of Q over its actions. Not clipped to [0, 1]: a value outside it is
+    regression drift worth seeing.
 
     `model`: `trees` (extremely randomised trees, FQI's own family) or `knn` (20
     nearest neighbours on standardised inputs), a different family to test whether
@@ -274,18 +282,26 @@ def fqe(
     """
     assert model in FQE_MODELS, model
     r = np.where(t.done, t.mortality[t.patient], 0.0)
-    if iterations is None:
-        iterations = int(t.done.size / max(t.done.sum(), 1))
+    horizon = int(t.done.size / max(t.done.sum(), 1))
+    least, most = (
+        (iterations, iterations) if iterations else (horizon, FQE_MAX_SWEEPS * horizon)
+    )
     X = _inputs(t.S, t.A, t.coder)
-    target, reg = r.copy(), None
-    for it in range(iterations):
-        reg = FQE_MODELS[model](seed + it).fit(X, target)
-        target = r + np.where(t.done, 0.0, _q_policy(reg, t.S2, t.pi2, t.P2, t.coder))
-    assert reg is not None, "needs at least one sweep"
     first = np.zeros(t.patient.size, bool)
     first[: t.n] = True  # rows are window-major: the first n rows are window 0
     P = None if t.P is None else t.P[first]
-    return float(_q_policy(reg, t.S[first], t.pi[first], P, t.coder).mean())
+    target, value, sweeps = r.copy(), np.nan, 0
+    while sweeps < most:
+        reg = FQE_MODELS[model](seed + sweeps).fit(X, target)
+        target = r + np.where(t.done, 0.0, _q_policy(reg, t.S2, t.pi2, t.P2, t.coder))
+        before, value = (
+            value,
+            float(_q_policy(reg, t.S[first], t.pi[first], P, t.coder).mean()),
+        )
+        sweeps += 1
+        if sweeps >= least and abs(value - before) < FQE_TOL:
+            break
+    return value, sweeps
 
 
 def _q_policy(
@@ -408,8 +424,8 @@ def fqe_estimator(
     align: str = "policy",
     model: str = "trees",
 ) -> dict[str, Any]:
-    """Columns `fqe` and `fqe_support` (suffixed `_same`/`_before` when the
-    alignment is fixed, `_knn` for that regression family).
+    """Columns `fqe`, `fqe_support` and `fqe_sweeps` (suffixed `_same`/`_before`
+    when the alignment is fixed, `_knn` for that regression family).
 
     `_support` is the clinician's estimated probability (default classifier) of the
     action the policy takes, averaged over the held-out states: how much of what FQE
@@ -424,7 +440,12 @@ def fqe_estimator(
         support = P_b[np.arange(t.pi.size), t.pi]
     else:
         support = (P_b * t.P).sum(axis=1)
-    return {name: fqe(t, seed, model=model), f"{name}_support": float(support.mean())}
+    value, sweeps = fqe(t, seed, model=model)
+    return {
+        name: value,
+        f"{name}_support": float(support.mean()),
+        f"{name}_sweeps": sweeps,
+    }
 
 
 def _behaviour(
