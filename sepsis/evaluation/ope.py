@@ -51,6 +51,7 @@ the window and these settings, not on the policy, and are cached per seed.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -60,7 +61,7 @@ from sklearn.neighbors import KNeighborsRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from sepsis.evaluation.harness import SeedData, register_estimator
+from sepsis.evaluation.harness import SeedData, _slug, register_estimator
 from sepsis.policies.fqi import _inputs
 from sepsis.sim import binning, model, sim
 
@@ -84,9 +85,12 @@ FQE_MODELS = {
         n_estimators=40, min_samples_leaf=10, n_jobs=-1, random_state=seed
     ),
     "knn": lambda seed: make_pipeline(
-        StandardScaler(), KNeighborsRegressor(n_neighbors=20, weights="distance")
-    ),
+        StandardScaler(),
+        KNeighborsRegressor(n_neighbors=20),  # uniform: distance
+    ),  # weights memorise the training rows and the sweep returns the logged outcomes
 }
+FQE_TOL = 0.002  # sweeps stop once the admission estimate moves less than this
+FQE_MAX_SWEEPS = 4  # ... or after this many sweeps per window
 
 
 def _soft_flag(soften: float) -> str:
@@ -258,14 +262,19 @@ def wis(
 
 def fqe(
     t: Table, seed: int, iterations: int | None = None, model: str = "trees"
-) -> float:
-    """Fitted Q evaluation of the policy's mortality.
+) -> tuple[float, int]:
+    """Fitted Q evaluation of the policy's mortality, and the sweeps it took.
 
     The reward is the stay's mortality at its last window and zero before, so the
-    value at admission is the probability of death. One backward sweep per window
-    unless `iterations` says otherwise. A stochastic policy's value is the average
-    of Q over its actions. Not clipped to [0, 1]: a value outside it is regression
-    drift worth seeing.
+    value at admission is the probability of death. Sweeps run until the admission
+    estimate moves by less than `FQE_TOL` between two sweeps, after at least one
+    sweep per window and at most `FQE_MAX_SWEEPS` per window, unless `iterations`
+    fixes the count. One sweep per window is enough only if every regression step
+    passed the value on unchanged; smoothing attenuates it, and with exactly one
+    sweep per window the value reaching admission was a third short on the
+    clinician's own actions (decision 2026-11-23). A stochastic policy's value is
+    the average of Q over its actions. Not clipped to [0, 1]: a value outside it is
+    regression drift worth seeing.
 
     `model`: `trees` (extremely randomised trees, FQI's own family) or `knn` (20
     nearest neighbours on standardised inputs), a different family to test whether
@@ -274,18 +283,26 @@ def fqe(
     """
     assert model in FQE_MODELS, model
     r = np.where(t.done, t.mortality[t.patient], 0.0)
-    if iterations is None:
-        iterations = int(t.done.size / max(t.done.sum(), 1))
+    horizon = int(t.done.size / max(t.done.sum(), 1))
+    least, most = (
+        (iterations, iterations) if iterations else (horizon, FQE_MAX_SWEEPS * horizon)
+    )
     X = _inputs(t.S, t.A, t.coder)
-    target, reg = r.copy(), None
-    for it in range(iterations):
-        reg = FQE_MODELS[model](seed + it).fit(X, target)
-        target = r + np.where(t.done, 0.0, _q_policy(reg, t.S2, t.pi2, t.P2, t.coder))
-    assert reg is not None, "needs at least one sweep"
     first = np.zeros(t.patient.size, bool)
     first[: t.n] = True  # rows are window-major: the first n rows are window 0
     P = None if t.P is None else t.P[first]
-    return float(_q_policy(reg, t.S[first], t.pi[first], P, t.coder).mean())
+    target, value, sweeps = r.copy(), np.nan, 0
+    while sweeps < most:
+        reg = FQE_MODELS[model](seed + sweeps).fit(X, target)
+        target = r + np.where(t.done, 0.0, _q_policy(reg, t.S2, t.pi2, t.P2, t.coder))
+        before, value = (
+            value,
+            float(_q_policy(reg, t.S[first], t.pi[first], P, t.coder).mean()),
+        )
+        sweeps += 1
+        if sweeps >= least and abs(value - before) < FQE_TOL:
+            break
+    return value, sweeps
 
 
 def _q_policy(
@@ -338,7 +355,48 @@ def _table(controller: sim.Controller, data: SeedData, align: str) -> Table | No
         asked = controller._ope_tables = {}  # ty: ignore[unresolved-attribute]
     if align not in asked:
         asked[align] = ask_policy(controller, binned)
+        _save_answers(controller, data, align, asked[align])
     return asked[align]
+
+
+# ---------------------------------------------------------------- saved answers
+# Everything an estimator needs from a policy is its answers on the held-out table:
+# its action in each state and next state, and its probabilities when stochastic.
+# Saved per run, seed, policy and alignment (`answers/seed<k>-<policy>-<align>.npz`),
+# they let a new estimator run on an old batch without retraining the policies.
+def _save_answers(
+    controller: sim.Controller, data: SeedData, align: str, t: Table | None
+) -> None:
+    run_dir, name = (
+        getattr(controller, "run_dir", None),
+        getattr(controller, "name", None),
+    )
+    if t is None or run_dir is None or name is None:
+        return
+    folder = Path(run_dir) / "answers"
+    folder.mkdir(parents=True, exist_ok=True)
+    arrays = {"window": np.array(t.coder.window), "pi": t.pi, "pi2": t.pi2}
+    if t.P is not None:
+        arrays |= {"P": t.P, "P2": t.P2}
+    np.savez_compressed(folder / f"seed{data.seed}-{_slug(name)}-{align}.npz", **arrays)
+
+
+def load_answers(run_dir: Path, data: SeedData, policy: str, align: str) -> Table:
+    """The held-out table of `data` with the saved answers of `policy` at `align`,
+    from a run folder: what `_table` would build with the policy at hand."""
+    with np.load(
+        Path(run_dir) / "answers" / f"seed{data.seed}-{_slug(policy)}-{align}.npz"
+    ) as f:
+        saved = {k: f[k] for k in f.files}
+    b = bin_logs(data.ope_logs, int(saved["window"]), align)
+    fields = {k: getattr(b, k) for k in Binned.__dataclass_fields__}
+    return Table(
+        **fields,
+        pi=saved["pi"],
+        pi2=saved["pi2"],
+        P=saved.get("P"),
+        P2=saved.get("P2"),
+    )
 
 
 def _column(base: str, align: str, **flags: bool) -> str:
@@ -408,8 +466,8 @@ def fqe_estimator(
     align: str = "policy",
     model: str = "trees",
 ) -> dict[str, Any]:
-    """Columns `fqe` and `fqe_support` (suffixed `_same`/`_before` when the
-    alignment is fixed, `_knn` for that regression family).
+    """Columns `fqe`, `fqe_support` and `fqe_sweeps` (suffixed `_same`/`_before`
+    when the alignment is fixed, `_knn` for that regression family).
 
     `_support` is the clinician's estimated probability (default classifier) of the
     action the policy takes, averaged over the held-out states: how much of what FQE
@@ -424,7 +482,12 @@ def fqe_estimator(
         support = P_b[np.arange(t.pi.size), t.pi]
     else:
         support = (P_b * t.P).sum(axis=1)
-    return {name: fqe(t, seed, model=model), f"{name}_support": float(support.mean())}
+    value, sweeps = fqe(t, seed, model=model)
+    return {
+        name: value,
+        f"{name}_support": float(support.mean()),
+        f"{name}_sweeps": sweeps,
+    }
 
 
 def _behaviour(
