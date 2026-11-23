@@ -226,6 +226,7 @@ def _fqi(
     )
     controller = sim.GridPolicy(choose, window)
     controller.info = {"fit_seconds": time.time() - t0}  # ty: ignore[unresolved-attribute]
+    controller.align = align  # ty: ignore[unresolved-attribute]  # for estimators
     return controller
 
 
