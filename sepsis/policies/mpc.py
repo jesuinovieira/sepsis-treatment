@@ -88,7 +88,8 @@ def keep_best(*plans: tuple[jax.Array, jax.Array]) -> tuple[jax.Array, jax.Array
     blocks, costs = plans[0]
     for other_blocks, other_costs in plans[1:]:
         better = other_costs < costs
-        blocks = jnp.where(better[:, None, None], other_blocks, blocks)
+        mine = better.reshape(-1, *[1] * (blocks.ndim - 1))  # one flag per patient
+        blocks = jnp.where(mine, other_blocks, blocks)
         costs = jnp.where(better, other_costs, costs)
     return blocks, costs
 

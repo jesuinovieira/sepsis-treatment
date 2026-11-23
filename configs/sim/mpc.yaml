@@ -1,0 +1,20 @@
+# Q3: MPC with the true equations that sees only the chart, next to the references.
+# Run: uv run python scripts/sim/01_run.py --config mpc   (add --test 200 for a quick look)
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [0]
+plugins: [sepsis.policies.oracle, sepsis.policies.replan]
+policies:
+  - {policy: clinician, eps: 0.0, name: clinician (no random actions)}
+  - {policy: oracle_any_dose, minutes: 60, name: "oracle, any dose, 1 h"}
+  - {policy: mpc, estimate_with: true_state, name: "MPC, true state, average parameters"}
+  - {policy: mpc, estimate_with: fit, name: "MPC from the chart, fit"}
+  - {policy: mpc, estimate_with: kalman, name: "MPC from the chart, Kalman filter"}
+  - {policy: mpc, estimate_with: fit_state, name: "MPC from the chart, fit of the state only"}
+  - {policy: fqi, hours: 1, align: before, support: 0.3}
+estimators: []
