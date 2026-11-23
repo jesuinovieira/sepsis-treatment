@@ -296,6 +296,15 @@ table.ud th small { font-weight: 400; color: var(--muted); }
   .steps .state { margin-left: 0; width: 100%; order: -1; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+/* Nov 22: who sees what */
+table.ud.who td.c, table.ud.who th.c { text-align: center; padding-right: 10px; }
+table.ud.who td.c { color: var(--ink); }
+table.ud.who td.whm { white-space: nowrap; }
+.wbar { display: inline-block; width: 56px; height: 6px; margin-right: 8px; border-radius: 3px; background: var(--hair); vertical-align: 1px; overflow: hidden; }
+.wbar i { display: block; height: 100%; border-radius: 3px; }
+.whon { color: var(--muted); }
+dl.model.wholeg { grid-template-columns: 30px minmax(0, 1fr); row-gap: 4px; }
+dl.model.wholeg dt { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink); padding-top: 0; }
 </style>
 </head>
 <body>
@@ -3229,7 +3238,93 @@ ENTRIES.upd1119d = { nav: "Outcome-only reward", sub: "", title: "Nov 19 · Lear
       src("<code>tmp/reward/terminal.py</code>. Simulator frozen as <code>sim-v1</code> the same day (decision S1).")])) },
 ] };
 
-const SECTIONS = [["Project", ["project", "questions", "sim", "explorer"]], ["Updates", ["upd1119d", "upd1119c", "upd1119b", "upd1119", "upd1118"]], ["Literature", ["aic", "emp", "sa", "cmp", "field"]], ["Appendix", ["formulation", "pipeline"]]];
+// ---------- Nov 22: who sees what. 20 seeds, branch mpc: outputs/sim/runs/2026-11-2{1,2}-mpc*, tmp/mpc/report.py ----------
+const WHO_SYM = { x: "x", y: "y", phi: String.raw`\phi`, phi2: String.raw`\phi'`, m: "m", H: "H", H12: "H_{12}", none: String.raw`\varnothing`,
+  r: "r", th: String.raw`\theta`, thh: String.raw`\hat\theta`, tau: String.raw`\tau`, f: "f", fh: String.raw`\hat f`, Q: String.raw`\hat Q`, pi: String.raw`\hat\pi`, rules: String.raw`\rho` };
+const WHO_LEGEND = [
+  ["Sees now", [["x", "the hidden state: circulating volume, edema, vasopressor effect, vasodilation, lactate"],
+    ["y", "the chart: MAP readings (every 15 min to 1 h, ±3 mmHg) and lactate results (every 2 to 6 h, 30 min late)"],
+    ["phi", "7 numbers summarizing y at the window's start: mean and last MAP, last lactate and its age, litres given, vasopressor rate, hours"],
+    ["phi2", "the same 7, taken at the window's end: the usual table, which holds the response to the dose"],
+    ["m", "the MAP just charted"]]],
+  ["History", [["H", "every reading and dose since admission"],
+    ["H12", "the 12 readings before the last one (3 to 12 h), plus litres given"],
+    ["none", "none needed: x is the whole state"],
+    ["r", "its own memory: did the last bolus raise MAP, boluses in the last 3 h, current dose"],
+    ["-", "only what the summaries hold (litres given, lactate age)"]]],
+  ["Patient", [["th", "the true parameters: 6 per patient"],
+    ["thh", "8 numbers fitted to y at each decision: the 6, plus vasodilation and volume deficit at admission"],
+    ["tau", "its own MAP target, 60 to 70 mmHg"],
+    ["-", "none: whatever a learned model absorbed from the logs"]]],
+  ["Decides by", [["f", "a plan to the end of the stay (48 h, then 120 h untreated) in the true equations; first step kept, then replan"],
+    ["fh", "the same plan in TFM, a model fitted to the logs"],
+    ["Q", "the action with the best learned value (FQI: trees; CQL: a network held near the logs)"],
+    ["pi", "the action the clinician most likely took (copying the clinician, BC)"],
+    ["rules", "the scripted protocol: bolus if fluid helps, else raise the vasopressor"]]],
+];
+// [policy, sees, history, patient, decides by, every, mortality, sd over seeds, fluid L, mean vaso, hours MAP < 65]
+const WHO_ROWS = [
+  ["1 · Oracle: the true patient, the true equations", "--add", [
+    ["Oracle", "x", "none", "th", "f", "5 min", 0.143, 0.005, 2.08, 0.104, 6.3],
+    ["Oracle", "x", "none", "th", "f", "1 h", 0.153, 0.005, 1.90, 0.109, 6.5]]],
+  ["2 · Fair ceiling: the true equations, the chart only", "--add", [
+    ["MPC, patient fitted to the chart", "y", "H", "thh", "f", "1 h", 0.168, 0.006, 1.97, 0.112, 6.6]]],
+  ["3 · MPC on a model learned from the logs (TFM)", "--add", [
+    ["TFM, full state", "x", "H12", "th", "fh", "1 h", 0.231, 0.014, 1.94, 0.219, 5.6],
+    ["TFM, full state, fluid cap", "x", "H12", "th", "fh", "1 h", 0.228, 0.009, 1.75, 0.220, 5.6],
+    ["TFM, chart", "y", "H12", "-", "fh", "1 h", 0.297, 0.059, 2.32, 0.109, 8.4],
+    ["TFM, chart, fluid cap", "y", "H12", "-", "fh", "1 h", 0.276, 0.043, 2.05, 0.112, 8.6],
+    ["TFM, chart, CEM search", "y", "H12", "-", "fh", "1 h", 0.288, 0.019, 1.73, 0.130, 10.1]]],
+  ["4 · Learned from binned logs", "--fqi", [
+    ["CQL", "phi", "-", "-", "Q", "4 h", 0.360, 0.015, 0.93, 0.308, 8.7],
+    ["CQL", "phi", "-", "-", "Q", "2 h", 0.389, 0.033, 1.03, 0.206, 13.5],
+    ["CQL", "phi", "-", "-", "Q", "1 h", 0.606, 0.047, 1.02, 0.067, 26.2],
+    ["FQI", "phi", "-", "-", "Q", "4 h", 0.402, 0.016, 1.79, 0.217, 10.8],
+    ["FQI", "phi", "-", "-", "Q", "2 h", 0.399, 0.024, 1.76, 0.217, 10.5],
+    ["FQI", "phi", "-", "-", "Q", "1 h", 0.419, 0.020, 1.95, 0.190, 11.7],
+    ["BC", "phi", "-", "-", "pi", "4 h", 0.398, 0.012, 0.84, 0.363, 7.5],
+    ["BC", "phi", "-", "-", "pi", "1 h", 0.639, 0.050, 0.50, 0.187, 23.5],
+    ["FQI, usual table", "phi2", "-", "-", "Q", "4 h", 0.743, 0.044, 1.37, 0.190, 21.6]]],
+  ["References", "--clin", [
+    ["Clinician, no random actions", "m", "r", "tau", "rules", "each MAP", 0.325, 0.009, 1.20, 0.205, 9.3],
+    ["Clinician's rules", "m", "r", "tau", "rules", "1 h", 0.341, 0.009, 1.08, 0.199, 10.3],
+    ["Clinician's rules", "m", "r", "tau", "rules", "2 h", 0.376, 0.010, 0.96, 0.210, 10.7],
+    ["Clinician's rules", "m", "r", "tau", "rules", "4 h", 0.456, 0.008, 0.84, 0.225, 11.7],
+    ["Clinician, as logged (20% random)", "m", "r", "tau", "rules", "each MAP", 0.421, 0.009, 2.65, 0.189, 9.1],
+    ["No treatment", "-", "-", "-", "-", "", 0.940, 0.006, 0.0, 0.0, 46.2]]],
+];
+// [from, to, what changes, gap in mortality, 95% interval over the 20 paired seeds]
+const WHO_PAIRS = [
+  ["Oracle 5 min", "Oracle 1 h", "the clock", "+0.010", "< 0.001"],
+  ["Oracle 1 h", "MPC, fitted", `\\(x, \\theta \\to y, \\hat\\theta\\): what the chart hides`, "+0.015", "< 0.001"],
+  ["Oracle 1 h", "TFM, full state", `\\(f \\to \\hat f\\): model error alone`, "+0.078", "0.005"],
+  ["MPC, fitted", "TFM, chart", `\\(f \\to \\hat f\\), and \\(H \\to H_{12}\\)`, "+0.130", "0.025"],
+  ["TFM, chart", "CQL 1 h", `\\(\\hat f \\to \\hat Q\\) and \\(y, H_{12} \\to \\phi\\): method and information together`, "+0.309", "0.032"],
+];
+const whoCell = (k) => (k === "-" ? `<span class="whon">–</span>` : `\\(${WHO_SYM[k]}\\)`);
+const whoTable = () => html("table", "ud num tight grps who", `<thead><tr><th>Policy</th><th class="c">Sees</th><th class="c">History</th><th class="c">Patient</th><th class="c">Decides by</th><th>Every</th><th>Mortality</th><th>Fluid (L)</th><th>Vaso (mean)</th><th>Hours MAP &lt; 65</th></tr></thead><tbody>${
+  WHO_ROWS.map(([g, c, rows]) => `<tr class="grp"><td colspan="10">${g}</td></tr>` + rows.map(([p, a, b, t, d, every, mo, sd, fl, va, hy]) =>
+    `<tr><td>${p}</td><td class="c">${whoCell(a)}</td><td class="c">${whoCell(b)}</td><td class="c">${whoCell(t)}</td><td class="c">${whoCell(d)}</td><td>${every}</td>` +
+    `<td class="whm" title="± ${(1.96 * sd / Math.sqrt(20)).toFixed(3)}, 95% interval over 20 seeds"><span class="wbar"><i style="width:${(mo * 100).toFixed(1)}%;background:var(${c})"></i></span>${mo.toFixed(3)}</td>` +
+    `<td>${fl.toFixed(2)}</td><td>${va.toFixed(2)}</td><td>${hy.toFixed(1)}</td></tr>`).join("")).join("")}</tbody>`);
+const whoLegend = () => h("div", { class: "row", style: "grid-template-columns: repeat(4, minmax(0, 1fr))" }, WHO_LEGEND.map(([title, items]) =>
+  box(title, [html("dl", "model wholeg", items.map(([k, v]) => `<dt>${whoCell(k)}</dt><dd>${v}</dd>`).join(""))])));
+ENTRIES.upd1122 = { nav: "Who sees what", sub: "", title: "Nov 22 · MPC next to the learners: who sees what", color: "--add", steps: [
+  { name: "Table", build: (st) => page(st, `Planning on the chart beats every learner, <mark>but it also sees more than they do</mark>`,
+    col([h("div", { class: "tblwrap" }, whoTable()),
+      whoLegend(),
+      row("minmax(0, 1.5fr) minmax(0, 1fr)", [
+        box("Pairs that change one thing (same patients, 20 seeds)", [h("div", { class: "tblwrap" }, html("table", "ud num tight", `<thead><tr><th>From</th><th>To</th><th>What changes</th><th>Mortality</th><th>±</th></tr></thead><tbody>${
+          WHO_PAIRS.map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody>`))]),
+        box("Reading it", [ul([
+          "Same symbol down a column, same information. Rows that differ in one column only are a fair pair.",
+          "TFM on the chart and the learners differ in two columns: what they see (\\(y, H_{12}\\) vs \\(\\phi\\)) and how they decide (\\(\\hat f\\) vs \\(\\hat Q\\)). So its lead mixes information and method.",
+          "Every MPC row chooses from the learners' 12 actions. Damage comes from the logs for TFM, as the learners' reward does.",
+        ])], "accent")]),
+      src("Means over 20 seeds, 1,000 test patients each, the same for every row; hover a mortality for its 95% interval. Branch <code>mpc</code>: <code>sepsis/policies/mpc.py</code>, <code>mpc_tfm.py</code>; <code>docs/decisions.md</code>, Nov 22.")])) },
+] };
+
+const SECTIONS = [["Project", ["project", "questions", "sim", "explorer"]], ["Updates", ["upd1122", "upd1119d", "upd1119c", "upd1119b", "upd1119", "upd1118"]], ["Literature", ["aic", "emp", "sa", "cmp", "field"]], ["Appendix", ["formulation", "pipeline"]]];
 const ORDER = SECTIONS.flatMap(([, ks]) => ks);
 const NUM = Object.fromEntries(ORDER.map((k, i) => [k, i + 1]));
 
