@@ -34,6 +34,7 @@
 
 ## Infra
 
+- 2026-11-23: trained learners cached per seed and retrained when their code changes; every row records training and inference compute. (JV)
 - 2026-11-12: simulator code copied in, not a submodule. (JV)
 - 2026-11-09: an AI session may run scripts on full data and read printed aggregates; it never reads the data. (team)
 

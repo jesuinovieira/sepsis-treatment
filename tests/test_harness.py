@@ -74,3 +74,32 @@ def test_an_unknown_policy_fails_before_running(tmp_path):
     cfg = {"data": DATA, "seeds": [0], "policies": [{"policy": "nope"}]}
     with pytest.raises(KeyError):
         harness.run(cfg, "test", tmp_path / "run")
+
+
+def test_learners_are_cached_reused_identically_and_retrained_on_new_code(
+    tmp_path, monkeypatch
+):
+    data = DATA | {"train": 60, "episode_hours": 12}  # enough rows for FQI's actions
+    cfg = {
+        "data": data,
+        "seeds": [0],
+        "policies": [
+            {"policy": "clinician", "name": "clinician"},
+            {"policy": "fqi", "hours": 2, "support": None},
+            {"policy": "bc", "hours": 2, "sample": True},
+        ],
+    }
+    first = results.load([harness.run(cfg, "a", tmp_path / "a")]).set_index("policy")
+    again = results.load([harness.run(cfg, "b", tmp_path / "b")]).set_index("policy")
+    assert list(first["policy_cached"]) == [False, False, False]
+    assert list(again["policy_cached"]) == [False, True, True]
+    np.testing.assert_array_equal(first["mortality"], again["mortality"])
+    learners = first["kind"] != "clinician"
+    np.testing.assert_array_equal(  # the first training's compute travels with the policy
+        first.loc[learners, "train_seconds"], again.loc[learners, "train_seconds"]
+    )
+    timing = ["train_seconds", "train_cpu_seconds", "act_seconds", "act_cpu_seconds"]
+    assert (first[timing] >= 0).all().all() and (first["act_seconds"] > 0).all()
+    monkeypatch.setattr(harness, "policy_code_hash", lambda policy: "edited")
+    edited = results.load([harness.run(cfg, "c", tmp_path / "c")])
+    assert not edited["policy_cached"].any()

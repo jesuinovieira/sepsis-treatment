@@ -30,6 +30,8 @@
 
 - Per seed: train logs (3,000), held-out clinician logs (1,000), test patients (1,000).
 - Cached in `outputs/sim/cache/<hash>/`. Editing the simulator starts a new cache.
+- Trained learners (FQI, CQL, BC) cached next to their data, in `policies/<code hash>/`, one file per seed and settings. Editing `sepsis/sim/`, `sepsis/policies/` or the policy's factory retrains.
+- Each result row records compute: training (`train_seconds`, `train_cpu_seconds`, `train_cpus`), deciding on the test patients (`act_seconds`, `act_cpu_seconds`), `cpus`. The manifest records CPUs, Slurm job and peak memory.
 - Policies and estimators registered by name, listed in `configs/sim/*.yaml`.
 - New policy: copy `sepsis/evaluation/example_plugin.py`, list it under `plugins:`.
 - Results: `outputs/sim/runs/<date>-<name>-<id>/results.jsonl`, one row per seed and policy.

@@ -1519,6 +1519,7 @@ name = "sepsis"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [
+    { name = "cloudpickle" },
     { name = "duckdb" },
     { name = "jax" },
     { name = "matplotlib" },
@@ -1546,6 +1547,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cloudpickle", specifier = ">=3,<4" },
     { name = "duckdb", specifier = ">=1.4,<2" },
     { name = "jax", specifier = ">=0.12,<1" },
     { name = "jax", extras = ["cuda13"], marker = "extra == 'gpu'", specifier = ">=0.12,<1" },
