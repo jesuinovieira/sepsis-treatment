@@ -38,7 +38,12 @@ def fit(
     `gamma_per_hour = 1` (undiscounted; the state holds the time) matches the score.
     """
     torch.manual_seed(seed)
-    torch.set_num_threads(min(8, len(os.sched_getaffinity(0))))  # a small net
+    cpus = (
+        len(os.sched_getaffinity(0))
+        if hasattr(os, "sched_getaffinity")
+        else os.cpu_count() or 1
+    )
+    torch.set_num_threads(min(8, cpus))  # a small net
     gamma = gamma_per_hour ** (coder.window * TICK)
     S, S2 = data["S"], data["S2"]
     mu, sd = S.mean(0), S.std(0) + 1e-6

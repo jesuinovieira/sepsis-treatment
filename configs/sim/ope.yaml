@@ -1,0 +1,46 @@
+# Q2: do off-policy estimates match the truth? Every FQI policy of the Q1 sweep, scored
+# on the held-out clinician logs by weighted importance sampling and fitted Q
+# evaluation, next to its true mortality on the test patients. Same data settings as
+# the sweep, so the cached patients and logs are shared.
+# Run: uv run python scripts/sim/01_run.py --config ope --seeds $(seq 0 19) --slurm
+# Then: uv run python scripts/sim/02_report.py --runs "*-ope-*" --estimate wis
+# For the second clinician randomness (decision C2), copy with clinician_eps: 0.1.
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [0]
+plugins: [sepsis.evaluation.ope]
+policies:
+  - {policy: clinician, name: clinician (as logged)}
+  - {policy: fqi, hours: 4, align: same, support: 0.3}
+  - {policy: fqi, hours: 4, align: before, support: 0.3}
+  - {policy: fqi, hours: 2, align: same, support: 0.3}
+  - {policy: fqi, hours: 2, align: before, support: 0.3}
+  - {policy: fqi, hours: 1, align: same, support: 0.3}
+  - {policy: fqi, hours: 1, align: before, support: 0.3}
+  - {policy: fqi, hours: 4, align: before, support: null}
+  # Controls: policies that overlap with the clinician by construction (P3's learners,
+  # learners.yaml). If the estimators work here and fail on FQI, the failure is the
+  # policies' lack of overlap, not the estimators.
+  - {policy: bc, hours: 4, align: before}                # greedy clone: deterministic, agrees often
+  - {policy: bc, hours: 4, align: before, sample: true}  # sampled clone: exact action_probs, every stay gets weight
+  - {policy: cql, hours: 4, align: before}               # a learner that stays near the data by design
+  - {policy: bc, hours: 2, align: before, sample: true}  # the sampled clone over 24 and 48 decisions: the horizon,
+  - {policy: bc, hours: 1, align: before, sample: true}  # and whether its gap to the clinician shrinks with the window
+estimators:            # each entry varies one setting from the headline (sepsis/evaluation/ope.py)
+  - {estimator: logged}                    # the clinician's own mortality: ignores the policy
+  - {estimator: wis}                       # headline: policy's own alignment, sharp classifier, cross-fitted
+  - {estimator: wis, align: before}        # everyone scored on the corrected table: a usual-table policy on the state it really had
+  - {estimator: wis, recipe: smooth}       # FQI's smoother behaviour classifier
+  - {estimator: wis, cross_fit: false}     # behaviour fitted and scored on the same rows, as the paper
+  - {estimator: wis, soften: 0.99}         # policy softened as the paper (0.99 on its action), so stays never drop out
+  - {estimator: wis, soften: 0.99, cross_fit: false}  # the paper's full recipe, both halves at once
+  - {estimator: wis, soften: 0.9}          # does the softened number follow the softening level
+  - {estimator: wis, soften: 0.7}          # rather than the policy?
+  - {estimator: fqe}
+  - {estimator: fqe, align: before}
+  - {estimator: fqe, model: knn}           # a regression family that is not FQI's: is the optimism inherited?

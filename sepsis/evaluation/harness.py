@@ -226,6 +226,7 @@ def _fqi(
     )
     controller = sim.GridPolicy(choose, window)
     controller.info = {"fit_seconds": time.time() - t0}  # ty: ignore[unresolved-attribute]
+    controller.align = align  # ty: ignore[unresolved-attribute]  # for estimators
     return controller
 
 
@@ -380,7 +381,7 @@ def run(
 
     results = out / "results.jsonl"
     for seed in cfg["seeds"]:
-        rows = run_seed(cfg, seed, run_id, out / "charts" if save_charts else None)
+        rows = run_seed(cfg, seed, run_id, out / "charts" if save_charts else None, out)
         with results.open("a") as f:
             f.writelines(json.dumps(r) + "\n" for r in rows)
 
@@ -390,15 +391,25 @@ def run(
 
 
 def run_seed(
-    cfg: dict[str, Any], seed: int, run_id: str = "", charts: Path | None = None
+    cfg: dict[str, Any],
+    seed: int,
+    run_id: str = "",
+    charts: Path | None = None,
+    out: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """One row per policy of `cfg` on `seed`: its settings, its true outcome, any estimates."""
+    """One row per policy of `cfg` on `seed`: its settings, its true outcome, any estimates.
+
+    Each controller is stamped with its `name` and the run folder (`run_dir`), so an
+    estimator can save what it asked the policy next to the results.
+    """
     data = load_data(seed, cfg["data"])
     rows = []
     for entry in cfg["policies"]:
         params = {k: v for k, v in entry.items() if k not in ("policy", "name")}
         name = label(entry)
         controller = POLICIES[entry["policy"]](data, seed, **params)
+        controller.name = name  # ty: ignore[unresolved-attribute]
+        controller.run_dir = out  # ty: ignore[unresolved-attribute]
         log = sim.simulate(
             data.test, controller, seed=STREAMS["score"] + seed, **data.horizon
         )
