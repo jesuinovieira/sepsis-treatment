@@ -1,63 +1,45 @@
 # Decisions
 
-- Dated, newest first. Full wording of older entries: `git log -p docs/decisions.md`.
-- Log here: gate outcomes and changes to the simulator, harness, schema, cohort, actions or reward.
+- Major project and design decisions only: one short line each, newest first.
+- Results live in the run folders and on the site. Older, longer entries: `git log -p docs/decisions.md`.
 
 ## Project
 
-- 2026-11-17: the simulator is the data source. No training on MIMIC-IV; it only grounds the simulator. EHR2Path on hold. (team)
+- 2026-11-17: the simulator is the data source; MIMIC-IV only grounds it. EHR2Path on hold. (team)
 
 ## Simulator
 
-- 2026-11-23: Q2 FQE sweeps run to convergence (`ope.fqe`: until the admission estimate moves less than 0.002 between sweeps, at least one sweep per window, at most four; the count is the `fqe_sweeps` column). One sweep per window, the first version, is enough only if every regression step passes the value on unchanged; smoothing attenuates it, and on the clinician's own actions the value reaching admission was 0.35 against a logged 0.40 (0.29 at 1 h). Supersedes the 2026-11-20 sanity claim and every FQE number before this date. Converged, FQE returns the logged mortality for the clinician's clones and stays far below the truth for FQI: right where the logs speak, optimistic where they do not. The knn family uses uniform weights (distance weights memorise the training rows) and is a worse regression here, not a different story. (RC)
-- 2026-11-23: Q2 ceiling. Even with the clinician's exact probabilities, WIS can only return the logged mortality for a clone of the clinician, and the clone's true mortality is higher (about 0.07 at 4 h, over 20 seeds; not closed by finer windows). A policy that copies the clinician's action distribution per window is not the clinician's decision process, which acts at readings, and the window table cannot represent that process. So every estimate on the window table is of the table-level policy, not the executed one. Optional follow-up, if time allows: score on the event-clock table from Q1 (one row per clinician decision), where the policy and the clinician share a vocabulary. (RC)
-- 2026-11-23: Q2 headline behaviour classifier stays sharp, provisional until the 20-seed run. On the held-out actions, with no policy involved, the sharp recipe predicts the clinician's window action better than the smooth one (cross-fitted log loss, every window). The smooth recipe gives the sampled clone a much higher ESS, but only because the clone is itself a smooth classifier fitted on the same kind of data, so the two agree with each other rather than with the clinician. The run also carries the controls (greedy and sampled BC, CQL; sampled BC at 2 h and 1 h) and the AI Clinician's recipe as a column (`wis_nocf_soft`); their one-seed results (strict WIS empty for every deterministic policy, softened numbers following the softening level, FQE low under both regression families) are to be confirmed there. (RC)
-- 2026-11-22: Q2 behaviour-probability floor is 0.02 (`ope.MIN_PROB`, a `wis` setting, rows renormalised; was 1e-6). The old floor let a few rows where the classifier gave the logged action probability zero carry all the weight, which looked like the horizon problem and was not. The clinician acts at random a fifth of the time, so no action's true probability is near zero; 0.2 over 12 actions sets the scale. Supersedes the sampled-BC numbers of 2026-11-20; deterministic policies are unaffected. (RC)
-- 2026-11-22: what drives TFM's lead, 20 seeds (runs `2026-11-22-oracle-windows-v1`, `-hist-learners-v1`, `-tfm-phi-v1`; the last two are tests in `tmp/mpc/`, outside the main code). History adds nothing: CQL/FQI given the 12 earlier readings move by at most 0.03 (CQL 4 h 0.366 vs 0.360), and TFM on the learners' 7 features with no memory equals chart TFM (0.297 vs 0.297). The action coding does: TFM trained on the 12 levels instead of the doses given loses 0.130 at 1 h (0.427) and 0.235 at 4 h (0.577); it then ties FQI 1 h (0.419) and trails CQL 4 h (0.360). With perfect information the clock costs nothing: oracle on each window's actions every 2 h 0.147, 4 h 0.152, vs 0.153 every 1 h; the 1-h search is a little short of its relaxed bound. (JV)
-- 2026-11-22: Q3 and Q4 over 20 seeds (runs `2026-11-21-mpc-v1`, `2026-11-22-mpc-tfm-v1`; same patients as the learners). Mortality: oracle every 5 min 0.143, every 1 h 0.153; MPC on the chart with the true equations (`mpc_fit`) 0.168; TFM on the full state 0.231 (support 0.228); TFM on the chart 0.297 ± 0.026 (support 0.276, CEM 0.288); clinician without random actions 0.325; CQL 4 h 0.360; FQI 1 h 0.419. Paired gaps: missing information (oracle to `mpc_fit`) +0.015; model error on the chart (`mpc_fit` to TFM) +0.130; model error alone (oracle to full-state TFM) +0.078; `mpc_fit` to CQL 4 h +0.192. Chart TFM promises damage 0.19 and gets 0.66: its 48-h rollouts miss recovery (MAP error 27 mmHg at 48 h, with 3, 8 or 12 readings of history). CEM vs gradients: -0.009 ± 0.020. (JV)
-- 2026-11-21: P1, P2. One planner, any model through `rollout(belief, plan)` to the end of the follow-up; decide every hour (oracle also every 5 min) with the learners' 12 actions; minimize final damage. Planner: gradients on relaxed action probabilities, round to the nearest doses, polish one decision at a time (rounding alone gives damage 5-9). MPC on the chart fits the hidden patient's 8 numbers to the readings each hour (MAP fit with the prior). TFM: 12 readings of history, litres given so far, bounded damage heads, follow-up head on log(1 + damage). Code `sepsis/policies/mpc.py`, `mpc_tfm.py`; optional `gpu` extra. (JV)
-- 2026-11-21: P3 over 20 seeds (`learners.yaml`, runs `2026-11-21-learners-v1`, with sweep v4 for FQI; same patients). Mortality 4/2/1 h: the clinician's rules deciding every window 0.46/0.38/0.34 (every reading 0.33); FQI corrected 0.40/0.40/0.42; CQL 0.36/0.39/0.61; BC 0.40/0.43/0.64; clinician as logged 0.42. Finer bins help the rules but no learner; CQL at 4 h is the best learner. Sampled BC at 4 h 0.49, worse than greedy BC and the clinician it copies. Seed 0 reproduces `tmp/learners/p3.jsonl` exactly for BC and CQL 4 h. Site page Results > Over seeds lists all 21 policies. (JV)
-- 2026-11-21: harness policies `cql`, `bc` and `clinician_window` (P3's learners and the grid clinician, moved from `tmp/` to `sepsis/policies/`; config `learners.yaml`). `bc` with `sample: true` draws each window's action from the cloned probabilities and exposes `action_probs`: the WIS control (RC's suggestion). `clinician_window` subclasses `sim.Clinician`, so the simulator and its cache are unchanged; its random stream differs slightly from `tmp/binning/grid_clinician.py`. (JV)
-- 2026-11-20: PR #6 review checks, no simulator change. Follow-up cutoff (all infusions stop at 48 h; `tmp/followup/sim_v1.py`, 5 seeds): 24% of the clinician's patients and 62-69% of corrected-table FQI's are still on vasopressor at 48 h, but under 2% of those stable at 48 h then drop below 65; hypotension after the cutoff costs at most 0.25 mortality points (1 point for usual-table FQI), so no clinician takeover in the follow-up. Window counts (`05_practice_stats.py`, MIMIC-IV septic shock vs sim, 4/2/1 h): a vasopressor rise or bolus follows a low MAP inside the same window in 55/42/29% vs 89/81/68% (the simulated clinician answers every low reading); a treatment change comes before the window's first MAP reading in 24/30/41% vs 0% (it acts only at a reading). The first makes the simulator harder for window tables, the second easier; both kept, noted as limitations. Bolus starts in 48 h on the demo: 115 by order category, 153 by mimic-code's 248 mL/h rule, 135 by ours (at least 250 mL within 1 h). Lactate result lag is 30 min in the simulator vs about 1 min (blood gas): a sim-v2 candidate, minor since the clinician does not use lactate. (JV, RC)
-- 2026-11-19: Q2 action space. Estimators work on the held-out logs binned into the policy's own windows and action levels; the clinician's probability of a window-level action is estimated by a classifier on that table (as the AI Clinician's counts per cluster). The exact per-tick `act_prob` is kept to check the classifier. Scoring in the clinician's own vocabulary via the event-clock table is deferred. (RC)
-- 2026-11-19: Q2 estimators. WIS and FQE, doubly robust if time allows, logged clinician mortality as reference. Each estimate recorded on the policy's training alignment and on the corrected table, so a usual-table policy is also scored on the state it really had: a paired comparison of the leak's effect. Scoring a corrected-table policy on the usual table asks the policy about states it never saw, so it is not run. (RC)
-- 2026-11-19: Q2 target. Mortality, as E2: WIS reweights each stay's death probability; FQE fits a terminal reward equal to it, zero before, undiscounted, read at admission. (RC)
-- 2026-11-19: Q2 behaviour probabilities. Cross-fitted by patient (5 folds), a departure from the paper, with the single-fit version as a second column; floored only to keep weights finite. Each WIS estimate carries its effective sample size and the number of stays with weight. (RC)
-- 2026-11-20: Q2 strict WIS is empty here. On one seed at 300 patients per group, FQI agrees with the clinician in 40% of 4-h windows (71% of 1-h ones), so no held-out stay matches at every one of its 12 (48) decisions and strict WIS has no stay to weight. Kept as the headline (`wis`), with the AI Clinician's softening (0.99 on the policy's action, `wis_soft`) as a second column: it always returns a number, resting on about one stay (ESS 1.0). Each WIS column carries its per-row agreement rate. (RC)
-- 2026-11-20: Q2 behaviour classifier. Trees on the policy's 7 features, as counts per cluster would be on a discrete state. Default sharp (all features per split, leaves of 5) so it can commit to an action; FQI's support-constraint recipe (one random feature per split, leaves of 20) gives 0.59 to a perfectly predictable action, which evens out the weights and hides overlap failure. Kept as a comparison column (`wis_smooth`). (RC)
-- 2026-11-19: M2, outcome-only reward (`tmp/reward/terminal.py`, 5 seeds). FQI on the corrected table with zero reward in every window and -10 x death (or its probability) at the end, as MIMIC-IV studies do: 4 h 0.45 (dense damage reward 0.40), 1 h 0.85 (dense 0.41), clinician as logged 0.42. Our dense hidden-damage reward is optimistic; the finer-bins failure would be worse on real data. (JV)
-- 2026-11-19: S1, simulator frozen as tag `sim-v1`: `sepsis/sim/model.py` and `sim.py`, sim hash `e0fa69cea89b` (the hash every run manifest records; sweep v4 ran on it). Any change there means a new tag and rerunning. Not frozen: the tables and action coding (`binning.py`, M3), the learners and the evaluation. (JV)
-- 2026-11-19: dose levels in MIMIC-IV septic shock. In windows that start with MAP below 60 on vasopressor, the dose rises in 34/45/57% of 1/2/4-h windows but the level (0.1/0.25 edges) in only 8/13/21%; AI-Clinician-style quartile levels 11/17/26%. Ours: 50/71/83% vs 16/28/43%. So levels hide even more of real titration than of ours; the simulator is conservative, and we do not ground it further (that would only strengthen the finding). Proposed for the finer-bins work: code the vasopressor action as a change (down, hold, small up about +0.05, big up about +0.1), sizes from MIMIC-IV. (JV)
-- 2026-11-19: P3, M1, E1, E2. P3: CQL and behaviour cloning on the same tables (`tmp/learners/cql_bc.py`, 5 seeds): 4/2/1 h CQL 0.36/0.38/0.62, BC 0.40/0.44/0.65, FQI 0.40/0.39/0.41. The clinician's own rules deciding every 1/2/4 h: 0.34/0.37/0.45 (every reading 0.32), so finer bins could help, but no learner gets it. Cause: at 1 h the clinician raises the dose in 56% of low-pressure windows on vasopressor, yet the level rises in 16%; learners follow "hold". The action coding (M3) decides the bin-size result. M1: learners see the 7 chart features (checked against `binning.FEATURES`); MPC and learned-model inputs come with P1-P2. E1: 20 seeds, 3,000/1,000/1,000 patients, the same patients and reading errors for every policy (checked in the harness). E2: mortality after the follow-up; off-policy estimates should score each stay by 1 - e^-D, not the summed reward, which tracks damage. (JV)
-- 2026-11-19: S3-S5. S3: every harness row reports mortality in six patient groups (fluid response, antibiotic timing, severity); the ranking holds in each. S4: some patients are charted every 30 min after a normal reading (per-patient chance U(0, 1)^2), as in MIMIC-IV septic shock (readings per 48 h 53/58/67 vs 49/55/65); no missed readings or more jitter, real gaps rarely exceed an hour. S5 skipped: SOFA and perfusion restate the chart; our urine is zero 98% of the time vs 0.52 mL/kg/h in MIMIC-IV, and fixing that needs a new volume balance. 20-seed sweep v4: clinician as logged 0.42 (no random actions 0.33); corrected table 4/2/1 h 0.40/0.40/0.42; usual table 0.74/0.65/0.83. Finer bins no longer help. (JV)
-- 2026-11-18: 20-seed sweep on the grounded simulator (`outputs/sim/runs/2026-11-18-sweep-v3`). Mortality: no treatment 0.94, clinician as logged 0.40 (no random actions 0.33); FQI corrected table 4 h 0.41, 2 h 0.37, 1 h 0.38; usual table 4 h 0.74, 2 h 0.62, 1 h 0.84; 4 h without the support constraint 0.48. Correcting the table matters most; finer bins now help a little. (JV)
-- 2026-11-18: simulator grounded on MIMIC-IV septic shock (vasopressor and lactate > 2 in the first 24 h, cardiac surgery unit excluded, 3,089 stays, clock at the first vasopressor; `scripts/mimic/05_practice_stats.py`, aggregates only). Changed: lactate starts at its steady state and clears at about 14%/h; pressure is charted hourly and a low reading is rechecked after 15 min with probability 0.35; lactate is repeated every 3 h while above 2; the clinician starts the vasopressor at 0.1 and weans 5 mmHg above target. Kept, with reasons: antibiotic timing (a hidden effect onset; earlier onset drops mortality from 0.43 to 0.25), treatment responses (noisy observational estimates; dose and volume levels match), recovery speed, bolus size (volume matches), 20% random actions (MIMIC's actions against the protocol are partly artefacts of charting and drug switching). (JV)
-- 2026-11-16: shared harness. Per seed: 3,000 train logs, 1,000 held-out logs, 1,000 test patients, cached. (JV)
-- 2026-11-16: same charting noise for every policy (common random numbers). (JV)
-- 2026-11-16: clinician logs the probability of each action (`Log.act_prob`). (JV)
-- 2026-11-16: fluid leaves as urine (`K_URINE` 0.2/h above normal, less at MAP < 65). Edema stops growing. (JV)
-- 2026-11-16: 48 h of decisions, then 120 h follow-up. Mortality = 1 - exp(-damage) at the end. (JV)
-- 2026-11-16: FQI undiscounted by default; 0.99/h kept as a check. A 48 h cut with 0.99/h hid fluid's late harm. (JV)
-- 2026-11-14: fluid action = litres started in the window, played back as 0.5 L boluses. Same meaning at every bin size. (JV)
-- 2026-11-12: simulator starter code copied in, not a submodule. Not settled. (JV)
+- 2026-11-19: frozen as tag `sim-v1` (sim hash `e0fa69cea89b`). Any change means a new tag and a rerun. (JV)
+- 2026-11-18: grounded on MIMIC-IV septic shock (vasopressor and lactate > 2 in 24 h, no CVICU, clock at the first vasopressor). (JV)
+- 2026-11-18: the scripted clinician acts at random 20% of the time. (JV)
+- 2026-11-16: 48 h of decisions, then 120 h untreated follow-up; mortality = 1 - exp(-damage) at the end. (JV)
+
+## Learning problem
+
+- 2026-11-19 open (M3): code the vasopressor action as a change (down, hold, small up, big up), not a level. (JV)
+- 2026-11-16: reward = minus the damage added in each window, undiscounted. (JV)
+- 2026-11-14: fluid action = litres started in the window, given as 0.5 L boluses. (JV)
+
+## Policies
+
+- 2026-11-21: one planner for every model (P1, P2): replan every hour over the learners' 12 actions, minimizing final damage. (JV)
+- 2026-11-21: learners FQI, CQL and BC, on the same tables. (JV)
+
+## Evaluation
+
+- 2026-11-23: FQE runs to convergence; earlier FQE numbers are superseded. (RC)
+- 2026-11-20: strict WIS is the headline; the AI Clinician's softened WIS is a second column. (RC)
+- 2026-11-19: off-policy estimates of mortality: WIS and FQE on the held-out logs; behaviour probabilities from a classifier, cross-fitted by patient. (RC)
+- 2026-11-19: 20 seeds; per seed 3,000 train, 1,000 held-out and 1,000 test patients; same patients and charting noise for every policy; score = true mortality. (JV)
 
 ## Infra
 
-- 2026-11-09: an AI session may run scripts in full mode and read printed aggregates. Never reads the data. (team)
-- 2026-11-09: `paths.py` hides error messages in full mode inside an AI session. (JV)
-- 2026-11-09: package renamed `sepsis_mpc` -> `sepsis`, grouped by role. (RC, JV)
-- 2026-10-28: mimic-code pinned at `303d26c` (DuckDB concepts postdate v3.0.1). (RC)
+- 2026-11-12: simulator code copied in, not a submodule. (JV)
+- 2026-11-09: an AI session may run scripts on full data and read printed aggregates; it never reads the data. (team)
 
 ## MIMIC-IV pipeline (on hold)
 
-- 2026-11-09 open: fluid decision is bolus volume vs maintenance drip. Two components, or bolus as action? (RC)
-- 2026-11-09: fluid aggregate is `sum` (mL per step) or `rate` (mL/h); `event` uses `rate`. (RC, JV)
-- 2026-11-09: hospital labs joined on `subject_id` + window, so ED labs are kept. (RC, JV)
-- 2026-11-09: antibiotics joined on `hadm_id`, so ED and ward orders are kept. (RC, JV)
-- 2026-11-08: event clock and `dt_hours` column (schema). Discount by `GAMMA ** dt_hours`. (RC, team)
-- 2026-11-08: window and clock are variant choices. Cohort keeps the whole stay. (RC)
-- 2026-11-08: facts at native resolution: `readings.parquet`, `intervals.parquet`. (RC, team)
-- 2026-11-05: variant layer, one YAML per learning problem. (RC)
-- 2026-11-05: AI Clinician first: 4 h step, zero + quartile bins, terminal reward. (WS2, RC)
-- 2026-11-01: vasopressor = max norepinephrine-equivalent rate; fluid = crystalloids, boluses, colloids. (RC)
-- 2026-10-28: cohort = Sepsis-3 adults, earliest stay, onset from 24 h before ICU; time zero = suspicion. (RC)
+- 2026-11-08: facts at native resolution; window and clock chosen per variant. (RC, team)
+- 2026-11-05: AI Clinician setup first: 4 h steps, zero + quartile bins, terminal reward. (WS2, RC)
+- 2026-11-01: vasopressor = max norepinephrine-equivalent rate; fluid = crystalloids, boluses and colloids. (RC)
+- 2026-10-28: cohort = Sepsis-3 adults, earliest stay; time zero = suspicion of infection. (RC)
