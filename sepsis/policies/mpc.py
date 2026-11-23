@@ -237,8 +237,10 @@ class Setup:
 
     @classmethod
     def of(cls, data: SeedData, hours: float) -> Setup:
+        """Clocks finer than the hour keep the hourly actions; coarser ones get the
+        learners' actions at that window (doses per window are larger)."""
         return cls(
-            Menu.from_logs(data.logs),
+            Menu.from_logs(data.logs, max(hours, MENU_HOURS)),
             int(round(hours / TICK)),
             int(round(data.cfg["episode_hours"] / TICK)),
             int(round(data.cfg["follow_up_hours"] / TICK)),
@@ -320,28 +322,35 @@ def _oracle(
     """MPC on the true model with the true patient: one plan at admission, played back.
 
     Below 1 h, the 1-h plan is moved to the finer clock and polished there, so the
-    finer oracle is never worse than the 1-h one."""
+    finer oracle is never worse than the 1-h one. Above 1 h, it plans from scratch on
+    that window's actions, the ones the learners at that window choose from."""
     t0 = time.time()
     hourly = Setup.of(data, 1.0)
     st = Setup.of(data, hours)
     x0, theta = _batch(data.test)
     n = x0.shape[0]
     args = (x0, theta, jnp.zeros((n, st.ticks, 2)), jnp.asarray(0), jnp.zeros(n))
-    key = (id(data.test), steps, lr, sweeps)
-    if key not in _HOURLY:  # the finer oracle starts from the same hourly plan
-        logits = jnp.zeros((n, hourly.decisions, len(st.menu)))
-        _HOURLY[key] = plan(
-            hourly,
-            hourly.true,
-            args,
-            logits,
-            steps,
-            lr,
-            range(hourly.decisions),
-            sweeps,
+    if st.every > hourly.every:
+        logits = jnp.zeros((n, st.decisions, len(st.menu)))
+        actions, info = plan(
+            st, st.true, args, logits, steps, lr, range(st.decisions), sweeps
         )
-    actions, info = _HOURLY[key][0], dict(_HOURLY[key][1])
-    if st.every != hourly.every:
+    else:
+        key = (id(data.test), steps, lr, sweeps)
+        if key not in _HOURLY:  # the finer oracle starts from the same hourly plan
+            logits = jnp.zeros((n, hourly.decisions, len(hourly.menu)))
+            _HOURLY[key] = plan(
+                hourly,
+                hourly.true,
+                args,
+                logits,
+                steps,
+                lr,
+                range(hourly.decisions),
+                sweeps,
+            )
+        actions, info = _HOURLY[key][0], dict(_HOURLY[key][1])
+    if st.every < hourly.every:
         assert hourly.every % st.every == 0, "the clock must divide the hour"
         actions = jnp.asarray(
             finer(np.asarray(actions), st.menu, hourly.every // st.every)
