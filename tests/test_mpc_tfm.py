@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip("torch")
-from sepsis.policies import mpc_tfm  # noqa: E402
+from sepsis.policies.mpc import tfm as mpc_tfm  # noqa: E402
 from sepsis.sim import model, sim  # noqa: E402
 
 

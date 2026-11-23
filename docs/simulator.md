@@ -37,9 +37,10 @@
 - Results: `outputs/sim/runs/<date>-<name>-<id>/results.jsonl`, one row per seed and policy.
 - Load all runs: `sepsis.evaluation.results.load()`.
 
-## MPC (`sepsis/policies/mpc.py`, `mpc_tfm.py`)
+## MPC (`sepsis/policies/mpc/`)
 
-- Plugins: `configs/sim/mpc.yaml` (true model), `mpc_tfm.yaml` (TFM). One GPU job per seed; `uv sync --extra ml --extra gpu`.
+- Modules: `planner` (actions, true-model cost, gradient search), `search` (rounding, polish), `oracle`, `replan` (decision loop, `mpc_fit`), `tfm`. Patient fit: `sepsis/dynamics/patient.py`.
+- Plugins: `configs/sim/mpc.yaml` (true model), `mpc_tfm.yaml` (TFM, adds `sepsis.policies.mpc.tfm`). One GPU job per seed; `uv sync --extra ml --extra gpu`.
 - Same 12 actions as the learners (1-h dose levels), same playback (`sim.GridPolicy`).
 - Plans to the end of the follow-up; minimizes final damage, so mortality too.
 - Planner: gradients on relaxed action probabilities, round to the nearest doses, then polish one decision at a time.

@@ -1,6 +1,6 @@
 """MPC on a learned model (Q4): Trajectory Flow Matching (`sepsis.dynamics.tfm`) fitted
 to the training logs, planned through with the same 12 actions and 1-h clock as
-`sepsis.policies.mpc`.
+`mpc_oracle` and `mpc_fit`, and played back by the same loop (`replan.Replanner`).
 
 Two versions, one code path (`state=`):
 
@@ -36,7 +36,9 @@ from torch import nn
 
 from sepsis.dynamics import tfm
 from sepsis.evaluation.harness import SeedData, register
-from sepsis.policies.mpc import PER_TICK, Replanner, Setup
+from sepsis.policies.mpc import search
+from sepsis.policies.mpc.planner import PER_TICK, Setup
+from sepsis.policies.mpc.replan import Replanner
 from sepsis.sim import model, sim
 from sepsis.sim.model import TICK
 
@@ -417,7 +419,7 @@ class Planner:
         return nn.functional.one_hot(actions, len(self.st.menu)).float()
 
     def grad_plan(self, k: int, s: Start, steps: int, lr: float, sweeps: int):
-        """A plan from scratch, as `mpc.plan`: Adam on the logits of decisions k..,
+        """A plan from scratch, as `search.plan`: Adam on the logits of decisions k..,
         rounding to the nearest doses, then `sweeps` polish sweeps."""
         n, kk, a = len(s.x), self.st.decisions, len(self.st.menu)
         z = torch.zeros((n, kk, a), device=s.x.device, requires_grad=True)
@@ -429,7 +431,9 @@ class Planner:
             opt.step()
         with torch.no_grad():
             actions = torch.as_tensor(
-                np.asarray(self.st.nearest(jnp.asarray(z.detach().cpu().numpy()))),
+                np.asarray(
+                    search.nearest(self.st.menu, jnp.asarray(z.detach().cpu().numpy()))
+                ),
                 dtype=torch.long,
                 device=s.x.device,
             )
@@ -439,7 +443,7 @@ class Planner:
 
     @torch.no_grad()
     def polish(self, actions: torch.Tensor, k: int, s: Start) -> torch.Tensor:
-        """`mpc.polish` under the learned model: decisions k.. one at a time."""
+        """`search.polish` under the learned model: decisions k.. one at a time."""
         n, a = len(s.x), len(self.st.menu)
         sr = s.repeat(a)
         actions = actions.clone()

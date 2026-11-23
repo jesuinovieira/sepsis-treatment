@@ -10,7 +10,7 @@ data:
   episode_hours: 48
   follow_up_hours: 120
 seeds: [0]
-plugins: [sepsis.policies.mpc, sepsis.policies.mpc_tfm]
+plugins: [sepsis.policies.mpc, sepsis.policies.mpc.tfm]
 policies:
   - {policy: mpc_tfm, state: chart}
   - {policy: mpc_tfm, state: full}

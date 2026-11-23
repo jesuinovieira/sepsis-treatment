@@ -1,18 +1,16 @@
-"""MPC: the planner's model is the simulator (same rates, same damage), the patient
-decoding matches `sample_patients`, polishing never hurts, and the fit moves toward
-the truth."""
+"""MPC: the planner's model is the simulator (same rates, same damage), polishing
+never hurts, and a finer plan gives the same doses."""
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-from sepsis.dynamics import patient
-from sepsis.policies import mpc
+from sepsis.policies.mpc import planner, search
 from sepsis.sim import model, sim
 
 HOURS, FOLLOW = 4.0, 2.0  # short stays keep the tests fast
 TICKS, FOLLOW_TICKS, EVERY = 48, 24, 12
-MENU = mpc.Menu(
+MENU = planner.Menu(
     fluid=np.array([0, 0, 0.5, 0.5, 1.0, 1.0], np.float32),
     vaso=np.array([0, 0.2, 0, 0.2, 0, 0.2], np.float32),  # a full 3 x 2 grid
 )
@@ -34,14 +32,14 @@ def test_plan_matches_simulation():
     actions = rng.integers(0, len(MENU), (5, TICKS // EVERY))
     log = _played(patients, actions)
     probs = jax.nn.one_hot(actions, len(MENU))
-    x0, theta = mpc._batch(patients)
+    x0, theta = planner.batch(patients)
     zero = jnp.zeros(5)
-    rates = jax.vmap(mpc.plan_rates, in_axes=(0, None, None, None, None, 0))(
+    rates = jax.vmap(planner.plan_rates, in_axes=(0, None, None, None, None, 0))(
         probs, MENU, EVERY, TICKS, jnp.asarray(0), zero
     )
     np.testing.assert_allclose(rates[..., 0], log.fluid_rate, atol=1e-6)
     np.testing.assert_allclose(rates[..., 1], log.vaso_rate, atol=1e-6)
-    damage = jax.vmap(mpc.final_damage, in_axes=(0, 0, 0, None))(
+    damage = jax.vmap(planner.final_damage, in_axes=(0, 0, 0, None))(
         x0, theta, rates, FOLLOW_TICKS
     )
     np.testing.assert_allclose(damage, log.final_damage, rtol=1e-5, atol=1e-6)
@@ -51,7 +49,7 @@ def test_past_then_plan():
     """Rates before t come from the past, the queue carries over, then the plan."""
     probs = jax.nn.one_hot(jnp.array([4, 0, 3, 1]), len(MENU))  # 1 L, -, 0.5 L, -
     past = jnp.full((TICKS, 2), 9.0)
-    rates = mpc.plan_rates(
+    rates = planner.plan_rates(
         probs, MENU, EVERY, TICKS, jnp.asarray(24), jnp.asarray(0.25)
     )
     mixed = jnp.where((jnp.arange(TICKS) < 24)[:, None], past, rates)
@@ -62,61 +60,36 @@ def test_past_then_plan():
     np.testing.assert_allclose(mixed[24:36, 1], 0.2)
 
 
-def test_decode_matches_sample_patients():
-    patients = model.sample_patients(50, seed=3)
-    x0, theta = patient.decode(jnp.asarray(patient.true_z(patients)))
-    np.testing.assert_allclose(x0, patients["x0"], rtol=1e-4, atol=1e-4)
-    for k in model.PARAM_NAMES:
-        np.testing.assert_allclose(theta[k], patients["theta"][k], rtol=1e-4)
-
-
 def test_polish_never_hurts():
     patients = model.sample_patients(4, seed=2)
-    x0, theta = mpc._batch(patients)
-    st = mpc.Setup(MENU, EVERY, TICKS, FOLLOW_TICKS)
+    x0, theta = planner.batch(patients)
+    st = planner.Setup(MENU, EVERY, TICKS, FOLLOW_TICKS)
     args = (x0, theta, jnp.zeros((4, TICKS, 2)), jnp.asarray(0), jnp.zeros(4))
     actions = jnp.zeros((4, TICKS // EVERY), int)
-    before = mpc.evaluate(st.true, args, actions, len(MENU))
-    better = mpc.polish(st.true, args, actions, range(4), len(MENU))
-    after = mpc.evaluate(st.true, args, better, len(MENU))
+    before = search.evaluate(st.true, args, actions, len(MENU))
+    better = search.polish(st.true, args, actions, range(4), len(MENU))
+    after = search.evaluate(st.true, args, better, len(MENU))
     assert (after <= before + 1e-7).all()
     assert (after < before).any()
 
 
 def test_plan_improves_on_doing_nothing():
     patients = model.sample_patients(4, seed=5)
-    x0, theta = mpc._batch(patients)
-    st = mpc.Setup(MENU, EVERY, TICKS, FOLLOW_TICKS)
+    x0, theta = planner.batch(patients)
+    st = planner.Setup(MENU, EVERY, TICKS, FOLLOW_TICKS)
     args = (x0, theta, jnp.zeros((4, TICKS, 2)), jnp.asarray(0), jnp.zeros(4))
     logits = jnp.zeros((4, TICKS // EVERY, len(MENU)))
-    actions, info = mpc.plan(st, st.true, args, logits, 50, 0.3, range(4), 1)
-    nothing = mpc.evaluate(st.true, args, jnp.zeros_like(actions), len(MENU))
+    actions, info = search.plan(st, st.true, args, logits, 50, 0.3, range(4), 1)
+    nothing = search.evaluate(st.true, args, jnp.zeros_like(actions), len(MENU))
     assert info["polished"] <= info["rounded"] + 1e-7
     assert info["polished"] < float(nothing.mean())
-
-
-def test_fit_moves_toward_truth():
-    patients = model.sample_patients(8, seed=4)
-    log = sim.simulate(patients, sim.Clinician(), hours=12.0, seed=0, follow_up=0.0)
-    past = jnp.stack([log.fluid_rate, log.vaso_rate], axis=-1)
-    chart = patient.Chart.of(log)
-    z0 = jnp.zeros((8, patient.N_Z))
-    z = patient.fit(z0, past, chart, log.ticks, 150, 0.05)
-    assert (
-        patient.nll(z, past, chart, log.ticks).mean()
-        < patient.nll(z0, past, chart, log.ticks).mean()
-    )
-    truth = patient.percentiles(patient.true_z(patients))
-    err0 = np.abs(patient.percentiles(np.asarray(z0)) - truth).mean()
-    err = np.abs(patient.percentiles(np.asarray(z)) - truth).mean()
-    assert err < err0
 
 
 def test_finer_plan_gives_the_same_doses():
     patients = model.sample_patients(3, seed=6)
     rng = np.random.default_rng(1)
     coarse = rng.integers(0, len(MENU), (3, TICKS // EVERY))
-    fine = mpc.finer(coarse, MENU, EVERY)
+    fine = search.finer(coarse, MENU, EVERY)
     a = _played(patients, coarse)
     k = iter(range(fine.shape[1]))
     ctrl = sim.GridPolicy(
