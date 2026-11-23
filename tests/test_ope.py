@@ -131,6 +131,13 @@ def test_estimators_through_the_harness(tmp_path):
     df = results.load([out]).set_index("policy")
     estimates = ["wis", "wis_smooth", "wis_nocf", "wis_before", "wis_soft", "fqe"]
     assert df["logged"].between(0, 1).all()
+    # The policy's answers are saved per alignment, and rebuild the table it was scored on
+    fqi = next(p for p in df.index if p != "clinician")
+    saved = sorted(p.name for p in (out / "answers").glob("*.npz"))
+    assert saved == [f"seed0-{harness._slug(fqi)}-{a}.npz" for a in ("before", "same")]
+    t = ope.load_answers(out, harness.load_data(0, DATA), fqi, "same")
+    assert t.pi.shape == t.A.shape and t.P is None
+    assert float((t.pi == t.A).mean()) == pytest.approx(df.loc[fqi, "wis_agree"])
     # The scripted clinician is not a grid policy: nothing to estimate
     assert df.loc["clinician", estimates].isna().all()
     fqi = df.loc[df["kind"] == "fqi"].iloc[0]

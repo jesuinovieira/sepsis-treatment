@@ -51,6 +51,7 @@ the window and these settings, not on the policy, and are cached per seed.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -60,7 +61,7 @@ from sklearn.neighbors import KNeighborsRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from sepsis.evaluation.harness import SeedData, register_estimator
+from sepsis.evaluation.harness import SeedData, _slug, register_estimator
 from sepsis.policies.fqi import _inputs
 from sepsis.sim import binning, model, sim
 
@@ -354,7 +355,48 @@ def _table(controller: sim.Controller, data: SeedData, align: str) -> Table | No
         asked = controller._ope_tables = {}  # ty: ignore[unresolved-attribute]
     if align not in asked:
         asked[align] = ask_policy(controller, binned)
+        _save_answers(controller, data, align, asked[align])
     return asked[align]
+
+
+# ---------------------------------------------------------------- saved answers
+# Everything an estimator needs from a policy is its answers on the held-out table:
+# its action in each state and next state, and its probabilities when stochastic.
+# Saved per run, seed, policy and alignment (`answers/seed<k>-<policy>-<align>.npz`),
+# they let a new estimator run on an old batch without retraining the policies.
+def _save_answers(
+    controller: sim.Controller, data: SeedData, align: str, t: Table | None
+) -> None:
+    run_dir, name = (
+        getattr(controller, "run_dir", None),
+        getattr(controller, "name", None),
+    )
+    if t is None or run_dir is None or name is None:
+        return
+    folder = Path(run_dir) / "answers"
+    folder.mkdir(parents=True, exist_ok=True)
+    arrays = {"window": np.array(t.coder.window), "pi": t.pi, "pi2": t.pi2}
+    if t.P is not None:
+        arrays |= {"P": t.P, "P2": t.P2}
+    np.savez_compressed(folder / f"seed{data.seed}-{_slug(name)}-{align}.npz", **arrays)
+
+
+def load_answers(run_dir: Path, data: SeedData, policy: str, align: str) -> Table:
+    """The held-out table of `data` with the saved answers of `policy` at `align`,
+    from a run folder: what `_table` would build with the policy at hand."""
+    with np.load(
+        Path(run_dir) / "answers" / f"seed{data.seed}-{_slug(policy)}-{align}.npz"
+    ) as f:
+        saved = {k: f[k] for k in f.files}
+    b = bin_logs(data.ope_logs, int(saved["window"]), align)
+    fields = {k: getattr(b, k) for k in Binned.__dataclass_fields__}
+    return Table(
+        **fields,
+        pi=saved["pi"],
+        pi2=saved["pi2"],
+        P=saved.get("P"),
+        P2=saved.get("P2"),
+    )
 
 
 def _column(base: str, align: str, **flags: bool) -> str:
