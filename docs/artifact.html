@@ -3324,7 +3324,172 @@ ENTRIES.upd1122 = { nav: "Who sees what", sub: "", title: "Nov 22 · MPC next to
       src("Means over 20 seeds, 1,000 test patients each, the same for every row; hover a mortality for its 95% interval. Branch <code>mpc</code>: <code>sepsis/policies/mpc.py</code>, <code>mpc_tfm.py</code>; <code>docs/decisions.md</code>, Nov 22.")])) },
 ] };
 
-const SECTIONS = [["Project", ["project", "questions", "sim", "explorer"]], ["Updates", ["upd1122", "upd1119d", "upd1119c", "upd1119b", "upd1119", "upd1118"]], ["Literature", ["aic", "emp", "sa", "cmp", "field"]], ["Appendix", ["formulation", "pipeline"]]];
+// ---------- TFM explained. Zhang et al. 2024 (TFM), arXiv 2410.21154; ours: sepsis/dynamics/tfm.py, sepsis/policies/mpc_tfm.py ----------
+const TFM_OBS = [[0, 52], [0.75, 57], [1.25, 55], [2.25, 62], [3.25, 59], [4.0, 67]];  // illustration: one patient's MAP readings (h, mmHg)
+function drawTfmIdea(g, W) {
+  const still = !window.requestAnimationFrame || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  // A: flow matching, noise to data over a made-up time s
+  const A0 = 40, A1 = 400, top = 62, bot = 250, r = rng(11), N = 7;
+  lab(g, 0, 18, "Flow matching: generate images", { size: 13, w: 600, fill: "var(--ink)" });
+  lab(g, 0, 36, "random pairs, noise → data, over a made-up time s", { size: 11, fill: "var(--muted)" });
+  const noise = Array.from({ length: N }, (_, i) => top + 8 + (i + r() * 0.6) * (bot - top - 16) / N);
+  const data = Array.from({ length: N }, (_, i) => (i % 2 ? top + 42 : bot - 46) + gauss(r) * 9);
+  const pair = [3, 0, 5, 1, 6, 2, 4];
+  noise.forEach((y, i) => ln(g, A0, y, A1, data[pair[i]], "var(--hair)", 1.2));
+  noise.forEach((y) => dot(g, A0, y, 4, "var(--muted)"));
+  data.forEach((y) => dot(g, A1, y, 4, "var(--add)"));
+  lab(g, A0, bot + 22, "s = 0: noise", { a: "middle", size: 11, fill: "var(--ink2)" });
+  lab(g, A1, bot + 22, "s = 1: data", { a: "middle", size: 11, fill: "var(--ink2)" });
+  const movers = noise.map(() => dot(g, A0, 0, 3.2, "var(--ink)"));
+  // B: TFM, one patient's readings over real time
+  const B0 = 520, B1 = 950, X = scale([0, 4.2], [B0, B1]), Y = scale([48, 74], [bot, top]);
+  lab(g, B0 - 20, 18, "Trajectory flow matching: model a patient", { size: 13, w: 600, fill: "var(--ink)" });
+  lab(g, B0 - 20, 36, "consecutive readings of one patient, over real time", { size: 11, fill: "var(--muted)" });
+  ln(g, B0, bot, B1, bot, "var(--muted)", 1);
+  [0, 1, 2, 3, 4].forEach((t) => lab(g, X(t), bot + 16, t + " h", { a: "middle", size: 10.5, fill: "var(--muted)" }));
+  lab(g, B0 - 8, Y(70), "MAP", { a: "end", size: 10.5, fill: "var(--muted)" });
+  TFM_OBS.slice(1).forEach(([t, v], i) => ln(g, X(TFM_OBS[i][0]), Y(TFM_OBS[i][1]), X(t), Y(v), "var(--other)", 1, { "stroke-dasharray": "3 3" }));
+  const live = s("g", {}, g);
+  TFM_OBS.forEach(([t, v]) => dot(g, X(t), Y(v), 4.2, "var(--ink)"));
+  const SIG = 2.4;  // mmHg, drawn noise scale
+  function frameB(k, sv, eps) {
+    live.replaceChildren();
+    const [t0, x0] = TFM_OBS[k], [t1, x1] = TFM_OBS[k + 1], up = [], dn = [];
+    for (let i = 0; i <= 24; i++) {
+      const q = i / 24, t = t0 + q * (t1 - t0), m = (1 - q) * x0 + q * x1, w = 2 * SIG * Math.sqrt(q * (1 - q));
+      up.push([X(t), Y(m + w)]); dn.unshift([X(t), Y(m - w)]);
+    }
+    s("polygon", { points: up.concat(dn).map((p) => p.map((z) => z.toFixed(1)).join(",")).join(" "), fill: "var(--addwash)", stroke: "var(--add)", "stroke-width": 0.8 }, live);
+    const h0 = Math.max(0, k - 2), hist = TFM_OBS.slice(h0, k + 1).map((o) => o[1]);
+    const hx0 = X(TFM_OBS[h0][0]) - 9, hy0 = Y(Math.max(...hist)) - 12, hy1 = Y(Math.min(...hist)) + 12;
+    rect(live, hx0, hy0, X(t0) + 9 - hx0, hy1 - hy0, { rx: 7, fill: "none", stroke: "var(--ink2)", "stroke-dasharray": "2 3" });
+    lab(live, (hx0 + X(t0) + 9) / 2, hy1 + 14, "history", { a: "middle", size: 10.5, fill: "var(--ink2)" });
+    const ts = t0 + sv * (t1 - t0), xs = (1 - sv) * x0 + sv * x1 + eps * SIG * Math.sqrt(sv * (1 - sv));
+    arrow(live, X(ts), Y(xs), X(t1) - 4, Y(x1) + 3, { color: "var(--add)", w: 1.6 });
+    dot(live, X(ts), Y(xs), 4.5, "var(--add)");
+    lab(live, X(ts), Y(xs) + (xs > (x0 + x1) / 2 ? -11 : 19), "x on the bridge", { a: "middle", size: 10.5, fill: "var(--add)", halo: true });
+    lab(live, X(t1) + 8, Y(x1) - 8, "next reading", { size: 10.5, fill: "var(--ink)", halo: true });
+    ln(live, X(ts), bot - 8, X(t1), bot - 8, "var(--add)", 1.2);
+    ln(live, X(ts), bot - 12, X(ts), bot - 4, "var(--add)", 1.2); ln(live, X(t1), bot - 12, X(t1), bot - 4, "var(--add)", 1.2);
+    lab(live, (X(ts) + X(t1)) / 2, bot - 14, "time left", { a: "middle", size: 10, fill: "var(--add)", halo: true });
+  }
+  const svg = g.ownerSVGElement || g, rs = rng(5);
+  let k = 2, n = 0, sv = 0.45, eps = 0.6, last = 0;
+  function tick(now) {
+    if (!svg.isConnected) return;  // page changed
+    const sA = (now % 2600) / 2600;
+    movers.forEach((m, i) => { m.setAttribute("cx", (A0 + sA * (A1 - A0)).toFixed(1)); m.setAttribute("cy", ((1 - sA) * noise[i] + sA * data[pair[i]]).toFixed(1)); });
+    if (now - last > 950) {
+      last = now; n += 1;
+      if (n % 3 === 0) k = k >= TFM_OBS.length - 2 ? 2 : k + 1;
+      sv = 0.15 + 0.7 * rs(); eps = gauss(rs);
+      frameB(k, sv, eps);
+    }
+    requestAnimationFrame(tick);
+  }
+  if (still) { movers.forEach((m, i) => { m.setAttribute("cx", A0 + 0.55 * (A1 - A0)); m.setAttribute("cy", 0.45 * noise[i] + 0.55 * data[pair[i]]); }); frameB(3, 0.45, 0.8); }
+  else { frameB(k, sv, eps); requestAnimationFrame(tick); }
+}
+const TFM_VS = [["Time", "made-up, s from 0 to 1", "real time between two readings"],
+  ["Pairs", "noise and data, random or optimal-transport", "consecutive readings of one patient"],
+  ["It learns", "a distribution, to sample from", "dynamics: how readings move on"],
+  ["Also sees", "nothing, or a class label", "past readings and doses"]];
+function drawTfmPlan(g, W) {
+  const L = 60, R = 700, X = scale([-6, 10], [L, R]), Y = scale([42, 74], [230, 40]);
+  ln(g, L, 230, R, 230, "var(--muted)", 1);
+  [-6, -4, -2, 0, 2, 4, 6, 8, 10].forEach((t) => lab(g, X(t), 246, (t > 0 ? "+" : "") + t + " h", { a: "middle", size: 10.5, fill: "var(--muted)" }));
+  ln(g, L, Y(65), R, Y(65), "var(--other)", 1, { "stroke-dasharray": "4 3" });
+  lab(g, L - 6, Y(72) + 4, "MAP", { a: "end", size: 10.5, fill: "var(--muted)" });
+  lab(g, L - 6, Y(65) + 4, "65", { a: "end", size: 10.5, fill: "var(--muted)" });
+  ln(g, X(0), 30, X(0), 236, "var(--ink)", 1.2, { "stroke-dasharray": "2 3" });
+  lab(g, X(0), 22, "now", { a: "middle", size: 11, w: 600, fill: "var(--ink)" });
+  const past = [[-5.8, 62], [-5.0, 59], [-4.1, 57], [-3.4, 58], [-2.5, 55], [-1.9, 54], [-1.1, 56], [-0.5, 53], [0, 55]];
+  pl(g, past.map(([t, v]) => [X(t), Y(v)]), "var(--ink2)", 1.2);
+  past.forEach(([t, v]) => dot(g, X(t), Y(v), 3.4, "var(--ink)"));
+  rect(g, X(-5.95), Y(64), X(-0.05) - X(-5.95), Y(51) - Y(64), { rx: 8, fill: "none", stroke: "var(--ink2)", "stroke-dasharray": "2 3" });
+  lab(g, X(-3), Y(64) - 7, "history: the last readings", { a: "middle", size: 10.5, fill: "var(--ink2)" });
+  const plans = [["A", "var(--add)", [55, 59, 63, 66, 68, 69, 70, 70, 71, 71, 71], "0.21"],
+    ["B", "var(--aic)", [55, 57, 59, 61, 62, 62, 63, 63, 62, 62, 62], "0.29"],
+    ["C", "var(--muted)", [55, 54, 52, 51, 49, 48, 47, 46, 46, 45, 45], "0.55"]];
+  plans.forEach(([name, c, vs, dmg], i) => {
+    pl(g, vs.map((v, j) => [X(j), Y(v)]), c, name === "A" ? 2.2 : 1.6, name === "A" ? {} : { "stroke-dasharray": "5 3" });
+    lab(g, X(10) + 8, Y(vs[10]) + 4, `plan ${name}: damage ${dmg}`, { size: 11, w: name === "A" ? 600 : 400, fill: c });
+  });
+  // doses of plan A, hour by hour
+  lab(g, L - 6, 268, "plan A", { a: "end", size: 10.5, fill: "var(--add)" });
+  const doseA = [["f", 0], ["f", 0.1], ["", 0.1], ["", 0.1], ["", 0.05], ["", 0.05], ["", 0], ["", 0], ["", 0], ["", 0]];
+  doseA.forEach(([f, v], j) => {
+    const x = X(j) + 2, w = X(j + 1) - X(j) - 4;
+    rect(g, x, 258, w, 16, { rx: 3, fill: j === 0 ? "var(--addwash)" : "none", stroke: "var(--hair)" });
+    if (f) dot(g, x + 8, 266, 3.5, "var(--aic)");
+    if (v) rect(g, x + 16, 274 - v * 100, 6, v * 100, { fill: "var(--add)" });
+  });
+  lab(g, X(0.5), 290, "given now", { a: "middle", size: 10, fill: "var(--add)" });
+  lab(g, X(5), 290, "rest of the plan: optimized, then replaced an hour later", { a: "middle", size: 10, fill: "var(--muted)" });
+  dot(g, 790, 262, 3.5, "var(--aic)"); lab(g, 800, 266, "bolus", { size: 10, fill: "var(--ink2)" });
+  rect(g, 850, 256, 6, 10, { fill: "var(--add)" }); lab(g, 862, 266, "vasopressor", { size: 10, fill: "var(--ink2)" });
+}
+function drawCross(g, W) {
+  const X = scale([0, 10], [20, 300]), Y = scale([-1.3, 1.3], [150, 20]);
+  const a = (t) => 0.8 * Math.cos(0.5 * (t - 5) + 1.2) - 0.8 * Math.cos(1.2), b = (t) => a(10 - t);  // mirror images, crossing at t = 5
+  const ts = Array.from({ length: 41 }, (_, i) => i / 4);
+  [[a, "var(--aic)"], [b, "var(--emp)"]].forEach(([f, c]) => {
+    pl(g, ts.filter((t) => t <= 5).map((t) => [X(t), Y(f(t))]), c, 2);
+    pl(g, ts.filter((t) => t >= 5).map((t) => [X(t), Y(f(t))]), c, 1.4, { "stroke-dasharray": "4 3" });
+  });
+  const x0 = X(5), y0 = Y(0), slope = (f) => (f(5.3) - f(4.7)) / 0.6, k = (Y(0) - Y(1)) / (X(1) - X(0));
+  const go = (d, c, dash) => arrow(g, x0, y0, x0 + 44, y0 - d * 44 * k, { color: c, w: 1.8, dash });
+  go(slope(a), "var(--aic)"); go(slope(b), "var(--emp)"); go(0, "var(--ink2)", "3 2");
+  ln(g, x0, Y(0.95) + 4, x0, y0 - 7, "var(--muted)", 1);
+  dot(g, x0, y0, 4, "var(--ink)");
+  lab(g, x0, Y(0.95), "same reading, same time", { a: "middle", size: 10.5, fill: "var(--ink2)" });
+  lines(g, x0 + 50, y0 - 2, ["no memory:", "the average"], { size: 10.5, fill: "var(--ink2)", halo: true }, 13);
+  lab(g, X(0), Y(-1.25), "solid: past · dashed: what follows", { size: 10, fill: "var(--muted)" });
+}
+const TFM_QA = [
+  ["How does TFM differ from standard flow matching?", String.raw`Same training trick: regress a velocity along straight conditional paths, with no ODE solver. What changes is the pairs and the time: consecutive readings of one patient instead of (noise, data), and real time between them instead of a made-up \(s \in [0,1]\). So the learned field is the patient's dynamics, not a map from noise to a distribution. It also conditions on history and doses, so that which reading follows which (the coupling) is kept (Prop. 3.2).`],
+  ["How do you get an SDE from flow matching?", String.raw`Make the path between two readings a Brownian bridge, \(x_s \sim \mathcal N\big((1-s)\,x_k + s\,x_{k+1},\ \sigma^2 s(1-s)\big)\). That bridge is generated by \(dx = \frac{x_{k+1} - x}{1-s}\,ds + \sigma\,dW\) (Lemma 3.1). Regress a network on that drift, or equivalently on \(x_{k+1}\) itself (Prop. 3.3), and the learned SDE \(dx = \frac{\hat x_{k+1} - x}{\text{time left}}\,dt + \sigma\,dW\) reproduces the observed marginals. With \(\sigma = 0\) it is an ODE. A second head can learn \(\sigma\) from the prediction error (the uncertainty head). We train with a small constant noise, as the authors' code does, and plan with the deterministic flow.`],
+  ["How does it handle irregular sampling?", String.raw`Time is continuous. Each pair keeps its own gap, the network sees the absolute time, and it also predicts the time left until the next reading (§3.3). Velocity = (predicted reading − current) / time left, integrated over any interval. Our MAP readings come 15 min to 1 h apart; nothing is resampled to a grid. The gap itself is informative: low pressures are rechecked sooner.`],
+  ["And several variables, measured at different times?", String.raw`\(x\) is a vector, and one network predicts all of it. In the chart version the events are MAP readings and the last lactate result is carried forward (lactate is ordered every 2 to 6 h and arrives 30 min late). Doses are not part of \(x\): they condition the flow (mean fluid and vasopressor rates until the next reading, litres given so far). The full-state version predicts the 5 hidden variables, with the patient's 6 parameters as fixed inputs.`],
+  ["Why does it need history?", String.raw`A vector field gives one velocity per time and point. Two patients at the same reading at the same time, heading different ways, get the average (figure; the paper's crossing oscillators). Past readings tell them apart (A2 in the paper). The chart is a partial view, so this is the usual case for us: memory 12 instead of 3 raised the follow-up damage head's R² from 0.21 to 0.90.`, true],
+  ["Why not train a neural ODE or SDE the usual way?", String.raw`The usual way backpropagates through a solver over whole trajectories: slow, memory-hungry and unstable. TFM is simulation-free: one network call per pair of readings, like a regression. The solver runs only to predict, and there it is differentiable, which the planner uses.`],
+  ["Why not just predict the next reading with a plain network?", String.raw`Our Nov 17 check: a plain network is a little better one step ahead (16.0 vs 18.7 mmHg² mean squared error) but drifts more over 48 h (99 vs 70). TFM also gives any horizon and any interval from one model.`],
+  ["Can it predict treatments the clinician never gave?", String.raw`Not reliably: it is fitted to the clinician's logs. In the Nov 17 check it thought untreated patients recover, and it ranked a vasopressor-only plan above the clinician when the truth was the reverse. A planner seeks out such errors: chart TFM promises damage 0.19 per patient and delivers 0.66. Penalizing fluid beyond the logs' 99th percentile helps a little (mortality 0.297 → 0.276).`],
+  ["Is its uncertainty useful?", String.raw`The paper reports better uncertainty prediction than its baselines. In our Nov 17 check the 95% interval covered 86% and its width barely tracked the error (correlation 0.06), so we plan with the deterministic flow. Ensembles or a support penalty are the usual alternatives.`],
+  ["What did the paper show, and what is ours?", String.raw`Prediction only: four clinical datasets (ICU sepsis, ICU cardiac arrest, two gastrointestinal-bleeding cohorts), error 15 to 83% lower than RNN, neural ODE and flow matching baselines. Planning treatments with it, the damage heads and the comparison with learners are ours.`],
+];
+const qaCard = ([q, a, fig2]) => h("div", { class: "fcard" }, [h("h3", { text: q }), html("p", null, a),
+  fig2 ? fig([320, 165], drawCross, "Two patients cross at the same reading and time with different futures; a model without memory predicts the average direction, which neither follows.", "max-width: 360px") : null]);
+ENTRIES.tfm = { nav: "TFM, explained", sub: "", title: "Trajectory flow matching, explained", color: "--add", steps: [
+  { name: "Main idea", build: (st) => page(st, `Flow matching's training trick on a patient's chart: <mark>learn the velocity between consecutive readings, never simulate</mark>`,
+    col([fig([980, 290], drawTfmIdea, "Left: flow matching moves noise points to data points along straight lines over a made-up time. Right: TFM takes two consecutive MAP readings of one patient, picks a point on the noisy straight path between them, and learns to point to the next reading and say how long until it."),
+      row("minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr)", [
+        box("Training step", [ul(["Pick a patient and two consecutive readings \\(x_k\\) at \\(t_k\\), \\(x_{k+1}\\) at \\(t_{k+1}\\).",
+          "Pick a point on the straight path between them, plus a little noise.",
+          "From there, with the time, past readings and doses, a network predicts \\(x_{k+1}\\) and the time left.",
+          "Loss: squared error of both. One network call per pair, no solver."])]),
+        box("Prediction", [txt(String.raw`Velocity \(v = (\hat x_{k+1} - x)\,/\,\text{time left}\). Integrate it from now to any time to get the next reading; feed predictions back in for a rollout.`),
+          eq(String.raw`\frac{dx}{dt} = \frac{\hat x_{k+1}(t, x, \text{history}, \text{doses}) - x}{\text{time left}}`)]),
+        box("Flow matching vs TFM", [h("div", { class: "tblwrap" }, html("table", "ud tight", `<thead><tr><th></th><th>Flow matching</th><th>TFM</th></tr></thead><tbody>${TFM_VS.map(([k, a, b]) => `<tr><td>${k}</td><td>${a}</td><td>${b}</td></tr>`).join("")}</tbody>`))], "accent")]),
+      src("Illustrative readings. Zhang et al. 2024 (TFM), NeurIPS, arXiv 2410.21154, Alg. 1 and §3.2–3.3. Ours: <code>sepsis/dynamics/tfm.py</code>, checked against the authors' code (their oscillators reproduced, Nov 17).")])) },
+  { name: "In our MPC", build: (st) => page(st, `In our planner TFM stands in for the patient: <mark>roll each candidate plan to 48 h, keep the one with least predicted damage</mark>`,
+    col([fig([980, 300], drawTfmPlan, "From the current reading and the history before it, the model rolls out three candidate plans to the end of the stay; plan A, fluid then a vasopressor, ends with the least predicted damage; only its first hour is given, and the plan is redone an hour later."),
+      row("minmax(0, 1.25fr) repeat(3, minmax(0, 1fr))", [
+        box("Every hour", [ul(["Start from the latest reading and the 12 before it.",
+          "Each hour of the plan: probabilities over the learners' 12 actions. Roll the model to 48 h, sum the predicted damage.",
+          "Adam on those probabilities, gradients through the integration; round to the nearest doses, then improve one hour at a time.",
+          "Give the first hour. An hour later, from the new readings, improve the rest of the plan one hour at a time."])], "accent"),
+        box("What it sees (chart version)", [dl([["x", "MAP reading and last lactate, at each MAP reading"], ["History", "the 12 readings before"], ["Doses", "mean fluid and vasopressor rates until the next reading; litres given"], ["Out", "next reading, time left"]])]),
+        box("Damage, which the chart lacks", [txt("Two small networks fitted to the logs: damage between two readings, and damage over the 120-h untreated follow-up. The same hidden damage the learners get as reward. Summed over the rollout, they are the plan's cost.")]),
+        box("Results, 20 seeds", [chips([["Oracle 1 h", "0.153"], ["TFM, full state", "0.231"], ["TFM, chart", "0.297"], ["CQL 4 h", "0.360"]]),
+          src("Mortality. Full state: the 5 hidden variables and the parameters, so its gap to the oracle is model error alone. Who sees what: Updates, Nov 22.")])]),
+      src("Illustrative trajectories and damages. <code>sepsis/policies/mpc_tfm.py</code>; settings in <code>docs/decisions.md</code>, Nov 21–22.")])) },
+  { name: "Questions", build: (st) => page(st, `Questions the method invites, <mark>with short answers</mark>`,
+    col([row("repeat(2, minmax(0, 1fr))", TFM_QA.map(qaCard)),
+      src("Lemma, propositions and sections: Zhang et al. 2024 (TFM). Nov 17 check: <code>tmp/tfm/README.md</code>, run on the simulator before its MIMIC-IV grounding.")])) },
+] };
+
+const SECTIONS = [["Project", ["project", "questions", "sim", "explorer"]], ["Updates", ["upd1122", "upd1119d", "upd1119c", "upd1119b", "upd1119", "upd1118"]], ["Literature", ["aic", "emp", "sa", "cmp", "field"]], ["Appendix", ["tfm", "formulation", "pipeline"]]];
 const ORDER = SECTIONS.flatMap(([, ks]) => ks);
 const NUM = Object.fromEntries(ORDER.map((k, i) => [k, i + 1]));
 
