@@ -411,6 +411,20 @@ def logged_estimator(
     return {"logged": float(model.mortality(data.ope_logs.final_damage).mean())}
 
 
+def _wis_columns(
+    align: str, recipe: str, cross_fit: bool, soften: float | None, floor: float
+) -> tuple[str, str, str, str]:
+    """`wis` plus the settings that differ from the default, and its diagnostics."""
+    flags = {
+        **({recipe: True} if recipe != "sharp" else {}),
+        "nocf": not cross_fit,
+        **({_soft_flag(soften): True} if soften is not None else {}),
+        **({f"floor{floor:g}": True} if floor != MIN_PROB else {}),
+    }
+    name = _column("wis", align, **{k: v for k, v in flags.items() if v})
+    return name, f"{name}_ess", f"{name}_matched", f"{name}_agree"
+
+
 @register_estimator("wis")
 def wis_estimator(
     controller: sim.Controller,
@@ -437,25 +451,56 @@ def wis_estimator(
     `soften`. `_agree` is the share of rows where the policy's (most likely) action
     is the clinician's.
     """
-    flags = {
-        **({recipe: True} if recipe != "sharp" else {}),
-        "nocf": not cross_fit,
-        **({_soft_flag(soften): True} if soften is not None else {}),
-        **({f"floor{floor:g}": True} if floor != MIN_PROB else {}),
-    }
-    name = _column("wis", align, **{k: v for k, v in flags.items() if v})
-    cols = (name, f"{name}_ess", f"{name}_matched", f"{name}_agree")
+    cols = _wis_columns(align, recipe, cross_fit, soften, floor)
     t = _table(controller, data, align)
     if t is None:
         return dict.fromkeys(cols, np.nan)
     P_b = _behaviour(controller, data, t, align, seed, recipe, cross_fit, floor)
+    return dict(zip(cols, wis_on_table(t, P_b, soften), strict=True))
+
+
+def wis_on_table(
+    t: Table, P_b: np.ndarray, soften: float | None = None
+) -> tuple[float, float, int, float]:
+    """WIS of the policy in `t` given the behaviour probabilities `P_b`: estimate,
+    ESS, stays with weight, and the share of rows where it agrees with the clinician.
+    """
     agree = t.pi == t.A
     pi_prob = t.prob_of(t.A)
     if soften is not None and t.P is None:
         pi_prob = np.where(agree, soften, (1.0 - soften) / (t.coder.n_actions - 1))
     out = wis(pi_prob, P_b[np.arange(t.A.size), t.A], t.patient, t.mortality)
-    values = (out["estimate"], out["ess"], out["matched"], float(agree.mean()))
-    return dict(zip(cols, values, strict=True))
+    return out["estimate"], out["ess"], out["matched"], float(agree.mean())
+
+
+def wis_from_answers(
+    run_dir: Path,
+    data: SeedData,
+    policy: str,
+    align: str,
+    soften: float | None = None,
+    recipe: str = "sharp",
+    cross_fit: bool = True,
+    floor: float = MIN_PROB,
+    cache: dict | None = None,
+) -> dict[str, Any]:
+    """WIS of a policy from its saved answers at `align` (`load_answers`), with the
+    behaviour classifier refitted as the run fitted it: a WIS setting the run did
+    not record can be computed without the policy. Same columns as `wis_estimator`.
+    `cache` (one dict per seed) shares the classifier across policies, as the run did.
+    """
+    t = load_answers(run_dir, data, policy, align)
+    key = (t.coder.window, align, recipe, cross_fit, floor)
+    if cache is None or key not in cache:
+        P_b = behaviour_prob(
+            t.S, t.A, t.patient, t.coder.n_actions, data.seed, recipe, cross_fit, floor
+        )
+        if cache is not None:
+            cache[key] = P_b
+    else:
+        P_b = cache[key]
+    cols = _wis_columns(align, recipe, cross_fit, soften, floor)
+    return dict(zip(cols, wis_on_table(t, P_b, soften), strict=True))
 
 
 @register_estimator("fqe")
