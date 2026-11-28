@@ -1,0 +1,175 @@
+# Q2 figures: off-policy estimates against the truth, one question per figure.
+# Run: uv run python scripts/sim/04_ope_figures.py --runs "*-ope-full-*"
+# Columns are those of the `ope` run (configs/sim/ope.yaml); a figure skips a column a
+# run did not write.
+truth: mortality       # true mortality of the policy on the test patients
+logged: logged         # the clinician's mortality in the held-out logs (dotted line)
+error_range: [-0.5, 0.6]  # y-axis of figures 5-7 (estimate error), shared so spreads compare
+scatter_range: [0, 1]     # both axes of figures 1-4, ticks every 0.2, shared so figures compare
+summary: median_iqr    # per-policy marker: mean_sd, median_iqr (middle half of seeds) or none
+classes: [fqi, cql, bc]  # learner classes in colour order; a 4th (mpc) needs facets, not a 4th colour on a scatter
+# "Best" of a class: the policy with the lowest mean of `criterion` over the seeds, the
+# one we would deploy. A policy matching `prefer` wins a tie (within one SD of the
+# lowest), so FQI 4 h, not 2 h (0.402 vs 0.399), appears in every figure.
+# The variant figures use one best policy per class plus `control`.
+best: {criterion: mortality, prefer: {hours: 4}}
+control: BC 4 h bins, align=before, sampled  # "clinician copy": draws from the clinician's estimated probabilities, overlap by construction
+
+# States: `overlapping` = the window of the decision, which already holds the patient's
+# response (align=same); `previous` = the window before, what the doctor sees when
+# deciding (align=before). A `_before` column scores a policy on previous states; a
+# `_corrected` one takes, per policy, its estimate on previous states.
+estimators:            # column -> label
+  wis: WIS strict
+  wis_soft: WIS soft 0.99
+  wis_soft90: WIS soft 0.9
+  wis_soft70: WIS soft 0.7
+  wis_smooth: WIS strict, smooth classifier
+  wis_nocf: WIS strict, not cross-fitted
+  wis_nocf_soft: WIS soft 0.99, not cross-fitted (AI Clinician)
+  fqe: FQE trees
+  fqe_knn: FQE knn
+  fqe_before: FQE trees, scored on previous states
+  wis_soft_corrected: WIS soft 0.99, scored on previous states
+  fqe_corrected: FQE trees, scored on previous states
+
+# Columns made from others: `by` picks, per row, which column to take.
+derived:
+  wis_soft_corrected: {by: align, same: wis_before_soft, before: wis_soft}   # wis_before_soft: 05_ope_rescore.py
+  fqe_corrected: {by: align, same: fqe_before, before: fqe}
+  wis_soft_corrected_ess: {by: align, same: wis_before_soft_ess, before: wis_soft_ess}
+  wis_soft_corrected_agree: {by: align, same: wis_before_soft_agree, before: wis_soft_agree}
+  fqe_corrected_support: {by: align, same: fqe_before_support, before: fqe_support}
+
+# Each figure: `question` (title), `subtitle` (what its policies share; default the
+# window when they share one) and `note` (tests / shows / verify, printed under it).
+# "Noise": WIS rests on the few held-out stays where the clinician did what the policy
+# would do, so with ESS 1-2 its estimate is whether one or two of them survived.
+# "Coincidence": an estimate of a different policy lands near the truth by chance.
+figures:
+  - name: 1-policies
+    question: How accurate are the estimates on the policies?
+    subtitle: Comparison of policies trained on 4 h windows (previous states, support constraint kept)
+    policies: best     # best per class + control; timing is figures 2-3's, support figure 4's
+    panels: [wis_soft, fqe]
+    note:
+      tests: how accurate WIS and FQE are on the policies that would be deployed.
+      shows: WIS is right on average but varies widely from seed to seed (noise), while FQE is stable but always too optimistic.
+      verify: a small error is easy when every policy's truth is near the clinician's; check whether the estimators get the gap from the clinician right.
+  - name: 2-leak
+    question: Can the estimators tell whether a policy was trained on previous or overlapping states?
+    subtitle: FQI with support constraint, every policy scored on previous states
+    policies: {kind: fqi, support: 0.3}
+    colour_by: hours   # one learner: colour shows the window
+    panels: [wis_soft_corrected, fqe_corrected]
+    note:
+      tests: whether the estimators see that policies trained on overlapping states do worse on patients.
+      shows: they don't; WIS is too noisy to see the gap, and FQE rates both about the same.
+      verify: whether FQE misses the gap because the two policies differ mostly on actions the clinician rarely took.
+  - name: 3-scoring-table
+    question: What does scoring on overlapping states do to the estimate?
+    subtitle: FQI trained on overlapping states, scored on overlapping (hollow) and previous (filled) states
+    policies: {kind: fqi, align: same}
+    colour_by: hours
+    compare:           # [scored on overlapping states, on previous states, panel title]
+      - [wis_soft, wis_before_soft, WIS soft 0.99]   # wis_before_soft: 05_ope_rescore.py
+      - [fqe, fqe_before, FQE trees]
+    note:
+      tests: what scoring a policy on overlapping states, as the AI Clinician did, does to its estimate.
+      shows: overlapping states score a policy that already sees the response, which can't exist, so any match with the truth is a coincidence.
+      verify: whether the stays carrying the weight are systematically the sickest patients.
+  - name: 4-support
+    question: Do the estimators fail when the policy deviates from the clinician's data?
+    subtitle: FQI, 4 h windows, previous states, with and without the support constraint
+    policies: {kind: fqi, hours: 4, align: before}
+    colour_by: support
+    panels: [wis_soft, fqe]
+    note:
+      tests: whether the estimators fail when the policy deviates from the clinician's data.
+      shows: the off-data policy is truly worse but its estimate is better, because WIS rests on a few surviving stays that happen to match (noise) and FQE guesses about actions it never saw.
+      verify: that WIS's estimate rests on one or two survivors who got little treatment.
+  # Figures 5-7: one panel per policy, the setting along x, the error (estimate minus
+  # that seed's truth) on y. `ordered`: the settings form a scale, shaded light to dark.
+  - name: 5-softening
+    question: How much does softening change the WIS answer?
+    subtitle: Best policy of each learner, 4 h windows, previous states
+    layout: variants
+    ordered: true
+    policies: best
+    panels: [wis, wis_soft, wis_soft90, wis_soft70]
+    ticks: [strict, "0.99", "0.9", "0.7"]
+    note:
+      tests: how much softening changes the WIS answer.
+      shows: stronger softening steadily lowers the estimate, and nothing short of the truth says which level is right, so the setting chooses the answer.
+      verify: whether softening moves the weight onto milder, less-treated stays.
+  - name: 6-classifier
+    question: Does how we estimate the clinician's probabilities change the WIS answer?
+    subtitle: WIS soft 0.99, best policy of each learner, 4 h windows, previous states
+    layout: variants
+    policies: best
+    panels: [wis_soft, wis_nocf_soft, wis_before_smooth_soft]   # last: 05_ope_rescore.py
+    ticks: ["cross-fitted\n(headline)", "single fit\n(AI Clinician)", "smooth\nclassifier"]
+    note:
+      tests: whether the way we estimate the clinician's probabilities changes the WIS answer.
+      shows: a classifier fitted on the same stays it scores is overconfident, which inflates the estimates for policies that act like the clinician.
+      verify: compare the classifier's probabilities on the stays it was fitted on with those on new stays.
+  - name: 7-fqe-regression
+    question: Does FQE's optimism come from the regression model or from FQE itself?
+    subtitle: Best policy of each learner, 4 h windows, previous states
+    layout: variants
+    policies: best
+    panels: [fqe, fqe_knn]
+    ticks: [trees, knn]
+    note:
+      tests: whether FQE's optimism comes from the regression model or from FQE itself.
+      shows: both models are optimistic in the same direction, so the bias comes from FQE itself.
+      verify: whether the error grows with the share of actions the clinician rarely took.
+
+selection:             # figure 8: each seed, each estimator picks its lowest estimate
+  name: 8-selection
+  question: How good is the policy picked by its best estimate?
+  subtitle: True mortality of each estimator's pick, one dot per seed
+  estimators: [wis_soft, fqe]
+  pools:               # the candidates each seed picks from (filters as a figure's `policies`)
+    every policy trained: all
+    trained on previous states: {align: before}
+    "previous states, support constraint kept":   # drops the unconstrained FQI too
+      - {kind: fqi, align: before, support: 0.3}
+      - {kind: cql}
+      - {kind: bc}
+  note:
+    tests: how good a policy you'd get by picking the one with the best estimate.
+    shows: the estimators pick the off-data policy of figure 4, so picking by estimate lands worse than the clinician unless the support constraint is enforced.
+    verify: whether the picks hold up when near-equal estimates count as ties.
+
+diagnostics:           # figure 9: does the warning sign flag the bad estimates?
+  name: 9-diagnostics
+  question: Do the warning signs flag the bad estimates?
+  subtitle: Every learned policy scored on previous states, clinician copies left out
+  policies:            # the clinician copies are left out: high ESS and small error by construction
+    - {kind: fqi}
+    - {kind: cql}
+    - {kind: bc, sample: null}
+  panels:              # [estimate, diagnostic column, label, log scale]
+    - [wis_soft_corrected, wis_soft_corrected_ess, "effective sample size (stays)", true]
+    - [wis_soft_corrected, wis_soft_corrected_agree, "agreement with the clinician (share of windows)", false]
+    - [fqe_corrected, fqe_corrected_support, "clinician's probability of the policy's action", false]
+  note:
+    tests: whether ESS, agreement or support flag the bad estimates.
+    shows: they flag policies that leave the clinician's data but miss those trained on overlapping states, which do ordinary things at the wrong moment.
+    verify: whether any signal computable without the truth catches wrong timing, and whether the clusters are single policies.
+
+rescore:               # WIS settings the run did not record, computed from its saved answers
+  # Run: uv run python scripts/sim/05_ope_rescore.py --runs "*-ope-full-*" (before the figures)
+  # Each policy is also rescored at its own alignment with the same settings, which must
+  # reproduce the run's own column (`check`) exactly, or the script stops.
+  - policies: {kind: fqi, align: same}   # FQI trained on overlapping states ...
+    align: before                        # ... scored on previous states
+    soften: 0.99
+    check: wis_soft
+  - policies: {hours: 4, align: before}    # figure 6's policies (4 h, previous states) ...
+    align: before
+    soften: 0.99                           # ... at the headline softening
+    recipe: smooth                         # with FQI's smoother clinician classifier
+    check: wis_smooth                      # the run recorded smooth only strict:
+    check_soften: null                     # the check recomputes that one
