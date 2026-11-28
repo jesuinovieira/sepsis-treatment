@@ -29,6 +29,7 @@ MARKERS = ["o", "s", "^"]
 # line and its own shape, not a fourth hue (a scatter validates three).
 COPY_COLOUR, COPY_MARKER = "#8a8882", "D"
 INK, MUTED = "#0b0b0b", "#52514e"
+SHADE = "#efeeec"  # wrong-direction quadrants of a change figure
 TICK_STEP = 0.2  # mortality ticks on every scatter, with the shared `scatter_range`
 
 
@@ -54,12 +55,18 @@ def load(runs: str) -> pd.DataFrame:
 
 
 def add_derived(df: pd.DataFrame, derived: dict[str, dict[str, str]]) -> pd.DataFrame:
-    """Columns made from others: for `name: {by: col, v1: a, v2: b}`, each row takes
-    column `a` where `col == v1`, `b` where `col == v2` (missing elsewhere). E.g. the
-    previous-state estimate of every policy, whatever its own timing."""
+    """Columns made from others, in order (a later one may use an earlier one):
+    `name: {by: col, v1: a, v2: b}`: each row takes column `a` where `col == v1`, `b`
+    where `col == v2` (missing elsewhere), e.g. the previous-state estimate of every
+    policy whatever its own timing; `name: {minus: [a, b]}`: column `a` minus `b`, e.g.
+    the change from the clinician's logged mortality."""
     df = df.copy()
     for name, spec in derived.items():
         spec = dict(spec)
+        if "minus" in spec:
+            a, b = spec["minus"]
+            df[name] = df[a] - df[b] if a in df and b in df else np.nan
+            continue
         by = spec.pop("by")
         df[name] = np.nan
         for value, col in spec.items():
@@ -368,6 +375,8 @@ def _stats_line(a: dict[str, float]) -> str:
         text += f" · ESS {_ess_range(a)}"
     if a["n"] < a["of"]:
         text += f" · {a['n']}/{a['of']} with a value"
+    if "direction" in a:
+        text += f" · right direction {a['direction']:.0%}"
     return text
 
 
@@ -388,10 +397,22 @@ def per_policy(d: pd.DataFrame, est: str, truth: str = "mortality") -> pd.DataFr
     )
 
 
-def _frame(ax, lim, logged=None) -> None:
-    """Shared axes and ticks, the diagonal (estimate = truth) and the logged line."""
+def _frame(ax, lim, logged=None, change=False) -> None:
+    """Shared axes and ticks, the diagonal (estimate = truth) and the logged line.
+    `change`: both axes are changes from the clinician, so the clinician is 0 on each;
+    the quadrants where the estimate gets the direction wrong are shaded."""
     ax.plot(lim, lim, color=MUTED, lw=1, ls="--", zorder=0)
-    if logged is not None:
+    if change:
+        from matplotlib.patches import Rectangle
+
+        lo, hi = lim  # truly worse but estimated better, and the reverse
+        for xy, w, h in (((0, lo), hi, -lo), ((lo, 0), -lo, hi)):
+            ax.add_patch(Rectangle(xy, w, h, color=SHADE, lw=0, zorder=0))
+        ax.axhline(0, color=MUTED, lw=0.8, zorder=0)
+        ax.axvline(0, color=MUTED, lw=0.8, zorder=0)
+        ax.text(lim[1], lim[0], "wrong direction ", fontsize=7, color=MUTED,
+                ha="right", va="bottom")  # fmt: skip
+    elif logged is not None:
         ax.axhline(logged, color=MUTED, lw=1, ls=":", zorder=0)
         ax.text(
             lim[0], logged, f" clinician {logged:.2f}", fontsize=7,
@@ -399,8 +420,8 @@ def _frame(ax, lim, logged=None) -> None:
         )  # fmt: skip
     ax.set_xlim(lim)
     ax.set_ylim(lim)
-    ticks = np.arange(0, 1.0001, TICK_STEP)
-    ticks = ticks[(ticks >= lim[0] - 1e-9) & (ticks <= lim[1] + 1e-9)]
+    first = np.ceil(lim[0] / TICK_STEP - 1e-9) * TICK_STEP
+    ticks = np.round(np.arange(first, lim[1] + 1e-9, TICK_STEP), 6)
     ax.set_xticks(ticks)
     ax.set_yticks(ticks)
     ax.set_aspect("equal")
@@ -491,15 +512,22 @@ def scatter_figure(
     df, fig_cfg, cfg, path: Path
 ) -> tuple[list[dict[str, Any]], list[pd.DataFrame]]:
     """One panel per estimator column, shared axes; returns each panel's accuracy
-    and its per-policy table."""
+    and its per-policy table. A figure may override top-level keys (`truth`,
+    `scatter_range`, ...) under `overrides`; with `change: true` both axes are changes
+    from the clinician's logged mortality and each panel reports how often the
+    estimate gets the direction right."""
     import matplotlib.pyplot as plt
 
+    cfg = {**cfg, **fig_cfg.get("overrides", {})}
+    change = fig_cfg.get("change", False)
     d = select(df, fig_cfg["policies"], cfg)
     if "compare" in fig_cfg:  # each panel: two columns of the same estimator
         panels = [p for p in fig_cfg["compare"] if p[0] in d and p[1] in d]
     else:
         panels = [c for c in fig_cfg["panels"] if c in d]
     labels, note = figure_labels(d)
+    rename = fig_cfg.get("rename", {})  # label -> shorter label, per figure
+    labels = {k: rename.get(v, v) for k, v in labels.items()}
     style = _style(d, cfg["classes"], fig_cfg.get("colour_by", "kind"))
     summary = cfg.get("summary", "median_iqr")
     cols = [c for p in panels for c in (p[:2] if isinstance(p, list) else [p])]
@@ -520,7 +548,7 @@ def scatter_figure(
     rows, tables = [], []
     fig.get_layout_engine().set(h_pad=0.2)
     for ax, panel in zip(axes.flat, panels, strict=False):
-        _frame(ax, lim, logged)
+        _frame(ax, lim, logged, change)
         if isinstance(panel, list):
             own, other, name = panel
             _compare_panel(ax, d, own, other, cfg, labels, style, summary)
@@ -535,20 +563,30 @@ def scatter_figure(
             ests = [(own, a), (other, b)]
         else:
             a = _scatter_panel(ax, d, panel, cfg, labels, style, summary)
+            if change:  # same sign as the true change (a zero counts as wrong)
+                ok = d.dropna(subset=[panel, cfg["truth"]])
+                a["direction"] = float(
+                    (np.sign(ok[panel]) == np.sign(ok[cfg["truth"]])).mean()
+                )
             ax.set_title(
                 f"{cfg['estimators'].get(panel, panel)}\n{_stats_line(a)}",
                 fontsize=8.5, color=INK,
             )  # fmt: skip
             ests = [(panel, a)]
-        ax.set_xlabel(f"true {cfg['truth']}", fontsize=8, color=MUTED)
-        ax.set_ylabel("estimate", fontsize=8, color=MUTED)
+        xlabel, ylabel = (
+            ("true change from the clinician", "estimated change")
+            if change
+            else (f"true {cfg['truth']}", "estimate")
+        )
+        ax.set_xlabel(xlabel, fontsize=8, color=MUTED)
+        ax.set_ylabel(ylabel, fontsize=8, color=MUTED)
         for est, acc in ests:
             rows.append({"figure": fig_cfg["name"], "estimator": est, **acc})
             pp = per_policy(d, est, cfg["truth"]).rename(index=labels)
             tables.append(pp.assign(figure=fig_cfg["name"], estimator=est))
     # the baseline: report the clinician's mortality, ignoring the policy
     base = cfg["logged"]
-    if base in d and "compare" not in fig_cfg:
+    if base in d and "compare" not in fig_cfg and not change:
         a = accuracy(d, base, cfg["truth"])
         rows.append({"figure": fig_cfg["name"], "estimator": f"{base} (baseline)", **a})
         pp = per_policy(d, base, cfg["truth"]).rename(index=labels)
@@ -638,6 +676,34 @@ def selection_figure(df, sel_cfg, cfg, path: Path) -> pd.DataFrame:
     return p
 
 
+def _label_clusters(
+    ax, tops: list[tuple[float, float, str]], twin: float = 0.06, same: float = 0.012
+) -> None:
+    """A vertical label above each cluster, at its median x. Two clusters with the same
+    name within `twin` in x (a policy and its twin on the other states: the marker fill
+    tells them apart) share one label, as do two names within `same` ('CQL 4 h, BC 4
+    h')."""
+    merged: list[list] = []
+    for x, top, text in sorted(tops):
+        near = [
+            m for m in merged
+            if (text in m[2] and abs(x - m[0]) < twin) or abs(x - m[0]) < same
+        ]  # fmt: skip
+        if near:
+            m = near[0]
+            m[0], m[1] = (m[0] + x) / 2, max(m[1], top)
+            if text not in m[2]:
+                m[2].append(text)
+        else:
+            merged.append([x, top, [text]])
+    for x, top, texts in merged:
+        ax.text(
+            x, top + 0.02, ", ".join(texts), rotation=90, fontsize=6.5, color=INK,
+            ha="center", va="bottom",
+        )  # fmt: skip
+    ax.set_ylim(top=ax.get_ylim()[1] * 1.25)  # room for the labels
+
+
 def diagnostics_figure(df, diag_cfg, cfg, path: Path) -> None:
     """|estimate - truth| against a warning sign, one dot per policy and seed."""
     import matplotlib.pyplot as plt
@@ -645,6 +711,9 @@ def diagnostics_figure(df, diag_cfg, cfg, path: Path) -> None:
     d = select(df, diag_cfg.get("policies", "all"), cfg)
     style = _style(d, cfg["classes"])
     panels = [p for p in diag_cfg["panels"] if p[0] in d and p[1] in d]
+    # cluster names without the timing (the marker fill shows it) or the constraint
+    # unless it is missing: 'FQI 4 h', 'FQI 4 h no support', 'CQL 4 h'
+    labels = {n: short_label(g.iloc[0], timing=False) for n, g in d.groupby("policy")}
     fig, axes = plt.subplots(
         1,
         len(panels),
@@ -652,15 +721,20 @@ def diagnostics_figure(df, diag_cfg, cfg, path: Path) -> None:
         squeeze=False,
         layout="constrained",
     )
-    for ax, (est, diag, label, log) in zip(axes.flat, panels, strict=True):
+    for ax, (est, diag, label, log, *named) in zip(axes.flat, panels, strict=True):
         ok = d.dropna(subset=[est, diag])
+        tops = []  # (x, top of the cluster, label) per policy
         for name, g in ok.groupby("policy"):
             colour, marker, hollow = style[name]
+            err = (g[est] - g[cfg["truth"]]).abs()
             ax.scatter(
-                g[diag], (g[est] - g[cfg["truth"]]).abs(), s=14, marker=marker,
+                g[diag], err, s=14, marker=marker,
                 facecolors="none" if hollow else colour, edgecolors=colour,
                 alpha=0.6, linewidths=0.8,
             )  # fmt: skip
+            tops.append((g[diag].median(), err.max(), labels[name]))
+        if named and named[0]:  # each policy's seeds form one cluster: name it
+            _label_clusters(ax, tops)
         if log:
             ax.set_xscale("log")
         ax.set_xlabel(label, fontsize=8, color=MUTED)
