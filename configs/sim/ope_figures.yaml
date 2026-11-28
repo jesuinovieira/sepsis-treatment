@@ -53,7 +53,7 @@ derived:
 # "Noise": the seed-to-seed spread; WIS rests on the 1-3 held-out stays where the
 # clinician came closest to the policy (ESS 1-2), and which ones changes with the seed.
 # "Selection": those stays are not random. Their course decides whether the clinician
-# acted like the policy (tmp/q2_checks/weights.py, 2026-11-28), so the estimate is biased.
+# acted like the policy (scripts/sim/q2_checks/weights.py, 2026-11-28), so the estimate is biased.
 # "Coincidence": an estimate of a different policy lands near the truth.
 figures:
   - name: 1-policies
