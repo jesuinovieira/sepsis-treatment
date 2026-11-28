@@ -33,20 +33,50 @@ SHADE = "#efeeec"  # wrong-direction quadrants of a change figure
 TICK_STEP = 0.2  # mortality ticks on every scatter, with the shared `scatter_range`
 
 
-def load(runs: str) -> pd.DataFrame:
-    """`results.load(runs)`, with each run's `rescore.jsonl` (05_ope_rescore.py)
-    joined on seed and policy: estimator settings computed after the run."""
-    import json
-
-    from sepsis.evaluation import results
+def run_folders(runs: str | list[str]) -> list[Path]:
+    """The run folders of one or several patterns: each a run folder, or a pattern
+    under outputs/sim/runs/. A pattern that matches nothing adds nothing."""
     from sepsis.evaluation.harness import RUNS_DIR
 
-    df = results.load(runs)
+    out: list[Path] = []
+    for pattern in [runs] if isinstance(runs, str) else runs:
+        found = sorted(Path(pattern).glob("results.jsonl"))
+        if not found and not Path(pattern).is_absolute():
+            found = sorted(RUNS_DIR.glob(f"{pattern}/results.jsonl"))
+        out += [f.parent for f in found]
+    return out
+
+
+def load(runs: str | list[str]) -> pd.DataFrame:
+    """`results.load` of the run folders of `runs` (`run_folders`), with each run's
+    `rescore.jsonl` (05_ope_rescore.py) joined on seed and policy, estimator settings
+    computed after the run, and the clinician randomness it ran at (`clinician_eps`).
+
+    The randomness is read from the config saved in the run folder, never from the
+    folder's name: a run named for one level and run at another lands with the level
+    it really had.
+    """
+    import json
+
+    import yaml
+
+    from sepsis.evaluation import results
+
+    folders = run_folders(runs)
+    if not folders:
+        raise FileNotFoundError(f"no run folder matches {runs}")
+    df = results.load(folders)
+    by_run = {json.loads((f / "manifest.json").read_text())["run"]: f for f in folders}
+    eps = {
+        run: yaml.safe_load((f / "config.yaml").read_text())["data"]["clinician_eps"]
+        for run, f in by_run.items()
+    }
+    df["clinician_eps"] = df["run"].map(eps)
     extra = [
         json.loads(line) | {"run": run}
         for run in df["run"].unique()
-        if (RUNS_DIR / run / "rescore.jsonl").exists()
-        for line in (RUNS_DIR / run / "rescore.jsonl").read_text().splitlines()
+        if (by_run[run] / "rescore.jsonl").exists()
+        for line in (by_run[run] / "rescore.jsonl").read_text().splitlines()
         if line
     ]
     if not extra:
@@ -845,6 +875,141 @@ def variant_figure(
         pp = per_policy(d, col, truth).rename(index=labels)
         tables.append(pp.assign(figure=fig_cfg["name"], estimator=col))
     return rows, tables
+
+
+def randomness_table(df: pd.DataFrame, fig_cfg, cfg) -> pd.DataFrame:
+    """Per clinician randomness, policy and estimator: seeds with a value, the median
+    truth, the median and middle half of the error (estimate minus that seed's
+    truth), the RMSE, and the median effective sample size of a weighted estimate.
+
+    The policies are the best of each class at the `reference` level (and the
+    control), followed by name through the other levels: each level retrains them on
+    its own logs, so a name is the same recipe, not the same fitted policy.
+    """
+    truth = cfg["truth"]
+    ref = df[df["clinician_eps"] == fig_cfg["reference"]]
+    names = list(dict.fromkeys(select(ref, fig_cfg["policies"], cfg)["policy"]))
+    d = df[df["policy"].isin(names)]
+    rows = []
+    for (eps, name), g in d.groupby(["clinician_eps", "policy"], sort=True):
+        for est in fig_cfg["panels"]:
+            if est not in g:
+                continue
+            err = (g[est] - g[truth]).dropna()
+            ess = g[f"{est}_ess"].median() if f"{est}_ess" in g else np.nan
+            rows.append(
+                {
+                    "clinician_eps": eps, "policy": name, "estimator": est,
+                    "seeds": len(err), "of": len(g), "truth": g[truth].median(),
+                    "error": err.median(), "error_q1": err.quantile(0.25),
+                    "error_q3": err.quantile(0.75),
+                    "rmse": float(np.sqrt((err**2).mean())) if len(err) else np.nan,
+                    "ess": ess,
+                }
+            )  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+def randomness_figure(df, fig_cfg, cfg, path: Path) -> pd.DataFrame:
+    """One row per estimator, one column per policy, the clinician's randomness along
+    x, the error on y (each seed's estimate minus that seed's truth; 0, dashed, is
+    exactly right). Dotted, per level: the clinician's logged mortality minus the
+    truth, the error of an estimator that ignores the policy. Seeds as dots, median
+    and middle half as the marker (fewer than MIN_SEEDS with a value: dots only).
+    Under each level the policy's median truth there; over it the median effective
+    sample size of a weighted estimate. Returns `randomness_table`."""
+    import matplotlib.pyplot as plt
+
+    table = randomness_table(df, fig_cfg, cfg)
+    truth, base = cfg["truth"], cfg["logged"]
+    d = df[df["policy"].isin(set(table["policy"]))]
+    levels = sorted(d["clinician_eps"].unique())
+    cols = [c for c in fig_cfg["panels"] if c in d]
+    labels, note = figure_labels(d)
+    meta = d.drop_duplicates("policy").set_index("policy")
+    copy = meta.apply(_is_copy, axis=1)
+    order = sorted(
+        meta.index, key=lambda p: (copy[p], cfg["classes"].index(meta.loc[p, "kind"]))
+    )
+    colours = RAMP[-len(levels) :] if len(levels) <= len(RAMP) else RAMP
+    fig, axes = plt.subplots(
+        len(cols), len(order), figsize=(2.9 * len(order), 3.1 * len(cols)),
+        sharey=True, squeeze=False, layout="constrained",
+    )  # fmt: skip
+    lo, hi = cfg.get("error_range", (None, None))
+    rng = np.random.default_rng(0)
+    for r, col in enumerate(cols):
+        for ax, name in zip(axes[r], order, strict=True):
+            ax.axhline(0, color=INK, lw=1, ls="--", zorder=0)
+            ticks = []
+            for i, (eps, colour) in enumerate(zip(levels, colours, strict=False)):
+                g = d[(d["policy"] == name) & (d["clinician_eps"] == eps)]
+                ticks.append(f"{eps:.0%}\ntruth {g[truth].median():.2f}")
+                if base in g:  # this level's clinician, as an estimate of the policy
+                    ref = (g[base] - g[truth]).median()
+                    ax.plot([i - 0.35, i + 0.35], [ref, ref], color=MUTED, lw=1, ls=":")
+                err = (g[col] - g[truth]).dropna()
+                if len(err) < len(g):  # no value is a result: the count goes on top
+                    ticks[-1] += f"\n{len(err)}/{len(g)}"
+                if err.empty:
+                    continue
+                x = i + rng.uniform(-0.15, 0.15, len(err))
+                ax.scatter(x, err, s=14, color=colour, alpha=0.55, lw=0, zorder=1)
+                if f"{col}_ess" in g and hi is not None:
+                    ax.text(
+                        i, hi, f"ESS {g[f'{col}_ess'].median():.1f}", fontsize=7,
+                        color=MUTED, ha="center", va="top",
+                    )  # fmt: skip
+                if len(err) < MIN_SEEDS:
+                    continue
+                q1, mid, q3 = err.quantile([0.25, 0.5, 0.75])
+                ax.plot([i, i], [q1, q3], color=colour, lw=2.5, zorder=2)
+                ax.scatter(
+                    i, mid, s=60, color=colour, edgecolors=INK, linewidths=1.0, zorder=3
+                )
+            ax.set_xticks(range(len(levels)), ticks, fontsize=8)
+            ax.set_xlim(-0.6, len(levels) - 0.4)
+            if r == 0:
+                ax.set_title(labels[name], fontsize=9, color=INK)
+            ax.spines[["top", "right"]].set_visible(False)
+            ax.tick_params(labelsize=8, colors=MUTED)
+        axes[r, 0].set_ylabel(
+            f"{cfg['estimators'].get(col, col)}\nestimate error",
+            fontsize=8,
+            color=MUTED,
+        )
+    if lo is not None:  # the scale of figures 5-7, so spreads compare
+        errs = pd.concat([d[c] - d[truth] for c in cols]).dropna()
+        if errs.min() < lo or errs.max() > hi:
+            print(f"warning: {fig_cfg['name']} has errors outside error_range")
+        axes[0, 0].set_ylim(lo, hi)
+    for ax in axes[-1]:
+        ax.set_xlabel("clinician's share of random actions", fontsize=8, color=MUTED)
+    _footnote(fig, fig_cfg.get("note"))
+    _title(fig, fig_cfg["question"], fig_cfg.get("subtitle", note))
+    fig.savefig(path, dpi=150, bbox_inches="tight", pad_inches=0.1)
+    plt.close(fig)
+    return table.assign(policy=table["policy"].map(labels))
+
+
+def make_randomness(cfg: dict[str, Any], out: Path) -> pd.DataFrame | None:
+    """The randomness figure of `cfg` and its table (`<name>.csv`) into `out`, from the
+    figure's own `runs`; None, with a line saying why, until runs exist at two levels
+    including the reference. Prints the seeds found per level: a level short of seeds
+    is a run that is missing or ran at another level than its name says."""
+    fig_cfg = cfg["randomness"]
+    df = add_derived(load(fig_cfg["runs"]), cfg.get("derived", {}))
+    seeds = df.groupby("clinician_eps")["seed"].nunique()
+    print("seeds per clinician randomness:", seeds.to_dict())
+    if len(seeds) < 2 or fig_cfg["reference"] not in seeds.index:
+        print(
+            f"{fig_cfg['name']} skipped: needs runs at the reference and another level"
+        )
+        return None
+    out.mkdir(parents=True, exist_ok=True)
+    table = randomness_figure(df, fig_cfg, cfg, out / f"{fig_cfg['name']}.png")
+    table.to_csv(out / f"{fig_cfg['name']}.csv", index=False, float_format="%.3f")
+    return table
 
 
 def make_all(df: pd.DataFrame, cfg: dict[str, Any], out: Path) -> pd.DataFrame:

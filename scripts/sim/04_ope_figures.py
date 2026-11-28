@@ -5,6 +5,8 @@
 Figures, `accuracy.csv` (per panel: points with a value, mean error, RMSE, rank
 correlation) and `6-selection.csv` (each estimator's pick per seed) go to
 outputs/sim/figures/q2/ (or --out). What goes in each figure: configs/sim/ope_figures.yaml.
+`--runs` takes the runs of one clinician randomness; figure 11 compares the levels and
+names its own run sets in the config (`randomness`).
 """
 
 from __future__ import annotations
@@ -29,6 +31,9 @@ def main() -> None:
 
     cfg = harness.load_config(args.config)
     df = ope_figures.load(args.runs)
+    levels = sorted(df["clinician_eps"].unique())
+    if len(levels) > 1:  # figures 1-10 describe one level; figure 11 compares them
+        raise SystemExit(f"--runs mixes clinician randomness levels {levels}")
     print(f"{df['seed'].nunique()} seeds, {df['policy'].nunique()} policies")
     b = cfg["best"]
     best = ope_figures.best_per_class(
@@ -37,6 +42,10 @@ def main() -> None:
     print("best per class:", best)
     acc = ope_figures.make_all(df, cfg, args.out)
     print(acc.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
+    if "randomness" in cfg:  # figure 11, from its own run sets
+        table = ope_figures.make_randomness(cfg, args.out)
+        if table is not None:
+            print(table.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
     print(f"\n-> {args.out}")
 
 
