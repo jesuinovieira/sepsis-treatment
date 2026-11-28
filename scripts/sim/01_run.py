@@ -31,7 +31,15 @@ def main() -> None:
     p.add_argument("--train", type=int, help="override: patients in the training logs")
     p.add_argument("--ope", type=int, help="override: patients in the held-out logs")
     p.add_argument("--test", type=int, help="override: patients every policy treats")
-    p.add_argument("--name", help="run name (default: the config's)")
+    p.add_argument(
+        "--clinician-eps",
+        type=float,
+        help="override: the logging clinician's share of random actions (decision C2)",
+    )
+    p.add_argument(
+        "--name",
+        help="run name (default: the config's, plus -eps<percent> with --clinician-eps)",
+    )
     p.add_argument(
         "--out",
         type=Path,
@@ -59,16 +67,26 @@ def main() -> None:
     cfg = harness.load_config(args.config)
     if args.seeds is not None:
         cfg["seeds"] = args.seeds
-    for key in ("train", "ope", "test"):
+    for key in ("train", "ope", "test", "clinician_eps"):
         if getattr(args, key) is not None:
             cfg["data"][key] = getattr(args, key)
-    name = args.name or Path(args.config).stem
-    out = harness.run(cfg, name, args.out, save_charts=args.save_charts)
+    out = harness.run(cfg, run_name(args), args.out, save_charts=args.save_charts)
 
     df = results.load([out])
     print("\nmortality across seeds (mean, 95% interval half-width)")
     print(results.summary(df).to_string(float_format=lambda x: f"{x:.3f}"))
     print(f"\n-> {out / 'results.jsonl'}")
+
+
+def run_name(args: argparse.Namespace) -> str:
+    """The run's name: `--name`, or the config's, marked with an overridden clinician
+    randomness so a run folder never passes for the config's own level."""
+    if args.name:
+        return args.name
+    stem = Path(args.config).stem
+    if args.clinician_eps is None:
+        return stem
+    return f"{stem}-eps{round(100 * args.clinician_eps)}"
 
 
 def submit(args: argparse.Namespace) -> None:
@@ -79,7 +97,7 @@ def submit(args: argparse.Namespace) -> None:
             i = argv.index(flag)
             del argv[i : i + 2]
     command = f"cd {shlex.quote(str(paths.REPO_ROOT))} && uv run python scripts/sim/01_run.py {shlex.join(argv)}"
-    name = args.name or Path(args.config).stem
+    name = run_name(args)
     sbatch = [
         "sbatch",
         "--partition=long-cpu",

@@ -4,7 +4,10 @@
 # the sweep, so the cached patients and logs are shared.
 # Run: uv run python scripts/sim/01_run.py --config ope --seeds $(seq 0 19) --slurm
 # Then: uv run python scripts/sim/02_report.py --runs "*-ope-*" --estimate wis
-# For the second clinician randomness (decision C2), copy with clinician_eps: 0.1.
+# Other clinician randomness levels (decision C2), one job per seed as the 20% runs:
+#   ... 01_run.py --config ope --seeds 3 --clinician-eps 0.1 --name ope-eps10-3 --slurm
+# The level changes the logs, so each has its own data cache; the run folder's
+# config.yaml records the level that ran.
 data:
   train: 3000
   ope: 1000
