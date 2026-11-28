@@ -112,3 +112,17 @@ def test_add_derived_picks_column_by_row():
         d, {"a_corr": {"by": "align", "same": "a_before", "before": "a"}}
     )
     assert out["a_corr"].tolist() == [0.3, 0.5]
+
+
+def test_lag_agreement_echo():
+    from types import SimpleNamespace
+
+    from sepsis.evaluation import ope
+
+    # 2 patients x 3 windows, window-major; the policy repeats the clinician's
+    # previous action: echo > 0
+    A = np.array([0, 1, 2, 3, 4, 5])  # windows (0,1), (2,3), (4,5)
+    pi = np.array([9, 9, 0, 1, 2, 3])
+    t = SimpleNamespace(A=A, pi=pi, n=2)
+    lag = ope.lag_agreement(t)
+    assert lag["agree"] == 0.0 and lag["agree_prev"] == 1.0 and lag["echo"] == 1.0

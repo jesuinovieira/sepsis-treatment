@@ -503,6 +503,29 @@ def wis_from_answers(
     return dict(zip(cols, wis_on_table(t, P_b, soften), strict=True))
 
 
+def lag_agreement(t: Table) -> dict[str, float]:
+    """How often the policy's action matches the clinician's in the same window
+    (`agree`) and in the previous one (`agree_prev`), and the `echo`: previous minus
+    same. Needs no truth. A policy trained on states that already hold the window's
+    treatment learns to repeat what was running, so on previous states it echoes the
+    clinician's previous action: echo > 0 (Q2 figure 9: on all 20 seeds, for every
+    policy trained on overlapping states and no other)."""
+    k = t.A.size // t.n
+    pi, A = t.pi.reshape(k, t.n), t.A.reshape(k, t.n)  # rows are window-major
+    same, prev = float((pi == A).mean()), float((pi[1:] == A[:-1]).mean())
+    return {"agree": same, "agree_prev": prev, "echo": prev - same}
+
+
+def echo_from_answers(
+    run_dir: Path, data: SeedData, policy: str, align: str
+) -> dict[str, float]:
+    """`lag_agreement` from a policy's saved answers at `align`, as columns
+    `echo_<align>`, `agree_prev_<align>`."""
+    t = load_answers(run_dir, data, policy, align)
+    lag = lag_agreement(t)
+    return {f"echo_{align}": lag["echo"], f"agree_prev_{align}": lag["agree_prev"]}
+
+
 @register_estimator("fqe")
 def fqe_estimator(
     controller: sim.Controller,

@@ -6,7 +6,8 @@ For each run folder and each `rescore` entry of configs/sim/ope_figures.yaml, re
 the behaviour classifier as the run did and writes the new columns to the run's
 `rescore.jsonl`, which 04_ope_figures.py joins to its results. Each policy is also
 rescored at its own alignment; that must reproduce the run's `check` column, or the
-script stops before writing anything for that run.
+script stops before writing anything for that run. With `echo: <table>` in the
+config, it also writes each policy's echo on that table (`ope.lag_agreement`).
 """
 
 from __future__ import annotations
@@ -30,7 +31,9 @@ def main() -> None:
     p.add_argument("--config", default="ope_figures")
     args = p.parse_args()
 
-    specs = harness.load_config(args.config)["rescore"]
+    fig_cfg = harness.load_config(args.config)
+    specs = fig_cfg["rescore"]
+    echo = fig_cfg.get("echo")  # table the echo is measured on, e.g. "before"
     folders = sorted(
         f.parent for f in harness.RUNS_DIR.glob(f"{args.runs}/results.jsonl")
     )
@@ -71,6 +74,13 @@ def main() -> None:
                     key = (seed, r["policy"])
                     out.setdefault(key, {"seed": seed, "policy": r["policy"]})
                     out[key] |= new
+            if echo:  # the echo of every policy with saved answers at that table
+                for r in rows:
+                    if r["seed"] != seed or not _has_answers(folder, r, echo):
+                        continue
+                    key = (seed, r["policy"])
+                    out.setdefault(key, {"seed": seed, "policy": r["policy"]})
+                    out[key] |= ope.echo_from_answers(folder, data, r["policy"], echo)
         with (folder / "rescore.jsonl").open("w") as f:
             f.writelines(json.dumps(_clean(o)) + "\n" for o in out.values())
         print(f"{folder.name}: {len(out)} rows")
@@ -80,6 +90,12 @@ def main() -> None:
 def _missing(v) -> bool:
     """No value: null in JSON or NaN (a strict WIS that matched no stay)."""
     return v is None or (isinstance(v, float) and math.isnan(v))
+
+
+def _has_answers(folder, row: dict, align: str) -> bool:
+    """A policy's answers were saved at `align` (the clinician as logged has none)."""
+    name = f"seed{row['seed']}-{ope._slug(row['policy'])}-{align}.npz"
+    return (folder / "answers" / name).exists()
 
 
 def _matches(row: dict, spec: dict) -> bool:

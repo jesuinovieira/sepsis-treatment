@@ -74,7 +74,7 @@ figures:
     note:
       tests: whether the estimators see that policies trained on overlapping states do worse on patients.
       shows: they don't; WIS is too noisy to see the gap, and FQE rates both about the same, not because of rare actions but because the overlapping-state policies give similar doses at the wrong times (twice the hours with low pressure), which FQE, scoring each decision on the clinician's own states, can't follow.
-      verify: that FQE's value barely depends on when the dose comes (spread of its values across actions in a state).
+      verify: checked, FQE values the twin's different choices (half the windows) only about 0.01 worse each, while the true gap over the stay is 0.35; open is why, perhaps because each logged action is followed by the clinician's corrections.
   - name: 3-scoring-table
     question: What does scoring on overlapping states do to the estimate?
     subtitle: FQI trained on overlapping states, scored on overlapping (hollow) and previous (filled) states
@@ -180,14 +180,17 @@ diagnostics:           # figure 9: does the warning sign flag the bad estimates?
     - {kind: fqi}
     - {kind: cql}
     - {kind: bc, sample: null}
-  panels:              # [estimate, diagnostic column, label, log scale, name each cluster]
+  panels:              # [estimate, diagnostic column, label, log scale, name each cluster, threshold line]
     - [wis_soft_corrected, wis_soft_corrected_ess, "effective sample size (stays)", true]
     - [wis_soft_corrected, wis_soft_corrected_agree, "agreement with the clinician (share of windows)", false, true]
     - [fqe_corrected, fqe_corrected_support, "clinician's probability of the policy's action", false, true]
+    - [fqe_corrected, echo_before, "echo: agreement with the clinician's previous action minus current", false, false, 0]
   note:
     tests: whether ESS, agreement or support flag the bad estimates.
-    shows: they flag policies that leave the clinician's data but miss those trained on overlapping states; each cluster is one policy (99.8% of the spread is between policies), placed by its window and constraint, and a policy trained on overlapping states agrees with the clinician as often as its previous-state twin (within 0.02).
-    verify: whether any signal computable without the truth catches wrong timing.
+    shows: ESS, agreement and support flag policies that leave the clinician's data but miss those trained on overlapping states; each cluster is one policy (99.8% of the spread is between policies), placed by its window and constraint, and a policy trained on overlapping states agrees with the clinician as often as its previous-state twin (within 0.02).
+    verify: the echo (last panel) needs no truth and does flag them, positive on all 20 seeds for every policy trained on overlapping states and negative for every other; open is whether it holds outside the simulator, where clinicians also repeat actions.
+
+echo: before          # 05_ope_rescore.py also writes each policy's echo on this table (figure 9)
 
 rescore:               # WIS settings the run did not record, computed from its saved answers
   # Run: uv run python scripts/sim/05_ope_rescore.py --runs "*-ope-full-*" (before the figures)

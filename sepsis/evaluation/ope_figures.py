@@ -735,6 +735,11 @@ def diagnostics_figure(df, diag_cfg, cfg, path: Path) -> None:
             tops.append((g[diag].median(), err.max(), labels[name]))
         if named and named[0]:  # each policy's seeds form one cluster: name it
             _label_clusters(ax, tops)
+        if len(named) > 1:  # a threshold on the sign: a line, and fewer ticks
+            from matplotlib.ticker import MaxNLocator
+
+            ax.axvline(named[1], color=MUTED, lw=0.8, ls="--", zorder=0)
+            ax.xaxis.set_major_locator(MaxNLocator(5))
         if log:
             ax.set_xscale("log")
         ax.set_xlabel(label, fontsize=8, color=MUTED)
