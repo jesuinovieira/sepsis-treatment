@@ -27,6 +27,8 @@
 
 ## Evaluation
 
+- 2026-11-28: Q2 headline: WIS softened to 0.99 with the cross-fitted classifier, replacing strict WIS; FQE with trees. (RC)
+- 2026-11-28: Q2 adds the echo, a warning sign of wrong timing that needs no ground truth. (RC)
 - 2026-11-23: FQE runs to convergence; earlier FQE numbers are superseded. (RC)
 - 2026-11-20: strict WIS is the headline; the AI Clinician's softened WIS is a second column. (RC)
 - 2026-11-19: off-policy estimates of mortality: WIS and FQE on the held-out logs; behaviour probabilities from a classifier, cross-fitted by patient. (RC)
