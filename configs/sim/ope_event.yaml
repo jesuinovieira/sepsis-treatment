@@ -1,0 +1,30 @@
+# Q2 on the event clock: one row per clinician decision instead of per window
+# (sepsis/sim/events.py). Stage A, the ceiling test: is a clinician copy that decides at
+# every reading the clinician (its true mortality), and do the estimators say so? On the
+# window tables the copy dies more than the clinician and every estimator misses it
+# (decision 2026-11-23). Same data settings as ope.yaml, so the cached logs are shared.
+# Run: uv run python scripts/sim/01_run.py --config ope_event --seeds $(seq 0 19)
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [0]
+plugins: [sepsis.evaluation.ope, sepsis.evaluation.ope_event]
+policies:
+  - {policy: clinician, name: clinician (as logged)}
+  - {policy: bc, hours: 4, align: before, sample: true}   # the window copy, for comparison
+  - {policy: bc_event, sample: true, name: "clinician copy, event clock"}
+  - {policy: bc_event, sample: true, extra: false, name: "clinician copy, event clock, window features"}  # the clock without the four chart features
+  - {policy: bc_event, name: "BC, event clock"}            # greedy: far from the clinician, the estimators' harder case
+estimators:              # window estimators are NaN for event-clock policies, and the reverse
+  - {estimator: logged}
+  - {estimator: wis, soften: 0.99}
+  - {estimator: fqe}
+  - {estimator: wis_event}                                   # clinician probabilities estimated, as on window tables
+  - {estimator: wis_event, behaviour: exact}                 # ... read from the simulator: only possible on this table
+  - {estimator: wis_event, soften: 0.99}                     # for the greedy policy, as the headline WIS
+  - {estimator: wis_event, behaviour: exact, soften: 0.99}
+  - {estimator: fqe_event}

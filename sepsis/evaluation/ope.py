@@ -269,7 +269,8 @@ def fqe(
     value at admission is the probability of death. Sweeps run until the admission
     estimate moves by less than `FQE_TOL` between two sweeps, after at least one
     sweep per window and at most `FQE_MAX_SWEEPS` per window, unless `iterations`
-    fixes the count. One sweep per window is enough only if every regression step
+    fixes the count (on the event clock, where stays differ in length: per decision
+    of the longest stay). One sweep per window is enough only if every regression step
     passed the value on unchanged; smoothing attenuates it, and with exactly one
     sweep per window the value reaching admission was a third short on the
     clinician's own actions (decision 2026-11-23). A stochastic policy's value is
@@ -283,13 +284,13 @@ def fqe(
     """
     assert model in FQE_MODELS, model
     r = np.where(t.done, t.mortality[t.patient], 0.0)
-    horizon = int(t.done.size / max(t.done.sum(), 1))
+    horizon = int(np.bincount(t.patient).max())  # decisions in the longest stay
     least, most = (
         (iterations, iterations) if iterations else (horizon, FQE_MAX_SWEEPS * horizon)
     )
     X = _inputs(t.S, t.A, t.coder)
-    first = np.zeros(t.patient.size, bool)
-    first[: t.n] = True  # rows are window-major: the first n rows are window 0
+    first = np.zeros(t.patient.size, bool)  # each stay's first row: admission
+    first[np.unique(t.patient, return_index=True)[1]] = True
     P = None if t.P is None else t.P[first]
     target, value, sweeps = r.copy(), np.nan, 0
     while sweeps < most:
