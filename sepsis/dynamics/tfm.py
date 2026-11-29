@@ -179,13 +179,14 @@ def fit(
     batch_size: int = 512,
     patience: int | None = None,
     seed: int = 0,
-) -> list[float]:
-    """Train with Adam; returns the training loss per epoch. With ``val`` and
-    ``patience``, stop when the one-step prediction error on ``val`` has not improved
-    for ``patience`` epochs, and keep the best weights."""
+) -> dict[str, list[float]]:
+    """Train with Adam; returns the curves per epoch: ``train``, the flow-matching
+    loss, and with ``val``, ``val``, the one-step prediction error on it. With
+    ``patience`` too, stop when that error has not improved for ``patience`` epochs,
+    and keep the best weights."""
     torch.manual_seed(seed)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
-    n, history = len(train["x0"]), []
+    n, history, val_history = len(train["x0"]), [], []
     best, best_state, bad = math.inf, None, 0
     for _ in range(epochs):
         model.train()
@@ -199,11 +200,14 @@ def fit(
             opt.step()
             total += loss.item() * len(idx)
         history.append(total / n)
-        if val is None or patience is None:
+        if val is None:
             continue
         model.eval()
         x1 = model.step(val["t0"], val["t1"], val["x0"], val["cond"], val["mem"])
         err = ((x1 - val["x1"]) ** 2).mean().item()
+        val_history.append(err)
+        if patience is None:
+            continue
         if err < best:
             best, bad = err, 0
             best_state = {k: v.clone() for k, v in model.state_dict().items()}
@@ -213,4 +217,4 @@ def fit(
                 break
     if best_state is not None:
         model.load_state_dict(best_state)
-    return history
+    return {"train": history, "val": val_history}

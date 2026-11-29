@@ -238,18 +238,24 @@ class Heads(nn.Module):
 
 
 def _fit(net_loss, params, n, val_loss, epochs=300, lr=1e-3, patience=20, batch=4096):
-    """Adam on minibatches of `n` rows, early stopping on `val_loss()`; returns the
-    best validation loss and restores the best weights of `params` (a module)."""
+    """Adam on minibatches of `n` rows, early stopping on `val_loss()`; restores the
+    best weights of `params` (a module) and returns the curves per epoch: `train`, the
+    mean minibatch loss, and `val`."""
     opt = torch.optim.Adam(params.parameters(), lr=lr, weight_decay=1e-5)
     best, best_state, bad = float("inf"), None, 0
+    curves: dict[str, list[float]] = {"train": [], "val": []}
     for _ in range(epochs):
+        total = 0.0
         for idx in torch.randperm(n).split(batch):
             loss = net_loss(idx)
             opt.zero_grad()
             loss.backward()
             opt.step()
+            total += loss.item() * len(idx)
         with torch.no_grad():
             v = val_loss().item()
+        curves["train"].append(total / n)
+        curves["val"].append(v)
         if v < best:
             best, bad = v, 0
             best_state = {k: t.clone() for k, t in params.state_dict().items()}
@@ -259,12 +265,14 @@ def _fit(net_loss, params, n, val_loss, epochs=300, lr=1e-3, patience=20, batch=
                 break
     if best_state is not None:
         params.load_state_dict(best_state)
-    return best
+    return curves
 
 
-def _fit_heads(heads: Heads, pairs, term, val_pairs, val_term) -> dict[str, float]:
+def _fit_heads(
+    heads: Heads, pairs, term, val_pairs, val_term
+) -> tuple[dict[str, float], dict[str, dict[str, list[float]]]]:
     """Each head on its own, mean squared error relative to its bound; returns the
-    held-out R^2 of each."""
+    held-out R^2 of each and their curves (`_fit`)."""
 
     def step_loss(p, idx=None):
         p = p if idx is None else {k: v[idx] for k, v in p.items()}
@@ -276,13 +284,14 @@ def _fit_heads(heads: Heads, pairs, term, val_pairs, val_term) -> dict[str, floa
         f = heads.log_follow_up(tm["left"], tm["x"], tm["cond"], tm["mem"])
         return ((f - torch.log1p(tm["y"])) ** 2).mean()
 
-    _fit(
+    curves = {}
+    curves["step"] = _fit(
         lambda i: step_loss(pairs, i),
         heads.step,
         len(pairs["x0"]),
         lambda: step_loss(val_pairs),
     )
-    _fit(
+    curves["end"] = _fit(
         lambda i: end_loss(term, i),
         heads.end,
         len(term["y"]),
@@ -298,7 +307,8 @@ def _fit_heads(heads: Heads, pairs, term, val_pairs, val_term) -> dict[str, floa
     def r2(pred, y):
         return float(1 - ((pred - y) ** 2).mean() / y.var())
 
-    return {"heads_r2_damage": r2(d, p["dmg"]), "heads_r2_follow_up": r2(f, tm["y"])}
+    r2s = {"heads_r2_damage": r2(d, p["dmg"]), "heads_r2_follow_up": r2(f, tm["y"])}
+    return r2s, curves
 
 
 @dataclass
@@ -307,6 +317,7 @@ class Learned:
     heads: Heads
     norm: Norm
     info: dict[str, float]
+    curves: dict[str, dict[str, list[float]]]  # per network: train and val per epoch
 
 
 def learn(data: SeedData, state: str, seed: int, epochs: int = 300) -> Learned:
@@ -335,7 +346,7 @@ def learn(data: SeedData, state: str, seed: int, epochs: int = 300) -> Learned:
     torch.manual_seed(seed)
     flow = tfm.TFM(dim, cond_dim, memory=MEMORY, width=256, uncertainty=False).to(dev)
     keys = ("x0", "x1", "t0", "t1", "cond", "mem")
-    tfm.fit(
+    flow_curves = tfm.fit(
         flow,
         {k: train[k] for k in keys},
         {k: val[k] for k in keys},
@@ -345,14 +356,14 @@ def learn(data: SeedData, state: str, seed: int, epochs: int = 300) -> Learned:
     )
     rate = train["dmg"] / ((train["t1"] - train["t0"]) * HOURS).clamp(min=TICK)
     heads = Heads(dim, cond_dim, rate.max().item(), term["y"].max().item()).to(dev)
-    head_r2 = _fit_heads(heads, train, term, val, val_term)
+    head_r2, curves = _fit_heads(heads, train, term, val, val_term)
     flow.eval()
     heads.eval()
     with torch.no_grad():  # one-step error on held-out patients, in the data's units
         x1 = flow.step(val["t0"], val["t1"], val["x0"], val["cond"], val["mem"])
         rmse = ((x1 - val["x1"]) ** 2).mean(0).sqrt().cpu().numpy() * norm.x_std
     info = {f"tfm_rmse_{i}": float(e) for i, e in enumerate(rmse)} | head_r2
-    return Learned(flow, heads, norm, info)
+    return Learned(flow, heads, norm, info, {"flow": flow_curves} | curves)
 
 
 # ---------------------------------------------------------------- planning
@@ -551,6 +562,7 @@ def _tfm(
         "probs": torch.full((n, st.decisions, a), 1.0 / a, device=dev),
     }
     info: dict[str, Any] = learned.info | {
+        "curves": learned.curves,  # for scripts/sim/06_tfm_curves.py
         "learn_seconds": time.time() - t0,
         "plan_seconds": 0.0,
     }
