@@ -5,10 +5,11 @@ and the vasopressor rate one step down, held, or up by one to three steps."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 
-from sepsis.policies import bc
+from sepsis.policies import bc, fqi
 from sepsis.sim import events, sim
 from sepsis.sim.model import BOLUS_TICKS, BOLUS_VOLUME, TICK
 
@@ -67,3 +68,54 @@ class Sampled(EventPolicy):
 def greedy(probs: bc.ActionProbs, coder: events.EventCoder) -> EventPolicy:
     """The most likely action at each reading."""
     return EventPolicy(lambda s: probs(s).argmax(axis=1), coder)
+
+
+@dataclass
+class _LearnerCoder:
+    """What the window learners ask of an action coder (`fqi.fit`), answered for the
+    event clock, so the same learner code runs on both tables.
+
+    `window` is 0: a step has no fixed length here, so only the undiscounted learner
+    is offered (a discount per hour to the power 0 is 1). `dose` hands back the action
+    itself, which is what `EventPolicy` takes.
+    """
+
+    coder: events.EventCoder
+    window: int = 0
+
+    @property
+    def counts(self) -> np.ndarray:
+        return self.coder.counts
+
+    @property
+    def n_actions(self) -> int:
+        return self.coder.n_actions
+
+    def decode(self, a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        return self.coder.decode(a)
+
+    def dose(self, a: np.ndarray) -> np.ndarray:
+        return a
+
+
+def fit_fqi(
+    table: dict[str, np.ndarray],
+    coder: events.EventCoder,
+    support: float | None = 0.3,
+    seed: int = 0,
+) -> Choose:
+    """Fitted Q iteration (`fqi.fit`) on an event-clock table: the same learner,
+    support constraint and rare-action rule as on the window tables, undiscounted.
+
+    One sweep per decision of the longest stay, so the outcome reaches every stay's
+    admission: on a window table every stay has as many rows as there are sweeps; here
+    stays differ in length.
+    """
+    sweeps = int(np.bincount(table["patient"]).max())
+    return fqi.fit(
+        table,
+        _LearnerCoder(coder),  # ty: ignore[invalid-argument-type]
+        support=support,
+        iterations=sweeps,
+        seed=seed,
+    )  # ty: ignore[invalid-return-type]

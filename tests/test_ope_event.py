@@ -32,6 +32,8 @@ def test_event_estimators_through_the_harness(tmp_path):
             {"policy": "bc_event", "sample": True, "name": "event copy"},
             {"policy": "bc_event", "name": "event greedy"},
             {"policy": "bc_event", "sample": True, "extra": False, "name": "event copy 7"},
+            {"policy": "fqi_event", "name": "event fqi"},
+            {"policy": "fqi_event", "support": None, "extra": False, "name": "event fqi free"},
         ],
         "estimators": [
             {"estimator": "wis"},
@@ -73,8 +75,17 @@ def test_event_estimators_through_the_harness(tmp_path):
     assert 0.0 <= greedy["wis_event_exact_soft"] <= 1.0 and np.isfinite(
         greedy["fqe_event"]
     )
-    saved = sorted(p.name for p in (out / "answers").glob("*-event.npz"))
-    assert saved == [f"seed0-event-{k}-event.npz" for k in ("copy-7", "copy", "greedy")]
+    # a learner on the same clock: deterministic, scored like the greedy clone
+    for name in ("event fqi", "event fqi free"):
+        row = df.loc[name]
+        assert 0.0 <= row["mortality"] <= 1.0 and np.isnan(row["fqe"])
+        assert row["wis_event_soft_matched"] == DATA["ope"] and np.isfinite(
+            row["fqe_event"]
+        )
+        assert 0.0 <= row["wis_event_agree"] <= 1.0
+    saved = {p.name for p in (out / "answers").glob("*-event.npz")}
+    names = ("copy-7", "copy", "fqi-free", "fqi", "greedy")
+    assert saved == {f"seed0-event-{k}-event.npz" for k in names}
 
 
 def test_event_table_has_a_stays_decisions_together_and_fqe_recovers_the_logged_value():

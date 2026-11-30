@@ -2,11 +2,14 @@
 (`sepsis.sim.events`), where a policy and the clinician share a clock and a
 vocabulary. For the harness: list `sepsis.evaluation.ope_event` under `plugins:`.
 
-Policy
+Policies
 * `bc_event`: the clinician cloned on the event-clock table of the training logs.
   With `sample: true` it draws each decision from the cloned probabilities: the
   clinician copy, deciding at every reading as the clinician does. `extra: false`
   shows it the window tables' seven features only.
+* `fqi_event`: fitted Q iteration on the same table, with the window learners'
+  support constraint (`support`, null for none): a learner that decides at every
+  reading, the event-clock counterpart of `fqi`.
 
 Estimators, for event-clock policies (NaN for any other, as `wis` and `fqe` are NaN
 for these)
@@ -185,6 +188,22 @@ def _bc_event(
         return fitted(features[:, :width])
 
     controller = event.Sampled(probs, coder) if sample else event.greedy(probs, coder)
+    controller.info = {"fit_seconds": time.time() - t0}  # ty: ignore[unresolved-attribute]
+    return controller
+
+
+@register("fqi_event")
+def _fqi_event(
+    data: SeedData, seed: int, support: float | None = 0.3, extra: bool = True
+) -> sim.Controller:
+    """Fitted Q iteration on the event-clock table of the training logs
+    (`event.fit_fqi`): a learner that decides at every reading."""
+    coder, table = ope._cached(data, ("event_train",), lambda: _train_table(data.logs))
+    width = len(events.FEATURES) if extra else len(binning.FEATURES)
+    cut = dict(table, S=table["S"][:, :width], S2=table["S2"][:, :width])
+    t0 = time.time()
+    fitted = event.fit_fqi(cut, coder, support=support, seed=seed)
+    controller = event.EventPolicy(lambda s: fitted(s[:, :width]), coder)
     controller.info = {"fit_seconds": time.time() - t0}  # ty: ignore[unresolved-attribute]
     return controller
 
