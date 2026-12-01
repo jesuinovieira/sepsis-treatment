@@ -20,6 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import jax.numpy as jnp
 import numpy as np
 
 from sepsis import paths
@@ -36,8 +37,9 @@ SHOWN = [
     ("c1", {"policy": "fqi", "hours": 1, "align": "before"}),
 ]
 N_SHOWN = 8
-CHART_HOURS = 24  # first section: the clinician's chart, 5-min ticks
+CHART_HOURS = 48  # first section: the clinician's chart, 5-min ticks
 EVERY = 3  # second section: one point every 3 ticks (15 min)
+FOLLOW_EVERY = 12  # both sections, the untreated follow-up: one point an hour
 WINDOWS = (1, 2, 4)  # bin sizes in hours for the first section
 SWEEP_COLS = ("policy", "seed", "mortality", "damage", "fluid_l", "vaso_mean")
 
@@ -92,7 +94,17 @@ def main() -> None:
     # Patients spread from the mildest to the sickest course under the clinician
     order = np.argsort(logs["clin"].final_damage)
     picks = order[np.linspace(0, len(order) - 1, N_SHOWN).round().astype(int)]
-    patients = [patient(logs, int(i), "ABCDEFGHIJKL"[r]) for r, i in enumerate(picks)]
+    follow = int(round(data.horizon["follow_up"] / model.TICK))
+    truth = {key: replay(data.test, log, follow) for key, log in logs.items()}
+    patients = [
+        patient(
+            logs,
+            int(i),
+            "ABCDEFGHIJKL"[r],
+            {k: (s[i], m[i]) for k, (s, m) in truth.items()},
+        )
+        for r, i in enumerate(picks)
+    ]
 
     out = {
         "made": datetime.date.today().isoformat(),
@@ -101,6 +113,8 @@ def main() -> None:
         "seed": args.seed,
         "tick": model.TICK,
         "every": EVERY,
+        "hours": CHART_HOURS,
+        "follow_every": FOLLOW_EVERY,
         "policies": [{"key": k, "label": harness.label(e)} for k, e in SHOWN],
         "patients": patients,
         "sweep": sweep(args.sweep) if args.sweep else None,
@@ -110,15 +124,75 @@ def main() -> None:
     print(f"-> {args.out} ({args.out.stat().st_size / 1e3:.0f} kB)")
 
 
-def patient(logs: dict[str, sim.Log], i: int, name: str) -> dict:
-    """One patient: the clinician's chart, its windows, and every policy's course."""
+def replay(
+    patients: model.Patients, log: sim.Log, follow: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """True states (n, T + 1, 6) and pressures (n, T + 1): the decisions under the
+    logged rates, then `follow` ticks untreated, as `sim.simulate` runs them.
+
+    The dynamics are deterministic, so this repeats the run: checked against the
+    logged damage and the final damage. Gives what the log lacks (lactate, and the
+    follow-up)."""
+    theta = {k: jnp.asarray(v) for k, v in patients["theta"].items()}
+    x = jnp.asarray(patients["x0"])
+    zero = jnp.zeros((log.n, 2), jnp.float32)
+    states, maps = [np.asarray(x)], [np.asarray(model.batched_map(x, theta))]
+    for tick in range(log.ticks + follow):
+        if tick < log.ticks:
+            u = jnp.stack(
+                [
+                    jnp.asarray(log.fluid_rate[:, tick]),
+                    jnp.asarray(log.vaso_rate[:, tick]),
+                ],
+                axis=1,
+            )
+        else:
+            u = zero
+        x = model.batched_step(x, u, tick * model.TICK, theta)
+        states.append(np.asarray(x))
+        maps.append(np.asarray(model.batched_map(x, theta)))
+    s, m = np.stack(states, 1), np.stack(maps, 1)
+    gaps = (
+        np.abs(s[:, : log.ticks + 1, 5] - log.damage).max(),
+        np.abs(s[:, -1, 5] - log.final_damage).max(),
+        np.abs(m[:, : log.ticks + 1] - log.map_true).max(),
+    )
+    assert max(gaps) < 1e-3, f"replay does not reproduce the run: {gaps}"
+    print("replay gaps (damage, final damage, MAP):", gaps, flush=True)
+    return s, m
+
+
+def patient(
+    logs: dict[str, sim.Log],
+    i: int,
+    name: str,
+    truth: dict[str, tuple[np.ndarray, np.ndarray]],
+) -> dict:
+    """One patient: the clinician's chart, its windows, and every policy's course.
+    `truth[key]` is the patient's true states and pressures under that policy, over
+    the decisions and the follow-up, from `replay`."""
     clin = logs["clin"]
     n = int(round(CHART_HOURS / model.TICK))
+    assert n == clin.ticks, "the chart covers all the decisions"
+    states, _ = truth["clin"]
+
+    def follow_up(key: str) -> dict:  # hourly, from the last decision to the outcome
+        s, m = truth[key]
+        return {
+            "map": series(m[n::FOLLOW_EVERY], 1),
+            "lact": series(s[n::FOLLOW_EVERY, 4], 2),
+            "damage": series(s[n::FOLLOW_EVERY, 5], 3),
+        }
+
     chart = {
         "obs": series(clin.map_obs[i, : n + 1], 1),
         "true": series(clin.map_true[i, : n + 1], 1),
         "fluid": series(clin.fluid_rate[i, :n], 3),
         "vaso": series(clin.vaso_rate[i, :n], 3),
+        "lact_obs": series(clin.lact_obs[i, : n + 1], 2),
+        "lact_true": series(states[: n + 1, 4], 2),
+        "damage": series(clin.damage[i, : n + 1], 4),
+        "follow": follow_up("clin"),
     }
     one = slice_log(clin, i)
     windows = {}
@@ -130,9 +204,12 @@ def patient(logs: dict[str, sim.Log], i: int, name: str) -> dict:
             start, end = k * w, (k + 1) * w
             before = binning.features_at(one, start, w)[0]
             same = binning.features_at(one, end, w)[0]
+            # usual MAP, fluid so far, vaso; corrected the same; window's fluid and
+            # top vaso; usual and corrected lactate
             rows.append(
                 [round(float(x), 2) for x in (*same[[0, 4, 5]], *before[[0, 4, 5]])]
                 + [round(float(fl[0, k]), 2), round(float(va[0, k]), 3)]
+                + [round(float(same[2]), 2), round(float(before[2]), 2)]
             )
         windows[str(hours)] = rows
     runs = {}
@@ -143,6 +220,8 @@ def patient(logs: dict[str, sim.Log], i: int, name: str) -> dict:
             "damage": series(log.damage[i, ::EVERY], 3),
             "fluid": series(cum[::EVERY], 2),
             "vaso": series(log.vaso_rate[i, ::EVERY], 3),
+            "lact": series(truth[key][0][: n + 1 : EVERY, 4], 2),
+            "follow": follow_up(key),
             "final": round(float(log.final_damage[i]), 3),
         }
     return {"name": name, "chart": chart, "windows": windows, "runs": runs}

@@ -1,0 +1,21 @@
+# Q3: MPC on the simulator's own equations. The oracle sees the true patient and plans once,
+# every 5 minutes (the single best on the 12 actions), 1, 2 and 4 hours; mpc_fit sees only
+# the chart and fits the hidden patient to it at each hourly decision. Same data as
+# sweep.yaml, so the cached patients are shared with the learners.
+# Run one GPU job per seed (uv sync --extra gpu): scripts/sim/01_run.py --config mpc --seeds K
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [0]
+plugins: [sepsis.policies.mpc]
+policies:
+  - {policy: mpc_oracle, hours: 1}
+  - {policy: mpc_oracle, hours: 0.08333333333333333}  # every 5-min tick
+  - {policy: mpc_oracle, hours: 2}  # coarser clocks choose from that window's actions
+  - {policy: mpc_oracle, hours: 4}
+  - {policy: mpc_fit, hours: 1}
+estimators: []

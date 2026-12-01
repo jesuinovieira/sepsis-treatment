@@ -103,21 +103,28 @@ class TFM(nn.Module):
             loss = loss + ((self.noise(inputs) - err) ** 2).mean()
         return loss
 
-    @torch.no_grad()
-    def step(self, t0, t1, x, cond, mem, n_steps: int = 10, sample: bool = False):
+    def integrate(self, t0, t1, x, cond, mem, n_steps: int = 10) -> torch.Tensor:
         """Integrate the flow from x at t0 to t1; returns x at t1 (n, dim).
 
         Euler steps written as moving a fraction h / time_left of the way to the
         predicted next observation, capped at all of it. That is the same ODE, without
-        the blow-up of v = (x_hat - x) / time_left as time_left reaches zero. With
-        ``sample``, the end point gets Gaussian noise of the predicted spread.
+        the blow-up of v = (x_hat - x) / time_left as time_left reaches zero.
+        Differentiable, for planning through the model; `step` is the no-grad version.
         """
         h = (t1 - t0) / n_steps
-        x_start, t = x, t0
+        t = t0
         for _ in range(n_steps):
             x_hat, left = self(t, x, cond, mem)
             frac = (h / left.clamp(min=1e-6)).clamp(0, 1)
             x, t = x + frac[:, None] * (x_hat - x), t + h
+        return x
+
+    @torch.no_grad()
+    def step(self, t0, t1, x, cond, mem, n_steps: int = 10, sample: bool = False):
+        """`integrate` without gradients. With ``sample``, the end point gets Gaussian
+        noise of the predicted spread."""
+        x_start = x
+        x = self.integrate(t0, t1, x, cond, mem, n_steps)
         if sample:
             x = x + self.spread(t0, x_start, cond, mem) * torch.randn_like(x)
         return x
@@ -172,13 +179,14 @@ def fit(
     batch_size: int = 512,
     patience: int | None = None,
     seed: int = 0,
-) -> list[float]:
-    """Train with Adam; returns the training loss per epoch. With ``val`` and
-    ``patience``, stop when the one-step prediction error on ``val`` has not improved
-    for ``patience`` epochs, and keep the best weights."""
+) -> dict[str, list[float]]:
+    """Train with Adam; returns the curves per epoch: ``train``, the flow-matching
+    loss, and with ``val``, ``val``, the one-step prediction error on it. With
+    ``patience`` too, stop when that error has not improved for ``patience`` epochs,
+    and keep the best weights."""
     torch.manual_seed(seed)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
-    n, history = len(train["x0"]), []
+    n, history, val_history = len(train["x0"]), [], []
     best, best_state, bad = math.inf, None, 0
     for _ in range(epochs):
         model.train()
@@ -192,11 +200,14 @@ def fit(
             opt.step()
             total += loss.item() * len(idx)
         history.append(total / n)
-        if val is None or patience is None:
+        if val is None:
             continue
         model.eval()
         x1 = model.step(val["t0"], val["t1"], val["x0"], val["cond"], val["mem"])
         err = ((x1 - val["x1"]) ** 2).mean().item()
+        val_history.append(err)
+        if patience is None:
+            continue
         if err < best:
             best, bad = err, 0
             best_state = {k: v.clone() for k, v in model.state_dict().items()}
@@ -206,4 +217,4 @@ def fit(
                 break
     if best_state is not None:
         model.load_state_dict(best_state)
-    return history
+    return {"train": history, "val": val_history}

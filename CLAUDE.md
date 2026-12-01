@@ -51,7 +51,7 @@ ever present on the cluster and the demo is the only data on laptops.
 - Before every commit: `uv run ruff format . && uv run ruff check --fix .`. Never commit with ruff failing.
 - Now and then: `uv run ty check`. Advisory: fix real bugs, ignore pandas false positives.
 - Commits: Conventional Commits, `type(scope): subject`, imperative, lowercase, no period. Small, one topic.
-- Log in `docs/decisions.md`, with a date: gate outcomes and changes to the simulator, harness, schema, cohort, actions or reward.
+- Log in `docs/decisions.md` only major project and design decisions: one short dated line each. No results or details.
 - Markdown only in `docs/`, plus `README.md` and this file. Short, atomic bullets.
 
 ## Working here as an LLM

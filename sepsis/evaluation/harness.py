@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import inspect
 import json
 import os
 import platform
@@ -40,6 +41,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import cloudpickle
 import numpy as np
 import yaml
 
@@ -49,10 +51,23 @@ from sepsis.policies import bc, fqi
 from sepsis.policies.clinician import WindowClinician
 from sepsis.sim import binning, model, sim
 
+try:  # `resource` is Unix-only, absent on Windows
+    import resource
+except ImportError:
+    resource = None
+
 CONFIG_DIR = paths.REPO_ROOT / "configs" / "sim"
 RUNS_DIR = paths.OUTPUTS_ROOT / "sim" / "runs"
 # The simulator's source: a change here changes the data, so it is part of the cache key
 SIM_SOURCES = ("model.py", "sim.py")
+# Learners whose trained controller is saved per seed and reused while their code is
+# unchanged (`policy_path`); the others are cheap to build or plan while they act.
+CACHED_POLICIES = ("fqi", "cql", "bc")
+CPUS = (
+    len(os.sched_getaffinity(0))
+    if hasattr(os, "sched_getaffinity")
+    else os.cpu_count() or 1
+)  # CPUs this process may use
 DATA_KEYS = (
     "train",
     "ope",
@@ -375,6 +390,8 @@ def run(
         "data_cache": str(cache_dir(cfg["data"])),
         "seeds": cfg["seeds"],
         "host": platform.node(),
+        "cpus": CPUS,
+        "slurm_job": os.environ.get("SLURM_JOB_ID"),
         "started": started.isoformat(timespec="seconds"),
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
@@ -386,6 +403,7 @@ def run(
             f.writelines(json.dumps(r) + "\n" for r in rows)
 
     manifest["finished"] = datetime.now(UTC).isoformat(timespec="seconds")
+    manifest["peak_memory_gb"] = _peak_memory_gb()
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
     return out
 
@@ -400,16 +418,21 @@ def run_seed(
     """One row per policy of `cfg` on `seed`: its settings, its true outcome, any estimates.
 
     Each controller is stamped with its `name` and the run folder (`run_dir`), so an
-    estimator can save what it asked the policy next to the results.
+    estimator can save what it asked the policy next to the results. Each row records
+    the compute: training (`train_seconds`, `train_cpu_seconds`, on `train_cpus`; from
+    the first run when the policy was loaded from the cache, `policy_cached`), and
+    acting on the test patients (`act_seconds`, `act_cpu_seconds`: time spent deciding,
+    not simulating), on `cpus`.
     """
     data = load_data(seed, cfg["data"])
     rows = []
     for entry in cfg["policies"]:
         params = {k: v for k, v in entry.items() if k not in ("policy", "name")}
         name = label(entry)
-        controller = POLICIES[entry["policy"]](data, seed, **params)
+        controller, train = _build(entry, data, seed)
         controller.name = name  # ty: ignore[unresolved-attribute]
         controller.run_dir = out  # ty: ignore[unresolved-attribute]
+        acting = _time_act(controller)
         log = sim.simulate(
             data.test, controller, seed=STREAMS["score"] + seed, **data.horizon
         )
@@ -422,6 +445,7 @@ def run_seed(
         }
         row |= true_value.summarise(log, data.test)
         row |= getattr(controller, "info", {})
+        row |= train | acting | {"cpus": CPUS}
         for est in cfg.get("estimators", []):
             est_params = {k: v for k, v in est.items() if k != "estimator"}
             row |= ESTIMATORS[est["estimator"]](controller, data, seed, **est_params)
@@ -459,6 +483,93 @@ def _load_patients(path: Path) -> model.Patients:
     with np.load(path) as f:
         theta = {k: f[f"theta_{k}"] for k in model.PARAM_NAMES}
         return {"theta": theta, "x0": f["x0"]}
+
+
+def policy_code_hash(policy: str) -> str:
+    """12-character hash of the code that trains `policy`: the simulator package, the
+    learners and the policy's factory. Any edit there trains it again."""
+    h = hashlib.sha256()
+    for folder in ("sim", "policies"):
+        for path in sorted((paths.REPO_ROOT / "sepsis" / folder).glob("*.py")):
+            h.update(path.read_bytes())
+    h.update(inspect.getsource(POLICIES[policy]).encode())
+    return h.hexdigest()[:12]
+
+
+def policy_path(data_cfg: dict[str, Any], seed: int, entry: dict[str, Any]) -> Path:
+    """Where the trained controller of a config entry is cached: next to its data,
+    under the hash of its code, one file per seed and settings."""
+    settings = {k: v for k, v in entry.items() if k != "name"}
+    folder = cache_dir(data_cfg) / "policies" / policy_code_hash(entry["policy"])
+    return folder / f"seed{seed}-{entry['policy']}-{_short_hash(settings)}.pkl"
+
+
+def _build(
+    entry: dict[str, Any], data: SeedData, seed: int
+) -> tuple[sim.Controller, dict[str, Any]]:
+    """The entry's controller and its training compute: loaded if a learner was
+    already trained with this code, data and settings, else built (and saved)."""
+    path = (
+        policy_path(data.cfg, seed, entry)
+        if entry["policy"] in CACHED_POLICIES
+        else None
+    )
+    if path is not None and path.exists():
+        with path.open("rb") as f:
+            saved = cloudpickle.load(f)
+        return saved["controller"], saved["train"] | {"policy_cached": True}
+    params = {k: v for k, v in entry.items() if k not in ("policy", "name")}
+    wall, cpu = time.perf_counter(), _cpu_seconds()
+    controller = POLICIES[entry["policy"]](data, seed, **params)
+    train = {
+        "train_seconds": time.perf_counter() - wall,
+        "train_cpu_seconds": _cpu_seconds() - cpu,
+        "train_cpus": CPUS,
+    }
+    if path is not None:  # written whole, then renamed: a parallel job never reads half
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_name(f"{path.name}.{uuid.uuid4().hex[:6]}.part")
+        with part.open("wb") as f:
+            cloudpickle.dump({"controller": controller, "train": train}, f)
+        part.replace(path)
+    return controller, train | {"policy_cached": False}
+
+
+def _time_act(controller: sim.Controller) -> dict[str, float]:
+    """Wrap the controller's `act` to add up the time it spends deciding."""
+    spent = {"act_seconds": 0.0, "act_cpu_seconds": 0.0}
+    act = controller.act
+
+    def timed(*args: Any, **kwargs: Any) -> Any:
+        wall, cpu = time.perf_counter(), _cpu_seconds()
+        try:
+            return act(*args, **kwargs)
+        finally:
+            spent["act_seconds"] += time.perf_counter() - wall
+            spent["act_cpu_seconds"] += _cpu_seconds() - cpu
+
+    controller.act = timed  # ty: ignore[invalid-assignment]
+    return spent
+
+
+def _cpu_seconds() -> float:
+    """CPU time of this process, all its threads, plus its finished child processes."""
+    if resource is None:  # Windows: this process only
+        return time.process_time()
+    kids = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return time.process_time() + kids.ru_utime + kids.ru_stime
+
+
+def _peak_memory_gb() -> float | None:
+    """Peak resident memory of this process (Linux reports KB, macOS bytes).
+
+    None on Windows, where it is not measured: `null` in the manifest, not `NaN`,
+    which strict JSON readers reject.
+    """
+    if resource is None:
+        return None
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(peak / (1e9 if platform.system() == "Darwin" else 1e6), 2)
 
 
 def _short_hash(obj: Any) -> str:
