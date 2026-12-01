@@ -1,13 +1,12 @@
-"""Event-clock and MPC figures and tables: does deciding at every reading treat
-better, do the estimates follow, where does the gain come from, and do the estimates
-see the MPC policies' large gain.
+"""Event-clock figures and tables: does deciding at every reading treat better, do the
+estimates follow, and where does the gain come from.
 
     uv run python scripts/sim/08_event_figures.py
 
-Reads the `ope_event`, `event_ablation` and `mpc_ope` runs under outputs/sim/runs/ and
-writes figures 12 to 17 with a table each to outputs/sim/figures/q2/ (or --out). What
-goes in each: configs/sim/event_figures.yaml. A part whose runs do not exist yet is
-skipped.
+Reads the `ope_event` and `event_ablation` runs under outputs/sim/runs/ and writes
+figures 12 to 14 with a table each to outputs/sim/figures/q2/ (or --out). What goes in
+each: configs/sim/event_figures.yaml. A part whose runs do not exist yet is skipped.
+The MPC policies' estimates are in the poster figures (09_poster_figures.py).
 """
 
 from __future__ import annotations
@@ -28,13 +27,8 @@ def main() -> None:
     args = p.parse_args()
 
     cfg = harness.load_config(args.config)
-    makes = [
-        lambda: event_figures.make_event(cfg, args.out),
-        lambda: event_figures.make_ablation(cfg, args.out),
-        lambda: event_figures.make_event(cfg, args.out, "mpc"),
-    ]
-    for make in makes:
-        tables = make()
+    for make in (event_figures.make_event, event_figures.make_ablation):
+        tables = make(cfg, args.out)
         for name, table in (tables or {}).items():
             print(f"\n{name}")
             print(table.to_string(index=False, float_format=lambda x: f"{x:.3f}"))

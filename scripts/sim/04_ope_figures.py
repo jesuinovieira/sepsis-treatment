@@ -34,7 +34,7 @@ def main() -> None:
     cfg = harness.load_config(args.config)
     df = ope_figures.load(args.runs)
     levels = sorted(df["clinician_eps"].unique())
-    if len(levels) > 1:  # figures 1-10 describe one level; figure 11 compares them
+    if len(levels) > 1:  # figures 2-9 describe one level; figure 11 compares them
         raise SystemExit(f"--runs mixes clinician randomness levels {levels}")
     print(f"{df['seed'].nunique()} seeds, {df['policy'].nunique()} policies")
     b = cfg["best"]

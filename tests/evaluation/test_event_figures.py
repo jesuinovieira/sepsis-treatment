@@ -20,19 +20,7 @@ EVENT = {
     "FQI, event clock": 0.21,
     "FQI, event clock, no support constraint": 0.19,
 }
-EPS20 = {
-    CLINICIAN: 0.42,
-    "CQL 4 h bins, align=before": 0.36,
-    "FQI 1 h bins": 0.44,
-    "FQI 1 h bins, align=before": 0.39,
-    "BC 1 h bins, align=before, sampled": 0.51,
-}
-MPC = {
-    CLINICIAN: 0.42,
-    "mpc oracle, hours=1": 0.15,
-    "mpc fit, hours=1": 0.17,
-    "mpc tfm, state=chart, support=True": 0.28,
-}
+EPS20 = {CLINICIAN: 0.42, "CQL 4 h bins, align=before": 0.36, "FQI 1 h bins": 0.44}
 # the earlier runs: the level-coded window cells of the ablation, same recipe as the rest
 FULL = {"FQI 1 h bins, align=before": 0.44, "FQI 4 h bins, align=before": 0.40}
 ABLATION = {
@@ -159,29 +147,3 @@ def test_figures_and_tables_are_written(tmp_path, cfg, seeds, capsys):
     for name in ("12-event-truth", "13-event-estimates", "14-event-ablation"):
         assert (out / f"{name}.png").stat().st_size > 10_000
     assert len(tables["12-event-truth"]) == 9 and len(tables["14-event-ablation"]) == 8
-
-
-@pytest.mark.parametrize("seeds", [1, 6])
-def test_mpc_figures_sit_next_to_the_window_learners(tmp_path, cfg, seeds, capsys):
-    out = tmp_path / "figures"
-    assert event_figures.make_event(cfg, out, "mpc") is None  # no runs yet: skipped
-    assert "mpc skipped" in capsys.readouterr().out
-    write_runs(tmp_path, "last-mpc-ope", MPC, range(seeds))
-    write_runs(tmp_path, "last-ope-eps20", EPS20, range(seeds))
-    df = event_figures.load_event(cfg, "mpc")
-    by = df.drop_duplicates("policy").set_index("policy")
-    assert by.loc["mpc oracle, hours=1", "clock"] == "mpc"
-    assert by.loc["FQI 1 h bins, align=before", "clock"] == "window"
-    assert "FQI 1 h bins" not in by.index  # only the listed window learners
-    mpc = df[df["clock"] == "mpc"]
-    assert (mpc["fqe_own"] == mpc["fqe"]).all()  # scored on the window table
-    tables = event_figures.make_event(cfg, out, "mpc")
-    assert set(tables) == {"15-mpc-truth", "16-mpc-estimates", "17-mpc-change"}
-    for name in tables:
-        assert (out / f"{name}.csv").stat().st_size > 0
-        assert (out / f"{name}.png").stat().st_size > 10_000
-    t = tables["15-mpc-truth"].set_index("policy")
-    assert len(t) == 7 and t.loc["mpc oracle, hours=1", "vs_clinician"] == (
-        pytest.approx(-0.27)
-    )
-    assert t.loc["mpc oracle, hours=1", "lower"] == seeds

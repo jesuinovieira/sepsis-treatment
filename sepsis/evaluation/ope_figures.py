@@ -29,7 +29,7 @@ MARKERS = ["o", "s", "^"]
 # line and its own shape, not a fourth hue (a scatter validates three).
 COPY_COLOUR, COPY_MARKER = "#8a8882", "D"
 INK, MUTED = "#0b0b0b", "#52514e"
-SHADE = "#efeeec"  # wrong-direction quadrants of a change figure
+SHADE = "#efeeec"  # light grid lines
 TICK_STEP = 0.2  # mortality ticks on every scatter, with the shared `scatter_range`
 
 
@@ -94,18 +94,12 @@ def add_rescore(df: pd.DataFrame, folders: list[Path]) -> pd.DataFrame:
 
 
 def add_derived(df: pd.DataFrame, derived: dict[str, dict[str, str]]) -> pd.DataFrame:
-    """Columns made from others, in order (a later one may use an earlier one):
-    `name: {by: col, v1: a, v2: b}`: each row takes column `a` where `col == v1`, `b`
-    where `col == v2` (missing elsewhere), e.g. the previous-state estimate of every
-    policy whatever its own timing; `name: {minus: [a, b]}`: column `a` minus `b`, e.g.
-    the change from the clinician's logged mortality."""
+    """Columns made from others: `name: {by: col, v1: a, v2: b}`: each row takes
+    column `a` where `col == v1`, `b` where `col == v2` (missing elsewhere), e.g. the
+    previous-state estimate of every policy whatever its own timing."""
     df = df.copy()
     for name, spec in derived.items():
         spec = dict(spec)
-        if "minus" in spec:
-            a, b = spec["minus"]
-            df[name] = df[a] - df[b] if a in df and b in df else np.nan
-            continue
         by = spec.pop("by")
         df[name] = np.nan
         for value, col in spec.items():
@@ -381,9 +375,15 @@ def _compare_panel(ax, d, own, other, cfg, labels, style, summary="median_iqr") 
         )  # fmt: skip
 
 
-def _label_means(ax, means: pd.DataFrame, labels: dict[str, str]) -> None:
+def _label_means(
+    ax,
+    means: pd.DataFrame,
+    labels: dict[str, str],
+    colours: dict[str, str] | None = None,
+) -> None:
     """A label right of each mean marker, nudged up past the labels and other markers
-    it would overlap, with a thin leader line when nudged."""
+    it would overlap, with a thin leader line when nudged. `colours`: a label's own
+    colour, where two policies of different families share a label."""
     lo, hi = ax.get_ylim()
     span = hi - lo
     gap, reach, dx = 0.045 * span, 0.24 * span, 0.04 * span
@@ -402,7 +402,8 @@ def _label_means(ax, means: pd.DataFrame, labels: dict[str, str]) -> None:
         placed.append((x, y))
         if y - m["ty"] > gap / 2:
             ax.plot([m["tx"], x], [m["ty"], y], color=MUTED, lw=0.5, zorder=2)
-        ax.text(x, y, labels[name], fontsize=7, color=INK, va="center", zorder=5)
+        colour = (colours or {}).get(name, INK)
+        ax.text(x, y, labels[name], fontsize=7, color=colour, va="center", zorder=5)
 
 
 def _ess_range(a: dict[str, float]) -> str:
@@ -421,8 +422,6 @@ def _stats_line(a: dict[str, float]) -> str:
         text += f" · ESS {_ess_range(a)}"
     if a["n"] < a["of"]:
         text += f" · {a['n']}/{a['of']} with a value"
-    if "direction" in a:
-        text += f" · right direction {a['direction']:.0%}"
     return text
 
 
@@ -443,22 +442,10 @@ def per_policy(d: pd.DataFrame, est: str, truth: str = "mortality") -> pd.DataFr
     )
 
 
-def _frame(ax, lim, logged=None, change=False) -> None:
-    """Shared axes and ticks, the diagonal (estimate = truth) and the logged line.
-    `change`: both axes are changes from the clinician, so the clinician is 0 on each;
-    the quadrants where the estimate gets the direction wrong are shaded."""
+def _frame(ax, lim, logged=None) -> None:
+    """Shared axes and ticks, the diagonal (estimate = truth) and the logged line."""
     ax.plot(lim, lim, color=MUTED, lw=1, ls="--", zorder=0)
-    if change:
-        from matplotlib.patches import Rectangle
-
-        lo, hi = lim  # truly worse but estimated better, and the reverse
-        for xy, w, h in (((0, lo), hi, -lo), ((lo, 0), -lo, hi)):
-            ax.add_patch(Rectangle(xy, w, h, color=SHADE, lw=0, zorder=0))
-        ax.axhline(0, color=MUTED, lw=0.8, zorder=0)
-        ax.axvline(0, color=MUTED, lw=0.8, zorder=0)
-        ax.text(lim[1], lim[0], "wrong direction ", fontsize=7, color=MUTED,
-                ha="right", va="bottom")  # fmt: skip
-    elif logged is not None:
+    if logged is not None:
         ax.axhline(logged, color=MUTED, lw=1, ls=":", zorder=0)
         ax.text(
             lim[0], logged, f" clinician {logged:.2f}", fontsize=7,
@@ -558,22 +545,15 @@ def scatter_figure(
     df, fig_cfg, cfg, path: Path
 ) -> tuple[list[dict[str, Any]], list[pd.DataFrame]]:
     """One panel per estimator column, shared axes; returns each panel's accuracy
-    and its per-policy table. A figure may override top-level keys (`truth`,
-    `scatter_range`, ...) under `overrides`; with `change: true` both axes are changes
-    from the clinician's logged mortality and each panel reports how often the
-    estimate gets the direction right."""
+    and its per-policy table."""
     import matplotlib.pyplot as plt
 
-    cfg = {**cfg, **fig_cfg.get("overrides", {})}
-    change = fig_cfg.get("change", False)
     d = select(df, fig_cfg["policies"], cfg)
     if "compare" in fig_cfg:  # each panel: two columns of the same estimator
         panels = [p for p in fig_cfg["compare"] if p[0] in d and p[1] in d]
     else:
         panels = [c for c in fig_cfg["panels"] if c in d]
     labels, note = figure_labels(d)
-    rename = fig_cfg.get("rename", {})  # label -> shorter label, per figure
-    labels = {k: rename.get(v, v) for k, v in labels.items()}
     style = _style(d, cfg["classes"], fig_cfg.get("colour_by", "kind"))
     summary = cfg.get("summary", "median_iqr")
     cols = [c for p in panels for c in (p[:2] if isinstance(p, list) else [p])]
@@ -594,7 +574,7 @@ def scatter_figure(
     rows, tables = [], []
     fig.get_layout_engine().set(h_pad=0.2)
     for ax, panel in zip(axes.flat, panels, strict=False):
-        _frame(ax, lim, logged, change)
+        _frame(ax, lim, logged)
         if isinstance(panel, list):
             own, other, name = panel
             _compare_panel(ax, d, own, other, cfg, labels, style, summary)
@@ -609,30 +589,20 @@ def scatter_figure(
             ests = [(own, a), (other, b)]
         else:
             a = _scatter_panel(ax, d, panel, cfg, labels, style, summary)
-            if change:  # same sign as the true change (a zero counts as wrong)
-                ok = d.dropna(subset=[panel, cfg["truth"]])
-                a["direction"] = float(
-                    (np.sign(ok[panel]) == np.sign(ok[cfg["truth"]])).mean()
-                )
             ax.set_title(
                 f"{cfg['estimators'].get(panel, panel)}\n{_stats_line(a)}",
                 fontsize=8.5, color=INK,
             )  # fmt: skip
             ests = [(panel, a)]
-        xlabel, ylabel = (
-            ("true change from the clinician", "estimated change")
-            if change
-            else (f"true {cfg['truth']}", "estimate")
-        )
-        ax.set_xlabel(xlabel, fontsize=8, color=MUTED)
-        ax.set_ylabel(ylabel, fontsize=8, color=MUTED)
+        ax.set_xlabel(f"true {cfg['truth']}", fontsize=8, color=MUTED)
+        ax.set_ylabel("estimate", fontsize=8, color=MUTED)
         for est, acc in ests:
             rows.append({"figure": fig_cfg["name"], "estimator": est, **acc})
             pp = per_policy(d, est, cfg["truth"]).rename(index=labels)
             tables.append(pp.assign(figure=fig_cfg["name"], estimator=est))
     # the baseline: report the clinician's mortality, ignoring the policy
     base = cfg["logged"]
-    if base in d and "compare" not in fig_cfg and not change:
+    if base in d and "compare" not in fig_cfg:
         a = accuracy(d, base, cfg["truth"])
         rows.append({"figure": fig_cfg["name"], "estimator": f"{base} (baseline)", **a})
         pp = per_policy(d, base, cfg["truth"]).rename(index=labels)

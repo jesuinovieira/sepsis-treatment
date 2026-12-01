@@ -1,10 +1,11 @@
-"""Figures and tables for the event clock, its ablation and the MPC policies, one
-question per figure.
+"""Figures and tables for the event clock and its ablation, one question per figure.
 
     from sepsis.evaluation import event_figures
-    event_figures.make_event(cfg, out)          # cfg: configs/sim/event_figures.yaml
+    event_figures.make_event(cfg, out)       # cfg: configs/sim/event_figures.yaml
     event_figures.make_ablation(cfg, out)
-    event_figures.make_event(cfg, out, "mpc")   # the same figures for the `mpc` part
+
+`make_event` draws any part of a config laid out like `event` (runs, policies, a truth
+and an estimates figure); the poster figures (`poster_figures`) use it for their cast.
 
 * `12-event-truth`: the true mortality of each policy, window policies above
   event-clock ones. A dot per seed, the marker its median with the middle half of the
@@ -15,11 +16,6 @@ question per figure.
 * `14-event-ablation`: left, the 2 x 2 of clock by vasopressor coding, lines that are
   not parallel meaning the two interact; right, each single change as a paired
   difference in true mortality.
-* `15-mpc-truth`, `16-mpc-estimates`: as 12 and 13 for the MPC policies, next to the
-  window learners of the Q2 runs on the same seeds.
-* `17-mpc-change`: as 16 with both axes as changes from the clinician's logged
-  mortality on the same seed (the Q2 figure 10): does the estimate get the direction
-  and the size of a large real gain?
 
 Each figure has its table next to it (`<name>.csv`). Colour is the clock a policy
 decides on, the same hue in every figure; shape is the learner.
@@ -39,6 +35,28 @@ from sepsis.evaluation import results
 CLOCK_COLOUR = dict(zip(("window", "event", "mpc"), base.COLOURS, strict=True))
 # What the policy did, in the tables; the echo where 05_ope_rescore.py wrote it.
 OUTCOMES = ("fluid_l", "vaso_mean", "hypo_hours", "echo_before")
+
+
+def groups(part: dict[str, Any]) -> dict[str, tuple[str, str]]:
+    """How a part's policies are grouped in its figures: group -> (heading, colour),
+    in display order. By default the clocks (`clocks`), in their fixed colours. A part
+    may group otherwise with `groups: {name: {title, colour}}` and a `group` on each
+    policy, e.g. by policy family; `colour` is a position in the palette or `neutral`,
+    the grey of the clinician. The clock still says which table scores a policy."""
+    if "groups" not in part:
+        return {c: (text, CLOCK_COLOUR[c]) for c, text in part["clocks"].items()}
+    return {
+        name: (
+            g["title"],
+            base.COPY_COLOUR if g["colour"] == "neutral" else base.COLOURS[g["colour"]],
+        )
+        for name, g in part["groups"].items()
+    }
+
+
+def group_of(policy: dict[str, str]) -> str:
+    """The group a listed policy is drawn in: its `group`, or else its clock."""
+    return policy.get("group", policy["clock"])
 
 
 def load_runs(patterns: str | list[str]) -> pd.DataFrame | None:
@@ -68,27 +86,36 @@ def annotate(
     return df
 
 
-def with_extra(df: pd.DataFrame, extra: dict[str, Any] | None) -> pd.DataFrame:
+def with_extra(
+    df: pd.DataFrame, extra: dict[str, Any] | list[dict[str, Any]] | None
+) -> pd.DataFrame:
     """`df` with the `extra` policies taken from other runs on the same seeds (the
-    same test patients). A policy `df` already has under that name is replaced, so a
-    run's row can be swapped for the same recipe run with other settings."""
-    more = load_runs(extra["runs"]) if extra else None
-    if more is None:
-        return df
-    keep = more["policy"].isin(extra["policies"]) & more["seed"].isin(df["seed"])
-    return pd.concat(
-        [df[~df["policy"].isin(extra["policies"])], more[keep]], ignore_index=True
-    )
+    same test patients); several run sets as a list. A policy `df` already has under
+    that name is replaced, so a run's row can be swapped for the same recipe run with
+    other settings; with `rename: {policy: new name}` it comes in under the new name
+    and both are kept."""
+    for one in [extra] if isinstance(extra, dict) else extra or []:
+        more = load_runs(one["runs"])
+        if more is None:
+            continue
+        keep = more["policy"].isin(one["policies"]) & more["seed"].isin(df["seed"])
+        more = more[keep].replace({"policy": one.get("rename", {})})
+        df = pd.concat(
+            [df[~df["policy"].isin(set(more["policy"]))], more], ignore_index=True
+        )
+    return df
 
 
 def load_event(cfg: dict[str, Any], part: str = "event") -> pd.DataFrame | None:
-    """The runs of a part of the config (`event`, `mpc`) with their `extra` policies
-    (`with_extra`), annotated; None until the runs exist."""
+    """The runs of a part of the config (`event`, or one like it) with their `extra` policies
+    (`with_extra`) and the config's `derived` columns (`ope_figures.add_derived`),
+    annotated; None until the runs exist."""
     ev = cfg[part]
     df = load_runs(ev["runs"])
     if df is None:
         return None
-    return annotate(with_extra(df, ev.get("extra")), ev["policies"], cfg["own"])
+    df = base.add_derived(with_extra(df, ev.get("extra")), cfg.get("derived", {}))
+    return annotate(df, ev["policies"], cfg["own"])
 
 
 def load_ablation(cfg: dict[str, Any]) -> pd.DataFrame | None:
@@ -259,25 +286,27 @@ def truth_figure(
     plt = _pyplot()
 
     ev, truth, clinician = cfg[part], cfg["truth"], cfg["clinician"]
-    listed = [p for p in ev["policies"] if (df["policy"] == p["policy"]).any()]
+    listed = [
+        p
+        for p in ev["policies"]
+        if p.get("truth", True) and (df["policy"] == p["policy"]).any()
+    ]
     table = truth_table(df, cfg, [clinician] + [p["policy"] for p in listed])
     stats = table.set_index("policy")
     # rows from the top: the clinician, then each clock's heading and its policies
     rows: list[tuple[str, str | None, str, str]] = [
         ("Clinician, as logged", clinician, base.COPY_COLOUR, "D")
     ]
-    for clock, heading in ev["clocks"].items():
-        rows.append((heading, None, base.INK, ""))
-        rows += [
-            (p["label"], p["policy"], CLOCK_COLOUR[clock], p["mark"])
-            for p in listed
-            if p["clock"] == clock
-        ]
+    for group, (heading, colour) in groups(ev).items():
+        members = [p for p in listed if group_of(p) == group]
+        if members:
+            rows.append((heading, None, base.INK, ""))
+        rows += [(p["label"], p["policy"], colour, p["mark"]) for p in members]
     fig, ax = plt.subplots(figsize=(8.4, 0.42 * len(rows) + 1.3), layout="constrained")
     rng = np.random.default_rng(0)
     ref = stats.loc[clinician, "median"]
     ax.axvline(ref, color=base.MUTED, lw=1, ls=":", zorder=0)
-    at = (1.03, 1.15, 1.31)  # median, change from the clinician, seeds lower
+    at = (1.03, 1.18, 1.40)  # median, change from the clinician, seeds lower
     for i, (_, name, colour, marker) in enumerate(rows):
         if name is None:
             continue
@@ -319,15 +348,13 @@ def estimates_figure(
     key: str = "estimates",
 ) -> pd.DataFrame:
     """One panel per estimator, truth on x and estimate on y; returns `estimate_table`.
-    The figure is `cfg[part][key]`. With `change: true` there, both axes are changes
-    from the clinician's logged mortality on the same seed (its noise cancels) and
-    each panel reports how often the estimate gets the direction right."""
+    The figure is `cfg[part][key]`. With `dots: false` there, only each policy's
+    median and middle half of seeds are drawn, for a figure of many policies."""
     plt = _pyplot()
     from matplotlib.lines import Line2D
 
     ev, truth = cfg[part], cfg["truth"]
     spec = ev[key]
-    change = spec.get("change", False)
     lim = spec.get("scatter_range", cfg["scatter_range"])
     listed = [p for p in ev["policies"] if (df["policy"] == p["policy"]).any()]
     names = [p["policy"] for p in listed]
@@ -338,52 +365,51 @@ def estimates_figure(
     d = df[df["policy"].isin([p["policy"] for p in listed])]
     labels = {p["policy"]: p.get("short", p["label"]) for p in listed}
     logged = d[cfg["logged"]].median() if cfg["logged"] in d else None
-    if change:
-        d = d.assign(**{c: d[c] - d[cfg["logged"]] for c in [truth, *panels]})
+    dots = spec.get("dots", True)
+    # without dots a figure holds many policies: a label takes its family's colour
+    shades = {name: colour for name, (_, colour) in groups(ev).items()}
+    tints = None if dots else {p["policy"]: shades[group_of(p)] for p in listed}
     fig, axes = plt.subplots(
         1, len(panels), figsize=(4.3 * len(panels), 4.5), squeeze=False,
         layout="constrained",
     )  # fmt: skip
     for ax, (col, title) in zip(axes[0], panels.items(), strict=True):
-        base._frame(ax, lim, logged, change)
+        base._frame(ax, lim, logged)
         means = {}
         for p in listed:
             g = d[d["policy"] == p["policy"]].dropna(subset=[col])
             if g.empty:
                 continue
-            colour, few = CLOCK_COLOUR[p["clock"]], len(g) < cfg["min_seeds"]
-            ax.scatter(
-                g[truth], g[col], s=40 if few else 16, marker=p["mark"], color=colour,
-                alpha=0.9 if few else 0.55, lw=0, zorder=2,
-            )  # fmt: skip
+            colour, few = shades[group_of(p)], len(g) < cfg["min_seeds"]
+            if few or dots:
+                ax.scatter(
+                    g[truth], g[col], s=40 if few else 16, marker=p["mark"],
+                    color=colour, alpha=0.9 if few else 0.55, lw=0, zorder=2,
+                )  # fmt: skip
             tx = base._centre(g, truth, "median_iqr")
             ty = base._centre(g, col, "median_iqr")
             if not few:
                 base._summary_mark(ax, tx, ty, colour, p["mark"], False, "median_iqr")
             means[p["policy"]] = {"tx": tx[0], "ty": ty[0]}
-        base._label_means(ax, pd.DataFrame.from_dict(means, orient="index"), labels)
+        base._label_means(
+            ax, pd.DataFrame.from_dict(means, orient="index"), labels, tints
+        )
         ok = d[d[col].notna()]
         acc = base.accuracy(ok, col, truth)
-        if change:  # same sign as the true change (a zero counts as wrong)
-            acc["direction"] = float((np.sign(ok[col]) == np.sign(ok[truth])).mean())
         ax.set_title(f"{title}\n{base._stats_line(acc)}", fontsize=9, color=base.INK)
-        ax.set_xlabel(
-            "true change from the clinician" if change else "true mortality",
-            fontsize=8, color=base.MUTED,
-        )  # fmt: skip
-    axes[0, 0].set_ylabel(
-        "estimated change" if change else "estimated mortality",
-        fontsize=8, color=base.MUTED,
-    )  # fmt: skip
+        ax.set_xlabel("true mortality", fontsize=8, color=base.MUTED)
+    axes[0, 0].set_ylabel("estimated mortality", fontsize=8, color=base.MUTED)
     handles = [
-        Line2D([], [], ls="", marker="o", color=CLOCK_COLOUR[c], ms=7, label=text)
-        for c, text in ev["clocks"].items()
+        Line2D([], [], ls="", marker="o", color=colour, ms=7, label=text)
+        for text, colour in groups(ev).values()
     ]
     fig.legend(
-        handles=handles, loc="outside lower center", ncol=2, frameon=False, fontsize=8
-    )
+        handles=handles, loc="outside lower center", ncol=min(len(handles), 4),
+        frameon=False, fontsize=8,
+    )  # fmt: skip
     base._footnote(fig, spec.get("note"))
-    base._title(fig, spec["question"], _seeds(df, spec.get("subtitle")))
+    subtitle = _seeds(df, spec.get("subtitle")) if dots else spec.get("subtitle", "")
+    base._title(fig, spec["question"], subtitle)
     fig.savefig(path, dpi=150, bbox_inches="tight", pad_inches=0.1)
     plt.close(fig)
     return table
@@ -475,9 +501,9 @@ def _seeds(df: pd.DataFrame, subtitle: str | None) -> str:
 def make_event(
     cfg: dict[str, Any], out: Path, part: str = "event"
 ) -> dict[str, pd.DataFrame] | None:
-    """The figures of a part of the config (`event`, `mpc`) and their tables into
-    `out`: the truth, the estimates and, where the part has one, the `change` figure.
-    None, with a line saying so, until the runs exist."""
+    """The figures of a part of the config (`event`, or a part laid out like it) and
+    their tables into `out`: the truth and the estimates. None, with a line saying so,
+    until the runs exist."""
     df = load_event(cfg, part)
     ev = cfg[part]
     if df is None:
@@ -492,10 +518,8 @@ def make_event(
     print(f"{part}: {df['seed'].nunique()} seeds")
     name = ev["truth"]["name"]
     tables = {name: truth_figure(df, cfg, out / f"{name}.png", part)}
-    for key in ("estimates", "change"):
-        if key in ev:
-            name = ev[key]["name"]
-            tables[name] = estimates_figure(df, cfg, out / f"{name}.png", part, key)
+    name = ev["estimates"]["name"]
+    tables[name] = estimates_figure(df, cfg, out / f"{name}.png", part)
     _save(tables, out)
     return tables
 
