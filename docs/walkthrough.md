@@ -22,7 +22,7 @@
 | Observations | blood pressure when charted (more often when low), lactate 30 min after the order | `sepsis/sim/sim.py` |
 | Timing | 5-minute ticks; 48 h of decisions, then 120 h of follow-up with no new treatment | `sepsis/sim/sim.py` |
 | Objective | organ damage at the end of the follow-up; mortality = 1 - exp(-damage) | `sepsis/evaluation/true_value.py` |
-| Actions offered | 12 per decision: 3 fluid levels x 4 vasopressor levels; fluid given as 0.5 L boluses | `sepsis/sim/binning.py` |
+| Actions offered | window learners and MPC: 12 per decision (3 fluid levels x 4 vasopressor levels), fluid given as 0.5 L boluses; per-decision learners: a bolus or not, and a change of the vasopressor rate | `sepsis/sim/binning.py`, `sepsis/sim/events.py` |
 
 - **Why one decision at a time is not enough:** fluid raises the pressure now, but it leaks into the tissues (edema) and the harm shows hours later. A policy judged on the next reading alone does not see that cost.
 - **The project's question:** what is lost when this problem is cut into fixed windows and learned from logs (`README.md`).
@@ -105,7 +105,17 @@
   - Per-decision policies: `sepsis/evaluation/ope_event.py`.
   - MPC policies, replayed on the logs at each decision: `sepsis/evaluation/ope_replay.py`.
   - Estimates a run did not record, from its saved answers: `sepsis/evaluation/rescore.py`.
-- **Reference points.** No treatment and MPC on the true model are scored next to the policies; the oracle's planned damage equals its simulated damage.
+- **Units.** Hours, litres, mmHg, and mcg/kg/min for the vasopressor, stated at the top of `sepsis/sim/model.py`. A test checks that fluid is conserved.
+- **Limiting cases.** No treatment is the worst policy and MPC with the true model and patient the best; the oracle's planned damage equals its simulated damage. Numbers: `docs/estimator_analysis.md`, "Reference points and treatment burden".
+- **Reproduced result.** None from the paper. We rebuilt the AI Clinician's design (4 h windows, a learner on the logs) in our own simulator, so its numbers cannot be compared with ours. Its headline numbers are also off-policy estimates, and in our simulator such estimates do not follow the truth, so matching them would not show that a policy is good.
+- **Unseen conditions.** Policies are scored on test patients that are in no log, on 20 seeds, and the comparison is repeated with a clinician that takes 0% and 40% random actions. Not done: other simulator parameters or damage weights.
+- **Treatment burden.** Every run records the hours with pressure below 65 mmHg, the fluid given and the vasopressor rate per policy (same section of `docs/estimator_analysis.md`). No policy is held to a hard limit on them.
+- **Assumptions.**
+  - The simulator's equations and parameters are invented; only aggregates are matched to MIMIC-IV.
+  - Mortality is 1 - exp(-damage) at the end of the follow-up.
+  - The logs come from a scripted clinician with a known share of random actions.
+  - Every learner's reward is the hidden damage added at each step, which real data does not have.
+  - The estimators use clinician probabilities estimated by a classifier (never below 0.02), and WIS scores a deterministic policy as taking its own action with probability 0.99.
 - **Tests** (`tests/`, `uv run pytest`). Fluid is conserved; rewards add up to the damage that sets mortality; every policy sees the same reading errors; a plan's predicted cost matches the simulation.
 - **Tuning.** Settings are tuned on seeds 100 to 102, never on the reported seeds 0 to 19.
   - The sweeps: `configs/sim/tune/`, one config per job, written by `make.py`. `data.yaml` is run first: it simulates the tuning seeds' data.

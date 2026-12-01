@@ -125,6 +125,31 @@ The same run with a clinician that takes 0%, 20% or 40% random actions. Its own 
 - **It does not help WIS.** At 0% WIS is steady but 0.10 to 0.20 too optimistic; at 20% and 40% it rests on 1 to 4 stays and its error swings by 0.2 to 0.3.
 - **At 0% no learner beats the clinician,** and both estimators still rate the learners as good or better.
 
+## Reference points and treatment burden
+
+True values on the test patients, means over 20 seeds. Hours below 65 mmHg are counted over the 48 h of decisions.
+
+| Policy | Mortality | Hours below 65 mmHg | Fluid (L) | Mean vasopressor rate (mcg/kg/min) |
+|---|---|---|---|---|
+| No treatment | 0.94 | 46.2 | 0 | 0 |
+| Clinician, as logged | 0.42 | 9.1 | 2.65 | 0.19 |
+| Greedy clone (BC) | 0.40 | 7.5 | 0.84 | 0.36 |
+| FQI | 0.39 | 9.4 | 1.06 | 0.30 |
+| CQL | 0.36 | 10.0 | 1.05 | 0.26 |
+| FQI, trained on overlapping states | 0.74 | 20.0 | 0.86 | 0.26 |
+| FQI, one row per clinician decision | 0.20 | 6.3 | 1.04 | 0.16 |
+| MPC, sees the hidden patient | 0.15 | 6.5 | 1.90 | 0.11 |
+| MPC, patient fitted to the chart | 0.17 | 6.6 | 1.97 | 0.11 |
+| MPC, learned model | 0.28 | 8.7 | 2.09 | 0.11 |
+
+Window policies are on 4 h windows. No treatment: `uv run python scripts/sim/01_run.py --config configs/sim/tune/data.yaml --seeds $(seq 0 19)`.
+
+1. **No treatment is the worst policy,** at 0.94. The worst treating policy in the last run is at 0.83 (FQI on 1 h windows, trained on overlapping states).
+2. **That policy also gives the most fluid:** 9.0 L against the clinician's 2.65 L.
+3. **The best policies keep the pressure up longest.** The MPC policies and FQI on one row per decision spend 6.3 to 6.6 hours below 65 mmHg, against 9.1 for the clinician and 20.0 for FQI trained on overlapping states.
+4. **Every learned or planned policy in the table gives less fluid than the clinician.**
+5. **No policy is held to a limit on these.** The learners are kept near the logged actions (support constraint, CQL's penalty), and the learned-model MPC pays for fluid above what the logs contain.
+
 ## Still to confirm
 
 - **A warning sign that needs no ground truth (the echo).** It is positive on all 20 seeds for every policy trained on overlapping states and negative for every other, MPC included. The margin is small at 1 h and 2 h, and it is untested outside the simulator.
