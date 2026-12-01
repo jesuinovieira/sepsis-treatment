@@ -1,7 +1,7 @@
 # Walkthrough
 
 - Every step from data to figures, in the order of the course brief (`docs/project_instructions.md`, "The project in one minute").
-- Results: `docs/q2.md`. Simulator details: `docs/simulator.md`. Dated decisions: `docs/decisions.md`.
+- Results: `docs/estimator_analysis.md`. Simulator details: `docs/simulator.md`. Dated decisions: `docs/decisions.md`.
 
 ## 1. A real system
 
@@ -100,7 +100,7 @@
 ## 5. Trusting the numbers
 
 - **Truth.** Every policy is run on the same 1,000 test patients per seed, 20 seeds. `sepsis/evaluation/true_value.py`.
-- **Estimates from the logs.** WIS and FQE on the held-out logs, compared with the truth: this is Q2 (`docs/q2.md`).
+- **Estimates from the logs.** WIS and FQE on the held-out logs, compared with the truth: this is Q2 (`docs/estimator_analysis.md`).
   - Window policies: `sepsis/evaluation/ope.py`.
   - Per-decision policies: `sepsis/evaluation/ope_event.py`.
   - MPC policies, replayed on the logs at each decision: `sepsis/evaluation/ope_replay.py`.
@@ -109,7 +109,7 @@
 - **Tests** (`tests/`, `uv run pytest`). Fluid is conserved; rewards add up to the damage that sets mortality; every policy sees the same reading errors; a plan's predicted cost matches the simulation.
 - **Tuning.** Settings are tuned on seeds 100 to 102, never on the reported seeds 0 to 19 (`configs/sim/tune/make.py`).
 - **Frozen simulator.** Tag `sim-v1`; every run records the simulator's hash, and a changed simulator starts a new data cache.
-- **One-off checks.** `scripts/sim/q2_checks/`: who carries the WIS weight, why FQE is optimistic, whether the change coding loses dose.
+- **One-off checks.** `scripts/sim/q2_checks/`: who carries the WIS weight (`weights.py`), whether the change coding loses dose (`change_copy.py`).
 
 ## Scripts, in order
 
@@ -126,7 +126,12 @@
 | `scripts/sim/07_compute.py` | training and deciding time per policy |
 | `scripts/sim/08_poster_figures.py` | the three poster figures |
 
-- The run sets the figures need, and the command that makes each, are listed under `inputs` in `configs/sim/poster_figures.yaml`.
+## Redraw the figures
+
+- **Poster figures** (three, in `outputs/sim/figures/poster/`): `uv run python scripts/sim/08_poster_figures.py`
+- **Analysis figures** (2 to 9 and 11 to 14, in `outputs/sim/figures/analysis/`): `uv run python scripts/sim/04_analysis_figures.py`
+- **Inputs.** Both read run folders under `outputs/sim/runs/`. The `inputs` of each figure config (`configs/sim/poster_figures.yaml`, `ope_figures.yaml`, `event_figures.yaml`) list the run sets and the `01_run.py` arguments that make each; a script stops on a missing set and prints its command. The full list: `README.md`, "Reproduce the results".
+- **One step is automatic.** Estimates on previous states that a run did not record are computed from its saved answers the first time a script needs them.
 
 ## Future work (in the repository, not in the results)
 

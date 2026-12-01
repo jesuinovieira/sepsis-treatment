@@ -1,4 +1,4 @@
-# Q2 in short: can we trust a policy's score when it comes from the logs alone?
+# Estimator analysis (Q2): can we trust a policy's score when it comes from the logs alone?
 
 ## The question
 
@@ -130,11 +130,8 @@ The same run with a clinician that takes 0%, 20% or 40% random actions. Its own 
 - **A warning sign that needs no ground truth (the echo).** It is positive on all 20 seeds for every policy trained on overlapping states and negative for every other, MPC included. The margin is small at 1 h and 2 h, and it is untested outside the simulator.
 - **The window learners that choose a change of the vasopressor rate** leave the pressure low for 21 to 24 hours. Part of it is the coding: a change is turned back into a dose as its median number of steps, which loses a third of the clinician's dose on 4 h windows and a tenth on 1 h windows (one seed, `scripts/sim/q2_checks/change_copy.py`). On 1 h windows the learner still gives too little, and why is not tested.
 - **The reward.** Every learner trains on the hidden damage added at each step, which real data does not have.
-- **Why some estimates move.** The checks of which stays carry the WIS weight and why FQE is optimistic were made before the learners were tuned and were not redone.
+- **Why some estimates move.** Which stays carry the WIS weight was checked before the learners were tuned and not redone (`scripts/sim/q2_checks/weights.py`). The checks of why FQE is optimistic, made on the same runs, are in the git history only.
 
 ## Redraw the figures
 
-- **Poster figures** (three, in `outputs/sim/figures/poster/`): `uv run python scripts/sim/08_poster_figures.py`
-- **Analysis figures** (2 to 9 and 11 to 14, in `outputs/sim/figures/analysis/`): `uv run python scripts/sim/04_analysis_figures.py`
-- **Inputs.** Both read run folders under `outputs/sim/runs/`. The `inputs` of each figure config (`configs/sim/poster_figures.yaml`, `ope_figures.yaml`, `event_figures.yaml`) list the run sets and the `01_run.py` arguments that make each; a script stops on a missing set and prints its command.
-- **One step is automatic.** Estimates on previous states that a run did not record are computed from its saved answers the first time a script needs them.
+- Commands and inputs: `README.md` ("Reproduce the results") and `docs/walkthrough.md`.
