@@ -31,11 +31,12 @@ uv run pytest
 
 ## Layout
 
-- `sepsis/sim/`: patient model, charting, clinician, binning.
-- `sepsis/policies/`: FQI, CQL, behaviour cloning, the clinician on a window grid.
-- `sepsis/dynamics/`: learned patient models (`tfm.py`).
-- `sepsis/evaluation/`: harness, true value, results.
-- `sepsis/data/`, `sepsis/mdp/`: MIMIC-IV pipeline (on hold).
+- `sepsis/sim/`: patient model, charting, clinician; tables per window (`binning.py`) and per clinician decision (`events.py`).
+- `sepsis/policies/`: FQI, CQL, behaviour cloning, the clinician on a window grid, per-decision policies; `mpc/` plans with a model.
+- `sepsis/dynamics/`: patient models for MPC: fitted to the chart (`patient.py`), learned from the logs (`tfm.py`).
+- `sepsis/evaluation/`: harness, true value, off-policy estimates, results, figures.
+- `sepsis/data/`: MIMIC-IV database, cohort and facts, for the grounding.
+- `sepsis/mdp/`: MIMIC-IV tables for learning (on hold).
 - `scripts/sim/`, `scripts/mimic/`: numbered entry points.
 - `configs/`: YAML (`sim/`, `data/`, `variants/`).
 - `outputs/`, `data/`: gitignored.
@@ -43,6 +44,8 @@ uv run pytest
 ## Docs
 
 - `CLAUDE.md`: rules for humans and coding assistants.
+- `docs/walkthrough.md`: every step from data to figures, one card per method. Start here.
+- `docs/project_instructions.md`: the course's project brief, hand-in list and checklists.
 - `docs/simulator.md`: the simulator, the harness, practices.
 - `docs/mimic.md`: MIMIC-IV data and pipeline.
 - `docs/decisions.md`: dated decisions.
