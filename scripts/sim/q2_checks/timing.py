@@ -19,18 +19,13 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import yaml
 
+from sepsis import paths
 from sepsis.evaluation import harness, ope
-
-sys.path.insert(0, str(Path(__file__).parent))
-from dr import fqe_fit  # noqa: E402
-
-from sepsis import paths  # noqa: E402
 
 OUT = paths.OUTPUTS_ROOT / "sim" / "q2_checks"  # the CSVs, next to the runs
 OUT.mkdir(parents=True, exist_ok=True)
@@ -84,7 +79,7 @@ def main() -> None:
             if h == 4 and i < n_a:
                 diff = tp.pi != to.pi
                 for label, t in (("previous", tp), ("overlapping", to)):
-                    _, reg = fqe_fit(t, seed)
+                    _, _, reg = ope.fqe_fit(t, seed)
                     q_prev = reg.predict(ope._inputs(t.S, tp.pi, t.coder))
                     q_over = reg.predict(ope._inputs(t.S, to.pi, t.coder))
                     q_all = np.column_stack([

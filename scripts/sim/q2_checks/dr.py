@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from sepsis import paths  # noqa: E402
+from sepsis import paths
 from sepsis.evaluation import harness, ope
 
 OUT = paths.OUTPUTS_ROOT / "sim" / "q2_checks"  # the CSVs, next to the runs
@@ -43,28 +43,6 @@ POLICIES = {  # label -> (policy, run column of its FQE on previous states)
     "BC 4h": ("BC 4 h bins, align=before", "fqe"),
     "clinician copy 4h": ("BC 4 h bins, align=before, sampled", "fqe"),
 }
-
-
-def fqe_fit(t: ope.Table, seed: int):
-    """`ope.fqe`, returning the last regression as well."""
-    r = np.where(t.done, t.mortality[t.patient], 0.0)
-    horizon = int(t.done.size / max(t.done.sum(), 1))
-    X = ope._inputs(t.S, t.A, t.coder)
-    first = np.zeros(t.patient.size, bool)
-    first[: t.n] = True
-    P = None if t.P is None else t.P[first]
-    target, value, sweeps, reg = r.copy(), np.nan, 0, None
-    while sweeps < ope.FQE_MAX_SWEEPS * horizon:
-        reg = ope.FQE_MODELS["trees"](seed + sweeps).fit(X, target)
-        target = r + np.where(
-            t.done, 0.0, ope._q_policy(reg, t.S2, t.pi2, t.P2, t.coder)
-        )
-        before = value
-        value = float(ope._q_policy(reg, t.S[first], t.pi[first], P, t.coder).mean())
-        sweeps += 1
-        if sweeps >= horizon and abs(value - before) < ope.FQE_TOL:
-            break
-    return value, reg
 
 
 def wdr(t: ope.Table, reg, P_b: np.ndarray, soften: float = 0.99) -> float:
@@ -101,7 +79,7 @@ def main() -> None:
             t = ope.load_answers(folder, data, pol, "before")
             if P_b is None:
                 P_b = ope.behaviour_prob(t.S, t.A, t.patient, t.coder.n_actions, seed)
-            value, reg = fqe_fit(t, seed)
+            value, _, reg = ope.fqe_fit(t, seed)
             soft = by[pol].get("wis_soft") if col == "fqe" else None
             rows.append(
                 {
