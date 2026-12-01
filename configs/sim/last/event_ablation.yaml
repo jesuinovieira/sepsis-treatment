@@ -1,0 +1,51 @@
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds:
+- 0
+plugins:
+- sepsis.evaluation.ope
+- sepsis.evaluation.ope_event
+- sepsis.policies.change
+policies:
+- policy: clinician
+  name: clinician (as logged)
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.1
+  leaf: 5
+  name: FQI 1 h bins, align=before
+- policy: fqi_change
+  hours: 1
+  name: FQI 1 h bins, vasopressor as a change
+- policy: fqi
+  hours: 4
+  align: before
+  support: 0.5
+  leaf: 5
+  name: FQI 4 h bins, align=before
+- policy: fqi_change
+  hours: 4
+  name: FQI 4 h bins, vasopressor as a change
+- policy: fqi_event
+  action: level
+  extra: false
+  name: FQI, event clock, vasopressor as a level, window features
+- policy: fqi_event
+  extra: false
+  name: FQI, event clock, window features
+- policy: fqi_event
+  name: FQI, event clock
+estimators:
+- estimator: logged
+- estimator: wis
+  soften: 0.99
+- estimator: fqe
+- estimator: wis_event
+  soften: 0.99
+- estimator: fqe_event

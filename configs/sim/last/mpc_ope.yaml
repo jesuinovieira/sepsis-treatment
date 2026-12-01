@@ -1,0 +1,63 @@
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds:
+- 0
+plugins:
+- sepsis.policies.mpc
+- sepsis.policies.mpc.tfm
+- sepsis.evaluation.ope
+- sepsis.evaluation.ope_replay
+policies:
+- policy: clinician
+  name: clinician (as logged)
+- policy: mpc_oracle
+  hours: 1
+  steps: 300
+  lr: 0.3
+  sweeps: 3
+  name: mpc oracle, hours=1
+- policy: mpc_fit
+  hours: 1
+  steps: 300
+  lr: 0.3
+  sweeps: 3
+  fit_steps: 60
+  fit_lr: 0.05
+  name: mpc fit, hours=1
+- policy: mpc_tfm
+  state: chart
+  support: true
+  steps: 300
+  lr: 0.3
+  sweeps: 3
+  width: 256
+  model_lr: 0.001
+  name: mpc tfm, state=chart, support=True
+estimators:
+- estimator: logged
+- estimator: wis
+- estimator: wis
+  align: before
+- estimator: wis
+  recipe: smooth
+- estimator: wis
+  cross_fit: false
+- estimator: wis
+  soften: 0.99
+- estimator: wis
+  soften: 0.99
+  cross_fit: false
+- estimator: wis
+  soften: 0.9
+- estimator: wis
+  soften: 0.7
+- estimator: fqe
+- estimator: fqe
+  align: before
+- estimator: fqe
+  model: knn

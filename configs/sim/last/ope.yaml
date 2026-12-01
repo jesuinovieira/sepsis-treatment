@@ -1,0 +1,106 @@
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds:
+- 0
+plugins:
+- sepsis.evaluation.ope
+policies:
+- policy: clinician
+  name: clinician (as logged)
+- policy: fqi
+  hours: 4
+  align: same
+  support: 0.5
+  leaf: 5
+  name: FQI 4 h bins, align=same
+- policy: fqi
+  hours: 4
+  align: before
+  support: 0.5
+  leaf: 5
+  name: FQI 4 h bins, align=before
+- policy: fqi
+  hours: 2
+  align: same
+  support: 0.3
+  leaf: 5
+  name: FQI 2 h bins, align=same
+- policy: fqi
+  hours: 2
+  align: before
+  support: 0.3
+  leaf: 5
+  name: FQI 2 h bins, align=before
+- policy: fqi
+  hours: 1
+  align: same
+  support: 0.1
+  leaf: 5
+  name: FQI 1 h bins, align=same
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.1
+  leaf: 5
+  name: FQI 1 h bins, align=before
+- policy: fqi
+  hours: 4
+  align: before
+  support: null
+  leaf: 5
+  name: FQI 4 h bins, align=before, no support constraint
+- policy: bc
+  hours: 4
+  align: before
+  name: BC 4 h bins, align=before
+- policy: bc
+  hours: 4
+  align: before
+  sample: true
+  name: BC 4 h bins, align=before, sampled
+- policy: cql
+  hours: 4
+  align: before
+  alpha: 0.3
+  steps: 10000
+  lr: 0.0003
+  hidden: 128
+  name: CQL 4 h bins, align=before
+- policy: bc
+  hours: 2
+  align: before
+  sample: true
+  name: BC 2 h bins, align=before, sampled
+- policy: bc
+  hours: 1
+  align: before
+  sample: true
+  name: BC 1 h bins, align=before, sampled
+estimators:
+- estimator: logged
+- estimator: wis
+- estimator: wis
+  align: before
+- estimator: wis
+  recipe: smooth
+- estimator: wis
+  cross_fit: false
+- estimator: wis
+  soften: 0.99
+- estimator: wis
+  soften: 0.99
+  cross_fit: false
+- estimator: wis
+  soften: 0.9
+- estimator: wis
+  soften: 0.7
+- estimator: fqe
+- estimator: fqe
+  align: before
+- estimator: fqe
+  model: knn

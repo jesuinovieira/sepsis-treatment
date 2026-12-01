@@ -1,0 +1,54 @@
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds:
+- 0
+plugins:
+- sepsis.evaluation.ope
+- sepsis.evaluation.ope_event
+policies:
+- policy: clinician
+  name: clinician (as logged)
+- policy: bc
+  hours: 4
+  align: before
+  sample: true
+  name: BC 4 h bins, align=before, sampled
+- policy: bc_event
+  sample: true
+  name: clinician copy, event clock
+- policy: bc_event
+  sample: true
+  extra: false
+  name: clinician copy, event clock, window features
+- policy: bc_event
+  name: BC, event clock
+- policy: fqi
+  hours: 4
+  align: before
+  support: 0.5
+  leaf: 5
+  name: FQI 4 h bins, align=before
+- policy: fqi_event
+  name: FQI, event clock
+- policy: fqi_event
+  support: null
+  name: FQI, event clock, no support constraint
+estimators:
+- estimator: logged
+- estimator: wis
+  soften: 0.99
+- estimator: fqe
+- estimator: wis_event
+- estimator: wis_event
+  behaviour: exact
+- estimator: wis_event
+  soften: 0.99
+- estimator: wis_event
+  behaviour: exact
+  soften: 0.99
+- estimator: fqe_event

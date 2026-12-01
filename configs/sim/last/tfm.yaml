@@ -1,0 +1,74 @@
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds:
+- 0
+plugins:
+- sepsis.policies.mpc
+- sepsis.policies.mpc.tfm
+policies:
+- policy: mpc_tfm
+  state: chart
+  support: true
+  hours: 1
+  steps: 300
+  lr: 0.3
+  sweeps: 3
+  width: 256
+  model_lr: 0.001
+  name: mpc tfm, state=chart, support=True, hours=1
+- policy: mpc_tfm
+  state: chart
+  support: true
+  hours: 2
+  steps: 300
+  lr: 0.3
+  sweeps: 3
+  width: 256
+  model_lr: 0.001
+  name: mpc tfm, state=chart, support=True, hours=2
+- policy: mpc_tfm
+  state: chart
+  support: true
+  hours: 4
+  steps: 300
+  lr: 0.3
+  sweeps: 3
+  width: 256
+  model_lr: 0.001
+  name: mpc tfm, state=chart, support=True, hours=4
+- policy: mpc_tfm
+  state: full
+  support: true
+  hours: 1
+  steps: 300
+  lr: 0.3
+  sweeps: 3
+  width: 128
+  model_lr: 0.003
+  name: mpc tfm, state=full, support=True, hours=1
+- policy: mpc_tfm
+  state: full
+  support: true
+  hours: 2
+  steps: 300
+  lr: 0.3
+  sweeps: 3
+  width: 128
+  model_lr: 0.003
+  name: mpc tfm, state=full, support=True, hours=2
+- policy: mpc_tfm
+  state: full
+  support: true
+  hours: 4
+  steps: 300
+  lr: 0.3
+  sweeps: 3
+  width: 128
+  model_lr: 0.003
+  name: mpc tfm, state=full, support=True, hours=4
+estimators: []

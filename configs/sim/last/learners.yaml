@@ -1,0 +1,82 @@
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds:
+- 0
+plugins: []
+policies:
+- policy: no_treatment
+  name: no treatment
+- policy: clinician
+  name: clinician (as logged)
+- policy: clinician
+  eps: 0.0
+  name: clinician (no random actions)
+- policy: clinician
+  eps: 0.4
+  name: clinician (40% random actions)
+- policy: clinician_window
+  hours: null
+  name: clinician every reading
+- policy: clinician_window
+  hours: 1
+  name: clinician every 1 h
+- policy: clinician_window
+  hours: 2
+  name: clinician every 2 h
+- policy: clinician_window
+  hours: 4
+  name: clinician every 4 h
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.1
+  leaf: 5
+  name: FQI 1 h bins, align=before
+- policy: fqi
+  hours: 2
+  align: before
+  support: 0.3
+  leaf: 5
+  name: FQI 2 h bins, align=before
+- policy: fqi
+  hours: 4
+  align: before
+  support: 0.5
+  leaf: 5
+  name: FQI 4 h bins, align=before
+- policy: fqi
+  hours: 4
+  align: same
+  support: 0.5
+  leaf: 5
+  name: FQI 4 h bins, align=same
+- policy: cql
+  hours: 1
+  align: before
+  alpha: 0.1
+  steps: 50000
+  lr: 0.0003
+  hidden: 128
+  name: CQL 1 h bins, align=before
+- policy: cql
+  hours: 2
+  align: before
+  alpha: 3
+  steps: 50000
+  lr: 0.0003
+  hidden: 128
+  name: CQL 2 h bins, align=before
+- policy: cql
+  hours: 4
+  align: before
+  alpha: 0.3
+  steps: 10000
+  lr: 0.0003
+  hidden: 128
+  name: CQL 4 h bins, align=before
+estimators: []
