@@ -48,7 +48,8 @@ def _oracle(
         )
     else:
         key = (id(data.test), steps, lr, sweeps)
-        if key not in _HOURLY:  # the finer oracle starts from the same hourly plan
+        reused = key in _HOURLY
+        if not reused:  # the finer oracle starts from the same hourly plan
             logits = jnp.zeros((n, hourly.decisions, len(hourly.menu)))
             _HOURLY[key] = search.plan(
                 hourly,
@@ -60,7 +61,10 @@ def _oracle(
                 range(hourly.decisions),
                 sweeps,
             )
+            _HOURLY[key][1]["plan_seconds"] = time.time() - t0
         actions, info = _HOURLY[key][0], dict(_HOURLY[key][1])
+        if not reused:
+            info.pop("plan_seconds")  # already in this call's own time
     if st.every < hourly.every:
         assert hourly.every % st.every == 0, "the clock must divide the hour"
         actions = jnp.asarray(
@@ -83,5 +87,7 @@ def _oracle(
         "plan_hourly": info.get("hourly", info["polished"]),
         "plan_damage": info["polished"],  # should equal the simulated damage
         "fit_seconds": time.time() - t0,
+        # All planning this policy needed, the reused hourly plan included
+        "plan_seconds": time.time() - t0 + info.get("plan_seconds", 0.0),
     }
     return controller

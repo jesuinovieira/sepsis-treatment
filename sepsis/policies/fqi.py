@@ -25,6 +25,8 @@ def fit(
     iterations: int | None = None,
     seed: int = 0,
     verbose: bool = False,
+    trees: int = 40,
+    leaf: int = 10,
 ) -> Policy:
     """Run fitted Q iteration on a table from `binning.transitions`.
 
@@ -58,7 +60,7 @@ def fit(
     target, reg = data["R"].copy(), None
     for it in range(iterations):
         reg = ExtraTreesRegressor(
-            n_estimators=40, min_samples_leaf=10, n_jobs=-1, random_state=seed + it
+            n_estimators=trees, min_samples_leaf=leaf, n_jobs=-1, random_state=seed + it
         ).fit(X, target)
         q_next = _q_all(reg, data["S2"], coder, allowed, behaviour, support).max(axis=1)
         target = data["R"] + gamma * np.where(data["done"], 0.0, q_next)

@@ -4,7 +4,7 @@ by name, results loaded into one table."""
 import numpy as np
 import pytest
 
-from sepsis.evaluation import harness, results
+from sepsis.evaluation import compute, harness, results
 
 DATA = {
     "train": 30,
@@ -64,6 +64,13 @@ def test_run_with_a_plugin_writes_one_row_per_seed_and_policy(tmp_path):
     assert (df.loc[df["kind"] == "fixed_vasopressor", "note"] == "example plugin").all()
     diff = results.paired(df, "clinician")
     assert list(diff["seeds"]) == [2, 2]
+    # compute: every row says what it ran on and how its acting time splits
+    assert (df["device"] == "cpu").all() and df["cpu_model"].notna().all()
+    assert (df["act_calls"] > 0).all()
+    assert (df["act_first_seconds"] <= df["act_seconds"]).all()
+    tab = compute.table(compute.load([out]))
+    assert set(tab["policy"]) == set(df["policy"])
+    assert (tab["decide_ms_per_patient_hour"] >= 0).all()
 
 
 def test_an_unknown_policy_fails_before_running(tmp_path):

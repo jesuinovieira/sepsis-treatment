@@ -31,6 +31,8 @@ def fit(
     steps: int = 20_000,
     gamma_per_hour: float = 1.0,
     seed: int = 0,
+    lr: float = LR,
+    hidden: int = HIDDEN,
 ) -> Policy:
     """Train CQL on the table; return the greedy `choose(features) -> (fluid_l, vaso_rate)`.
 
@@ -60,16 +62,16 @@ def fit(
 
     def net() -> torch.nn.Sequential:
         return torch.nn.Sequential(
-            torch.nn.Linear(S.shape[1], HIDDEN),
+            torch.nn.Linear(S.shape[1], hidden),
             torch.nn.ReLU(),
-            torch.nn.Linear(HIDDEN, HIDDEN),
+            torch.nn.Linear(hidden, hidden),
             torch.nn.ReLU(),
-            torch.nn.Linear(HIDDEN, coder.n_actions),
+            torch.nn.Linear(hidden, coder.n_actions),
         )
 
     q, q_target = net(), net()
     q_target.load_state_dict(q.state_dict())
-    opt = torch.optim.Adam(q.parameters(), lr=LR)
+    opt = torch.optim.Adam(q.parameters(), lr=lr)
     for step in range(steps):
         idx = torch.randint(0, len(a), (BATCH,))
         qs = q(s[idx])

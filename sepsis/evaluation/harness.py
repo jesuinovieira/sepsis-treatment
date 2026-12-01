@@ -26,6 +26,7 @@ value. `sepsis.evaluation.results` loads every run into one table.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib
 import inspect
@@ -42,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 import cloudpickle
+import jax
 import numpy as np
 import yaml
 
@@ -230,14 +232,23 @@ def _fqi(
     align: str = "same",
     support: float | None = 0.3,
     gamma_per_hour: float = 1.0,
+    trees: int = 40,
+    leaf: int = 10,
 ) -> sim.Controller:
-    """Fitted Q iteration on the training logs binned into `hours` windows."""
+    """Fitted Q iteration on the training logs binned into `hours` windows; `trees`
+    and `leaf` set the extra-trees regression of each sweep."""
     window = int(round(hours / model.TICK))
     coder = binning.ActionCoder.fit(data.logs, window)
     table = binning.transitions(data.logs, window, align, coder)
     t0 = time.time()
     choose = fqi.fit(
-        table, coder, support=support, gamma_per_hour=gamma_per_hour, seed=seed
+        table,
+        coder,
+        support=support,
+        gamma_per_hour=gamma_per_hour,
+        seed=seed,
+        trees=trees,
+        leaf=leaf,
     )
     controller = sim.GridPolicy(choose, window)
     controller.info = {"fit_seconds": time.time() - t0}  # ty: ignore[unresolved-attribute]
@@ -254,6 +265,8 @@ def _cql(
     alpha: float = 1.0,
     steps: int = 20_000,
     gamma_per_hour: float = 1.0,
+    lr: float = 3e-4,
+    hidden: int = 128,
 ) -> sim.Controller:
     """Conservative Q-learning on the training logs binned into `hours` windows."""
     from sepsis.policies import cql  # torch is an optional extra: import it only here
@@ -261,7 +274,14 @@ def _cql(
     window, coder, table = _window_table(data, hours, align)
     t0 = time.time()
     choose = cql.fit(
-        table, coder, alpha, steps, gamma_per_hour=gamma_per_hour, seed=seed
+        table,
+        coder,
+        alpha,
+        steps,
+        gamma_per_hour=gamma_per_hour,
+        seed=seed,
+        lr=lr,
+        hidden=hidden,
     )
     controller = sim.GridPolicy(choose, window)
     controller.info = choose.info | {"fit_seconds": time.time() - t0}  # ty: ignore[unresolved-attribute]
@@ -334,9 +354,13 @@ def label(entry: dict[str, Any]) -> str:
         } | params
         text = f"FQI {p['hours']:g} h bins, align={p['align']}"
         text += "" if p["support"] else ", no support constraint"
-        return text + (
+        if p["support"] and p["support"] != 0.3:
+            text += f", support={p['support']}"
+        text += (
             "" if p["gamma_per_hour"] == 1.0 else f", gamma {p['gamma_per_hour']:g}/h"
         )
+        usual = ("hours", "align", "support", "gamma_per_hour")
+        return text + "".join(f", {k}={v}" for k, v in p.items() if k not in usual)
     return entry["policy"].replace("_", " ") + "".join(
         f", {k}={v}" for k, v in params.items()
     )
@@ -391,6 +415,7 @@ def run(
         "seeds": cfg["seeds"],
         "host": platform.node(),
         "cpus": CPUS,
+        **hardware(),
         "slurm_job": os.environ.get("SLURM_JOB_ID"),
         "started": started.isoformat(timespec="seconds"),
     }
@@ -423,7 +448,8 @@ def run_seed(
     the compute: training (`train_seconds`, `train_cpu_seconds`, on `train_cpus`; from
     the first run when the policy was loaded from the cache, `policy_cached`), and
     acting on the test patients (`act_seconds`, `act_cpu_seconds`: time spent deciding,
-    not simulating), on `cpus`.
+    not simulating; `act_first_seconds`, the first call alone, which holds most JIT
+    compiling; `act_calls`), on `cpus` and the `hardware()` it ran on.
     """
     data = load_data(seed, cfg["data"])
     rows = []
@@ -447,7 +473,7 @@ def run_seed(
         }
         row |= true_value.summarise(log, data.test)
         row |= getattr(controller, "info", {})
-        row |= train | acting | {"cpus": CPUS}
+        row |= train | acting | {"cpus": CPUS} | hardware()
         for est in cfg.get("estimators", []):
             est_params = {k: v for k, v in est.items() if k != "estimator"}
             row |= ESTIMATORS[est["estimator"]](controller, data, seed, **est_params)
@@ -538,8 +564,9 @@ def _build(
 
 
 def _time_act(controller: sim.Controller) -> dict[str, float]:
-    """Wrap the controller's `act` to add up the time it spends deciding."""
-    spent = {"act_seconds": 0.0, "act_cpu_seconds": 0.0}
+    """Wrap the controller's `act` to add up the time it spends deciding. The first
+    call is also kept alone (`act_first_seconds`): it holds most JIT compiling."""
+    spent = {"act_seconds": 0.0, "act_cpu_seconds": 0.0, "act_calls": 0}
     act = controller.act
 
     def timed(*args: Any, **kwargs: Any) -> Any:
@@ -547,11 +574,30 @@ def _time_act(controller: sim.Controller) -> dict[str, float]:
         try:
             return act(*args, **kwargs)
         finally:
-            spent["act_seconds"] += time.perf_counter() - wall
+            took = time.perf_counter() - wall
+            if not spent["act_calls"]:
+                spent["act_first_seconds"] = took
+            spent["act_seconds"] += took
             spent["act_cpu_seconds"] += _cpu_seconds() - cpu
+            spent["act_calls"] += 1
 
     controller.act = timed  # ty: ignore[invalid-assignment]
     return spent
+
+
+@functools.cache
+def hardware() -> dict[str, str]:
+    """What this process computes on: the CPU model and JAX's device (a GPU model, or
+    `cpu`), so timings from different nodes are not compared blindly."""
+    cpu_model = platform.processor() or platform.machine()
+    try:
+        with open("/proc/cpuinfo") as f:
+            cpu_model = next(
+                line.split(":", 1)[1].strip() for line in f if "model name" in line
+            )
+    except (OSError, StopIteration):
+        pass
+    return {"cpu_model": cpu_model, "device": jax.devices()[0].device_kind}
 
 
 def _cpu_seconds() -> float:

@@ -320,9 +320,17 @@ class Learned:
     curves: dict[str, dict[str, list[float]]]  # per network: train and val per epoch
 
 
-def learn(data: SeedData, state: str, seed: int, epochs: int = 300) -> Learned:
-    """Fit TFM and the damage heads to the training logs, 10% of patients held out
-    for early stopping."""
+def learn(
+    data: SeedData,
+    state: str,
+    seed: int,
+    epochs: int = 300,
+    width: int = 256,
+    model_lr: float = 1e-3,
+) -> Learned:
+    """Fit TFM (`width` units per layer, Adam at `model_lr`) and the damage heads to
+    the training logs, 10% of patients held out for early stopping."""
+    started = time.time()
     ticks = int(round(data.cfg["episode_hours"] / TICK))
     tr = trajectories(data.logs, data.train if state == "full" else None, ticks)
     norm = Norm.of(tr)
@@ -344,13 +352,14 @@ def learn(data: SeedData, state: str, seed: int, epochs: int = 300) -> Learned:
     )
     dim, cond_dim = train["x0"].shape[1], train["cond"].shape[1]
     torch.manual_seed(seed)
-    flow = tfm.TFM(dim, cond_dim, memory=MEMORY, width=256, uncertainty=False).to(dev)
+    flow = tfm.TFM(dim, cond_dim, memory=MEMORY, width=width, uncertainty=False).to(dev)
     keys = ("x0", "x1", "t0", "t1", "cond", "mem")
     flow_curves = tfm.fit(
         flow,
         {k: train[k] for k in keys},
         {k: val[k] for k in keys},
         epochs=epochs,
+        lr=model_lr,
         patience=20,
         seed=seed,
     )
@@ -363,6 +372,7 @@ def learn(data: SeedData, state: str, seed: int, epochs: int = 300) -> Learned:
         x1 = flow.step(val["t0"], val["t1"], val["x0"], val["cond"], val["mem"])
         rmse = ((x1 - val["x1"]) ** 2).mean(0).sqrt().cpu().numpy() * norm.x_std
     info = {f"tfm_rmse_{i}": float(e) for i, e in enumerate(rmse)} | head_r2
+    info["tfm_train_seconds"] = time.time() - started  # reused models report it too
     return Learned(flow, heads, norm, info, {"flow": flow_curves} | curves)
 
 
@@ -530,15 +540,24 @@ def _tfm(
     sweeps: int = 3,
     epochs: int = 300,
     support: bool = False,
+    width: int = 256,
+    model_lr: float = 1e-3,
 ) -> sim.Controller:
     """MPC through TFM fitted to the training logs, on the chart or the full state.
     With `support`, plans pay for giving more fluid by any hour than 99% of the logged
-    patients had (the model knows nothing beyond that)."""
+    patients had (the model knows nothing beyond that). `width` and `model_lr` set
+    TFM's network and training; `lr`, `steps` and `sweeps` set the planner."""
     assert state in ("chart", "full") and optimizer in ("grad", "cem")
     t0 = time.time()
-    key = (id(data.logs), seed, state, epochs)
+    key = (id(data.logs), seed, state, epochs, width, model_lr)
     if key not in _LEARNED:  # the CEM check plans with the same model as gradients
-        _LEARNED[key] = learn(data, state, seed, epochs)
+        # Default settings call `learn` as before, so code that replaces it still works
+        tuned = (
+            {}
+            if (width, model_lr) == (256, 1e-3)
+            else {"width": width, "model_lr": model_lr}
+        )
+        _LEARNED[key] = learn(data, state, seed, epochs, **tuned)
     learned = _LEARNED[key]
     st = Setup.of(data, hours)
     cap = None
