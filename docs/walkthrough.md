@@ -107,7 +107,9 @@
   - Estimates a run did not record, from its saved answers: `sepsis/evaluation/rescore.py`.
 - **Reference points.** No treatment and MPC on the true model are scored next to the policies; the oracle's planned damage equals its simulated damage.
 - **Tests** (`tests/`, `uv run pytest`). Fluid is conserved; rewards add up to the damage that sets mortality; every policy sees the same reading errors; a plan's predicted cost matches the simulation.
-- **Tuning.** Settings are tuned on seeds 100 to 102, never on the reported seeds 0 to 19 (`configs/sim/tune/make.py`).
+- **Tuning.** Settings are tuned on seeds 100 to 102, never on the reported seeds 0 to 19.
+  - The sweeps: `configs/sim/tune/`, one config per job, written by `make.py`. `data.yaml` is run first: it simulates the tuning seeds' data.
+  - The chosen settings: `configs/sim/last/`, which the reported runs use.
 - **Frozen simulator.** Tag `sim-v1`; every run records the simulator's hash, and a changed simulator starts a new data cache.
 - **One-off checks.** `scripts/sim/q2_checks/`: who carries the WIS weight (`weights.py`), whether the change coding loses dose (`change_copy.py`).
 
