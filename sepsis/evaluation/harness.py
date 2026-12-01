@@ -418,7 +418,8 @@ def run_seed(
     """One row per policy of `cfg` on `seed`: its settings, its true outcome, any estimates.
 
     Each controller is stamped with its `name` and the run folder (`run_dir`), so an
-    estimator can save what it asked the policy next to the results. Each row records
+    estimator can save what it asked the policy next to the results, and with its
+    config `entry`, so an estimator can build the policy again. Each row records
     the compute: training (`train_seconds`, `train_cpu_seconds`, on `train_cpus`; from
     the first run when the policy was loaded from the cache, `policy_cached`), and
     acting on the test patients (`act_seconds`, `act_cpu_seconds`: time spent deciding,
@@ -432,6 +433,7 @@ def run_seed(
         controller, train = _build(entry, data, seed)
         controller.name = name  # ty: ignore[unresolved-attribute]
         controller.run_dir = out  # ty: ignore[unresolved-attribute]
+        controller.entry = entry  # ty: ignore[unresolved-attribute]
         acting = _time_act(controller)
         log = sim.simulate(
             data.test, controller, seed=STREAMS["score"] + seed, **data.horizon
