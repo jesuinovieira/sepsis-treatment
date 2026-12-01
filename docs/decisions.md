@@ -27,9 +27,11 @@
 
 ## Evaluation
 
+- 2026-12-01: Q2 figures are drawn from the last run (learners tuned on seeds 100-102); the ablation's level-coded window cells come from the runs before tuning, so every cell keeps one recipe. (RC)
+- 2026-12-01: Q2 on the MPC policies: each is replayed on the held-out logs at every hourly decision and scored on previous states with the same WIS and FQE. (RC)
 - 2026-12-01: ablation of the event-clock learner: FQI on windows and on the event clock, each with the vasopressor action as a level and as a change (M3), then with the four chart features. (RC)
 - 2026-11-28: Q2 on the event clock: one row per clinician decision (each pressure reading), where the clinician's exact probabilities apply; a clinician copy and FQI decide at every reading, which is also Q1's optional step. (RC)
-- 2026-11-28: Q2 repeated with the clinician acting at random 10% and 40% of the time, next to 20%. (RC)
+- 2026-11-28: Q2 repeated with the clinician acting at random 0% and 40% of the time, next to 20%. (RC)
 - 2026-11-28: Q2 headline: WIS softened to 0.99 with the cross-fitted classifier, replacing strict WIS; FQE with trees. (RC)
 - 2026-11-28: Q2 adds the echo, a warning sign of wrong timing that needs no ground truth. (RC)
 - 2026-11-23: FQE runs to convergence; earlier FQE numbers are superseded. (RC)

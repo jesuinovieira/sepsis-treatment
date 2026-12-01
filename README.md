@@ -46,3 +46,4 @@ uv run pytest
 - `docs/simulator.md`: the simulator, the harness, practices.
 - `docs/mimic.md`: MIMIC-IV data and pipeline.
 - `docs/decisions.md`: dated decisions.
+- `docs/q2.md`: Q2 in short, the off-policy estimates against the truth.
