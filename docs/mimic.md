@@ -3,7 +3,8 @@
 ## Status
 
 - On hold since 2026-11-17: no training on MIMIC-IV.
-- Used only to compare real care with the simulator: `scripts/mimic/05_practice_stats.py`.
+- Used only to compare real care with the simulator: `scripts/mimic/05_practice_stats.py`, which reads the outputs of scripts 01 to 03.
+- Future work, used by no result: `scripts/mimic/04_build_variant.py`, `sepsis/mdp/`, `configs/variants/`.
 - Access rules: `CLAUDE.md`. Demo on laptops; full data on the Mila cluster only.
 
 ## The data
@@ -42,7 +43,7 @@ uv run python scripts/mimic/00_download_demo.py  --data demo
 uv run python scripts/mimic/01_build_db.py       --data demo   # DuckDB + mimic-code
 uv run python scripts/mimic/02_extract_cohort.py --data demo   # cohort.parquet
 uv run python scripts/mimic/03_build_facts.py    --data demo   # readings, intervals
-uv run python scripts/mimic/04_build_variant.py  --data demo --variant default
+uv run python scripts/mimic/04_build_variant.py  --data demo --variant default   # future work
 uv run python scripts/mimic/05_practice_stats.py --data demo   # after --data sim
 ```
 

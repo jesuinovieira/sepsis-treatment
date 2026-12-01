@@ -16,7 +16,7 @@
 
 ## Learning problem
 
-- 2026-11-19 open (M3): code the vasopressor action as a change (down, hold, small up, big up), not a level. (JV)
+- 2026-11-19 (M3), closed 2026-12-01: code the vasopressor action as a change (down, hold, small up, big up), not a level. Tested in the ablation, not adopted for the window learners; future work. (JV)
 - 2026-11-16: reward = minus the damage added in each window, undiscounted. (JV)
 - 2026-11-14: fluid action = litres started in the window, given as 0.5 L boluses. (JV)
 
