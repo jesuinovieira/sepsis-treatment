@@ -1,7 +1,7 @@
 # Decisions
 
 - Major project and design decisions only: one short line each, newest first.
-- Results live in the run folders and on the site. Older, longer entries: `git log -p docs/decisions.md`.
+- Results live in the run folders and in `docs/analysis.md`. Older, longer entries: `git log -p docs/decisions.md`.
 
 ## Project
 

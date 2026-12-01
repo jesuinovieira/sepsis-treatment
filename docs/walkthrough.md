@@ -131,7 +131,6 @@
 | `scripts/mimic/05_practice_stats.py` | real care against the simulator (step 1) |
 | `scripts/sim/01_run.py` | run a config: data, training, true score, estimates |
 | `scripts/sim/02_report.py` | summary table and standard figures of any runs |
-| `scripts/sim/03_build_explorer.py` | data for the team site's explorer page |
 | `scripts/sim/04_analysis_figures.py` | the analysis figures |
 | `scripts/sim/05_ope_rescore.py` | recompute estimates from a run's saved answers |
 | `scripts/sim/06_tfm_curves.py` | training curves of the learned model |
