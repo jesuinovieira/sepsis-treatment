@@ -1,5 +1,11 @@
 # Q2 figures: off-policy estimates against the truth, one question per figure.
-# Run: uv run python scripts/sim/04_ope_figures.py --runs "*-last-ope-eps20-*"
+# Run: uv run python scripts/sim/04_analysis_figures.py
+# The run sets the figures read, as patterns under outputs/sim/runs/, and the 01_run.py
+# arguments that make each (one run per seed, seeds 0 to 19).
+inputs:
+  "*-last-ope-eps20-*": --config configs/sim/last/ope.yaml --name last-ope-eps20
+  "*-last-ope-eps0-*": --config configs/sim/last/ope.yaml --clinician-eps 0 --name last-ope-eps0
+  "*-last-ope-eps40-*": --config configs/sim/last/ope.yaml --clinician-eps 0.4 --name last-ope-eps40
 # Columns are those of the `ope` run (configs/sim/ope.yaml); a figure skips a column a
 # run did not write.
 truth: mortality       # true mortality of the policy on the test patients
@@ -35,7 +41,7 @@ estimators:            # column -> label
 
 # Columns made from others: `by` picks, per row, which column to take.
 derived:
-  wis_soft_corrected: {by: align, same: wis_before_soft, before: wis_soft}   # wis_before_soft: 05_ope_rescore.py
+  wis_soft_corrected: {by: align, same: wis_before_soft, before: wis_soft}   # wis_before_soft: `rescore` below
   fqe_corrected: {by: align, same: fqe_before, before: fqe}
   wis_soft_corrected_ess: {by: align, same: wis_before_soft_ess, before: wis_soft_ess}
   wis_soft_corrected_agree: {by: align, same: wis_before_soft_agree, before: wis_soft_agree}
@@ -65,7 +71,7 @@ figures:
     policies: {kind: fqi, align: same}
     colour_by: hours
     compare:           # [scored on overlapping states, on previous states, panel title]
-      - [wis_soft, wis_before_soft, WIS soft 0.99]   # wis_before_soft: 05_ope_rescore.py
+      - [wis_soft, wis_before_soft, WIS soft 0.99]   # wis_before_soft: `rescore` below
       - [fqe, fqe_before, FQE trees]
     note:
       tests: what scoring a policy on overlapping states, as the AI Clinician did, does to its estimate.
@@ -100,7 +106,7 @@ figures:
     subtitle: WIS soft 0.99, best policy of each learner, 4 h windows, previous states
     layout: variants
     policies: best
-    panels: [wis_soft, wis_nocf_soft, wis_before_smooth_soft]   # last: 05_ope_rescore.py
+    panels: [wis_soft, wis_nocf_soft, wis_before_smooth_soft]   # last: `rescore` below
     ticks: ["cross-fitted\n(headline)", "single fit\n(AI Clinician)", "smooth\nclassifier"]
     note:
       tests: whether the way we estimate the clinician's probabilities changes the WIS answer.
@@ -168,10 +174,11 @@ randomness:            # figure 11: the same recipes under less and more clinici
     shows: more randomness helps FQE, not WIS. FQE's optimism shrinks from 0% to 40% (clinician copy -0.14, -0.07, -0.01; FQI -0.12, -0.11, -0.07). WIS is tight but 0.10 to 0.20 too optimistic at 0%, and at 20% and 40% it rests on 1 to 4 stays and its error spreads over 0.2 to 0.3. At 0% no learner beats the clinician (0.32) and both estimators still rate them as good or better.
     verify: why WIS at 0% is too optimistic for every policy, the clinician copy included. The randomness also moves the clinician's own mortality (0.32, 0.42, 0.57), so the levels differ in more than overlap.
 
-echo: before          # 05_ope_rescore.py also writes each policy's echo on this table (figure 9)
+echo: before          # the rescore also writes each policy's echo on this table (figure 9)
 
 rescore:               # WIS settings the run did not record, computed from its saved answers
-  # Run: uv run python scripts/sim/05_ope_rescore.py --runs "*-last-ope-eps20-*" (before the figures)
+  # The figure scripts compute it where a run has no rescore.jsonl yet; to compute it
+  # again: uv run python scripts/sim/05_ope_rescore.py --runs "*-last-ope-eps20-*"
   # Each policy is also rescored at its own alignment with the same settings, which must
   # reproduce the run's own column (`check`) exactly, or the script stops.
   - policies: {kind: fqi, align: same}   # FQI trained on overlapping states ...

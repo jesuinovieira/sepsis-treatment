@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from sepsis.evaluation import harness, poster_figures
+from sepsis.evaluation import harness, ope_figures, poster_figures, rescore
 
 
 def ran() -> set[str]:
@@ -69,3 +69,44 @@ def test_notes_can_be_left_off_the_figures():
     assert poster_figures._without_notes(cfg) == {
         "notes": False, "a": {"steps": [{"b": 2}]},
     }  # fmt: skip
+
+
+def _patterns(cfg) -> set[str]:
+    """Every run pattern a figure config names, outside its `inputs`."""
+    if isinstance(cfg, dict):
+        return set().union(*(_patterns(v) for k, v in cfg.items() if k != "inputs"))
+    if isinstance(cfg, list):
+        return set().union(*(_patterns(v) for v in cfg))
+    return {cfg} if isinstance(cfg, str) and cfg.startswith("*-") else set()
+
+
+@pytest.mark.parametrize("name", ["poster_figures", "ope_figures", "event_figures"])
+def test_inputs_list_every_run_set_a_figure_reads(name):
+    cfg = harness.load_config(name)
+    assert _patterns(cfg) <= set(cfg["inputs"])
+    for how in cfg["inputs"].values():  # the config each set is run from exists
+        assert harness.load_config(how.split()[1])["policies"]
+
+
+def test_a_missing_run_set_stops_with_its_command(tmp_path, monkeypatch):
+    monkeypatch.setattr(harness, "RUNS_DIR", tmp_path)
+    (tmp_path / "2026-01-01-here-0-abc").mkdir()
+    (tmp_path / "2026-01-01-here-0-abc" / "results.jsonl").write_text("")
+    ope_figures.require_runs({"*-here-*": "--config a --name here"})
+    with pytest.raises(FileNotFoundError, match="--config b --name gone"):
+        ope_figures.require_runs(
+            {"*-here-*": "--config a --name here", "*-gone-*": "--config b --name gone"}
+        )
+
+
+def test_rescore_leaves_a_run_that_has_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(harness, "RUNS_DIR", tmp_path)
+    done, bare = tmp_path / "2026-01-01-x-0-abc", tmp_path / "2026-01-01-x-1-abc"
+    for folder in (done, bare):
+        folder.mkdir()
+        (folder / "results.jsonl").write_text("")
+    (done / "rescore.jsonl").write_text("kept")
+    assert rescore.rescore(str(done), {"rescore": []}, missing_only=True) == 0.0
+    assert (done / "rescore.jsonl").read_text() == "kept"
+    with pytest.raises(FileNotFoundError, match="no saved answers"):  # nothing to use
+        rescore.rescore("*-x-*", {"rescore": []}, missing_only=True)

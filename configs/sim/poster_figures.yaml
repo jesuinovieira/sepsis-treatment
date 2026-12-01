@@ -1,5 +1,5 @@
 # The three poster figures, one per result set of the team story.
-# Run: uv run python scripts/sim/09_poster_figures.py
+# Run: uv run python scripts/sim/08_poster_figures.py
 # Rules that keep them one set:
 # - One default recipe per policy: 4 h windows, previous states (what is charted before
 #   the decision), support constraint kept, the last run's tuned settings. A policy is
@@ -7,7 +7,18 @@
 # - One unit: true mortality on the same 20 seeds and test patients, the clinician as
 #   the reference.
 # - One colour per kind of policy: learners, planners, and the clinician's grey.
-# The detailed figures (ope_figures.yaml, event_figures.yaml) hold the rest.
+# The analysis figures (ope_figures.yaml, event_figures.yaml) hold the rest.
+# The run sets the figures read, as patterns under outputs/sim/runs/, and the 01_run.py
+# arguments that make each (one run per seed, seeds 0 to 19).
+inputs:
+  "*-last-ope-eps20-*": --config configs/sim/last/ope.yaml --name last-ope-eps20
+  "*-last-event-ablation-*": --config configs/sim/last/event_ablation.yaml --name last-event-ablation
+  "*-last-mpc-ope-*": --config configs/sim/last/mpc_ope.yaml --name last-mpc-ope
+  "*-ope-full-*": --config ope --name ope-full      # the learners before tuning
+# Run sets whose previous-state estimates are computed first where missing
+# (the `rescore` of ope_figures.yaml): figure 3's FQI trained on overlapping states.
+rescored: ["*-last-ope-eps20-*"]
+
 truth: mortality                      # true mortality of the policy on the test patients
 clinician: clinician (as logged)      # the reference every policy is compared with
 logged: logged                        # the clinician's mortality in the held-out logs
@@ -16,7 +27,7 @@ min_seeds: 5                          # fewer seeds with a value: dots only, no 
 notes: false                          # each figure's `note` is its record here, not drawn under it
 
 # The previous-state estimate of a window policy whatever it was trained on
-# (wis_before_soft: 05_ope_rescore.py). As in ope_figures.yaml.
+# (wis_before_soft: the `rescore` of ope_figures.yaml). As in ope_figures.yaml.
 derived:
   wis_soft_corrected: {by: align, same: wis_before_soft, before: wis_soft}
   wis_soft_corrected_ess: {by: align, same: wis_before_soft_ess, before: wis_soft_ess}

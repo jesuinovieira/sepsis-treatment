@@ -33,7 +33,7 @@ from sepsis.evaluation import ope_figures as base
 from sepsis.evaluation import results
 
 CLOCK_COLOUR = dict(zip(("window", "event", "mpc"), base.COLOURS, strict=True))
-# What the policy did, in the tables; the echo where 05_ope_rescore.py wrote it.
+# What the policy did, in the tables; the echo where the run was rescored.
 OUTCOMES = ("fluid_l", "vaso_mean", "hypo_hours", "echo_before")
 
 

@@ -47,9 +47,26 @@ def run_folders(runs: str | list[str]) -> list[Path]:
     return out
 
 
+def require_runs(inputs: dict[str, str]) -> None:
+    """Stop unless every run set of `inputs` has a folder. `inputs` maps a pattern
+    under outputs/sim/runs/ to the 01_run.py arguments that make the set, which the
+    error gives for each missing one."""
+    from sepsis.evaluation.harness import RUNS_DIR
+
+    missing = {p: how for p, how in inputs.items() if not run_folders(p)}
+    if missing:
+        lines = [
+            f"  {pattern}: uv run python scripts/sim/01_run.py {how} --seeds <seed>"
+            for pattern, how in missing.items()
+        ]
+        raise FileNotFoundError(
+            f"no run folder under {RUNS_DIR} matches:\n" + "\n".join(lines)
+        )
+
+
 def load(runs: str | list[str]) -> pd.DataFrame:
     """`results.load` of the run folders of `runs` (`run_folders`), with each run's
-    `rescore.jsonl` (05_ope_rescore.py) joined on seed and policy, estimator settings
+    `rescore.jsonl` (`sepsis.evaluation.rescore`) joined on seed and policy, estimator settings
     computed after the run, and the clinician randomness it ran at (`clinician_eps`).
 
     The randomness is read from the config saved in the run folder, never from the
@@ -77,7 +94,8 @@ def load(runs: str | list[str]) -> pd.DataFrame:
 
 def add_rescore(df: pd.DataFrame, folders: list[Path]) -> pd.DataFrame:
     """`df` (`results.load` of `folders`) with each run's `rescore.jsonl`
-    (05_ope_rescore.py) joined on run, seed and policy; unchanged if none has one."""
+    (`sepsis.evaluation.rescore`) joined on run, seed and policy; unchanged if none
+    has one."""
     import json
 
     by_run = {json.loads((f / "manifest.json").read_text())["run"]: f for f in folders}

@@ -1,6 +1,14 @@
 # Figures and tables for the event clock and its ablation, from the last run
-# (configs/sim/last/ope_event.yaml, event_ablation.yaml: tuned window learners). Run: uv run python scripts/sim/08_event_figures.py
-# A part whose runs are not in outputs/sim/runs/ yet is skipped with a line saying so.
+# (configs/sim/last/ope_event.yaml, event_ablation.yaml: tuned window learners). Run: uv run python scripts/sim/04_analysis_figures.py
+# A part whose runs are not in outputs/sim/runs/ yet is skipped with a line saying so
+# (the script stops earlier, on a missing run set of `inputs`).
+# The run sets the figures read, as patterns under outputs/sim/runs/, and the 01_run.py
+# arguments that make each (one run per seed, seeds 0 to 19).
+inputs:
+  "*-last-ope-event-*": --config configs/sim/last/ope_event.yaml --name last-ope-event
+  "*-last-ope-eps20-*": --config configs/sim/last/ope.yaml --name last-ope-eps20
+  "*-last-event-ablation-*": --config configs/sim/last/event_ablation.yaml --name last-event-ablation
+  "*-ope-full-*": --config ope --name ope-full      # the learners before tuning
 truth: mortality                      # true mortality of the policy on the test patients
 clinician: clinician (as logged)      # the reference every policy is compared with
 logged: logged                        # the clinician's mortality in the held-out logs

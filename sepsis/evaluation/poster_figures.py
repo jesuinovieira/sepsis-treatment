@@ -1,5 +1,5 @@
 """The three poster figures, one per result set of the team story, drawn from the same
-runs as the detailed ones (`ope_figures`, `event_figures`).
+runs as the analysis ones (`ope_figures`, `event_figures`).
 
     from sepsis.evaluation import poster_figures
     poster_figures.make_poster(cfg, out)   # cfg: configs/sim/poster_figures.yaml
