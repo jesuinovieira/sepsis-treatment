@@ -190,6 +190,19 @@ diagnostics:           # figure 9: does the warning sign flag the bad estimates?
     shows: ESS, agreement and support flag policies that leave the clinician's data but miss those trained on overlapping states; each cluster is one policy (99.8% of the spread is between policies), placed by its window and constraint, and a policy trained on overlapping states agrees with the clinician as often as its previous-state twin (within 0.02).
     verify: the echo (last panel) needs no truth and does flag them, positive on all 20 seeds for every policy trained on overlapping states and negative for every other; open is whether it holds outside the simulator, where clinicians also repeat actions.
 
+randomness:            # figure 11: the same recipes under less and more clinician randomness (decision C2)
+  name: 11-randomness
+  question: Does the clinician's randomness change how accurate the estimates are?
+  subtitle: Best policy of each learner at 20%, retrained at each level; 4 h windows, previous states
+  # One run set per level (01_run.py --clinician-eps). The level is read from each run's
+  # saved config, not from its name; a set with no runs yet is left out.
+  runs: ["*-ope-full-*", "*-ope-eps10-*", "*-ope-eps40-*"]
+  reference: 0.2       # the level whose best policies are followed through the others
+  policies: best
+  panels: [wis_soft, fqe]   # one row each; these policies are scored on previous states either way
+  note:
+    tests: whether less clinician randomness (less overlap with any other policy) makes the estimates worse, and more makes them better.
+
 echo: before          # 05_ope_rescore.py also writes each policy's echo on this table (figure 9)
 
 rescore:               # WIS settings the run did not record, computed from its saved answers

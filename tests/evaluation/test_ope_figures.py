@@ -126,3 +126,54 @@ def test_lag_agreement_echo():
     t = SimpleNamespace(A=A, pi=pi, n=2)
     lag = ope.lag_agreement(t)
     assert lag["agree"] == 0.0 and lag["agree_prev"] == 1.0 and lag["echo"] == 1.0
+
+
+def _run_folder(root, name, eps, seed=0):
+    """A minimal run folder: one FQI row, run at clinician randomness `eps`."""
+    import json
+
+    import yaml
+
+    folder = root / name
+    folder.mkdir()
+    manifest = {"run": name, "version": "x", "sim_hash": "h", "started": "2026-01-01"}
+    manifest["data_cache"] = f"cache/eps{eps}"
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    (folder / "config.yaml").write_text(
+        yaml.safe_dump({"data": {"clinician_eps": eps}})
+    )
+    row = {"run": name, "seed": seed, "policy": "FQI", "kind": "fqi", "mortality": 0.4}
+    (folder / "results.jsonl").write_text(json.dumps(row) + "\n")
+    return folder
+
+
+def test_load_reads_randomness_from_saved_config_not_name(tmp_path):
+    a = _run_folder(tmp_path, "2026-01-01-ope-full-0-aaaaaa", 0.2)
+    b = _run_folder(tmp_path, "2026-01-01-ope-eps10-0-bbbbbb", 0.2)  # mislabelled
+    c = _run_folder(tmp_path, "2026-01-01-ope-eps40-0-cccccc", 0.4)
+    df = ope_figures.load([str(a), str(b), str(c), str(tmp_path / "missing")])
+    assert sorted(df["clinician_eps"]) == [0.2, 0.4]  # the mislabelled rerun of seed 0
+    assert set(df["run"]) == {b.name, c.name}  # replaces the 20% row, adds no 10% one
+
+
+def test_randomness_table_follows_reference_best_through_levels():
+    levels = []
+    for eps, shift in ((0.1, 0.2), (0.2, 0.0)):
+        t = _table().assign(clinician_eps=eps, est_ess=2.0)
+        t["est"] += shift  # the estimates are worse at the lower level
+        levels.append(t)
+    df = pd.concat(levels, ignore_index=True)
+    # at 10% another FQI is truly best: the reference level's choice must still hold
+    df.loc[
+        (df["clinician_eps"] == 0.1) & (df["policy"] == "FQI 4 h, same"), "mortality"
+    ] = 0.1
+    fig_cfg = {"reference": 0.2, "policies": "best", "panels": ["est"]}
+    cfg = {"truth": "mortality", "classes": CLASSES, "best": {"criterion": "mortality"}}
+    out = ope_figures.randomness_table(df, fig_cfg, cfg)
+    assert set(out["policy"]) == {"FQI 4 h, before", "CQL 4 h", "BC 4 h"}
+    fqi = out[out["policy"] == "FQI 4 h, before"].set_index("clinician_eps")
+    assert fqi.loc[0.2, "error"] == pytest.approx(0.30 - 0.405)
+    assert fqi.loc[0.1, "error"] == pytest.approx(0.50 - 0.405)
+    assert (fqi["seeds"] == 2).all() and (fqi["ess"] == 2.0).all()
+    bc = out[out["policy"] == "BC 4 h"]
+    assert (bc["seeds"] == 0).all() and (bc["of"] == 2).all()  # no estimate at all

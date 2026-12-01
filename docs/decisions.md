@@ -27,6 +27,8 @@
 
 ## Evaluation
 
+- 2026-11-28: Q2 on the event clock: one row per clinician decision (each pressure reading), where the clinician's exact probabilities apply; a clinician copy and FQI decide at every reading, which is also Q1's optional step. (RC)
+- 2026-11-28: Q2 repeated with the clinician acting at random 10% and 40% of the time, next to 20%. (RC)
 - 2026-11-28: Q2 headline: WIS softened to 0.99 with the cross-fitted classifier, replacing strict WIS; FQE with trees. (RC)
 - 2026-11-28: Q2 adds the echo, a warning sign of wrong timing that needs no ground truth. (RC)
 - 2026-11-23: FQE runs to convergence; earlier FQE numbers are superseded. (RC)
