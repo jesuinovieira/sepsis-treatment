@@ -121,7 +121,7 @@ The MPC policies plan with a model of the patient and replan every hour.
 
 - At admission the learned-model MPC builds its first plan and predicts its final damage with its own model: 0.21 on average.
 - The simulated damage of the same patients is 0.64. It is above the prediction on all 20 seeds, by 1.3 to 4.6 times.
-- **Why:** a planner picks the plan its model scores best, so it lands where the model errs on the good side.
+- **A likely reason, not tested:** a planner picks the plan its model scores best, so it may land where the model errs on the good side.
 - **Caveat, not like for like:** the prediction is for the first plan only; the controller revises its plan every hour.
 - **Caveat, damage is not mortality:** mortality is 1 - exp(-damage) for each patient, then averaged. A few patients with very high damage pull the average damage up (0.64), but each adds at most one death, so mortality is 0.28 and not 1 - exp(-0.64) = 0.47. The model's damage predictions are bounded by what the logs show, so it cannot predict those patients.
 - The reported mortality (0.28) is the simulator's, not the model's: this does not change it.
