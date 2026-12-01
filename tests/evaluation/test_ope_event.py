@@ -100,3 +100,42 @@ def test_event_table_has_a_stays_decisions_together_and_fqe_recovers_the_logged_
     value, sweeps = ope.fqe(t, seed=0)
     assert sweeps >= np.bincount(b.patient).max()
     assert abs(value - b.mortality.mean()) < 0.05
+
+
+def test_the_ablation_cells_through_the_harness(tmp_path):
+    cfg = {
+        "data": DATA,
+        "seeds": [0],
+        "plugins": [
+            "sepsis.evaluation.ope",
+            "sepsis.evaluation.ope_event",
+            "sepsis.policies.change",
+        ],
+        "policies": [
+            {"policy": "fqi_change", "hours": 2, "name": "window change"},
+            {"policy": "fqi_event", "action": "level", "extra": False, "name": "event level"},
+            {"policy": "fqi_event", "extra": False, "name": "event change"},
+        ],
+        "estimators": [
+            {"estimator": "wis", "soften": 0.99},
+            {"estimator": "fqe"},
+            {"estimator": "wis_event", "soften": 0.99},
+            {"estimator": "wis_event", "behaviour": "exact", "soften": 0.99},
+            {"estimator": "fqe_event"},
+        ],
+    }  # fmt: skip
+    out = harness.run(cfg, "test", tmp_path / "run")
+    df = results.load([out]).set_index("policy")
+    assert ((df["mortality"] >= 0) & (df["mortality"] <= 1)).all()
+    # the window learner on changes is a grid policy: scored on the window table
+    row = df.loc["window change"]
+    assert np.isfinite(row["fqe"]) and row["wis_soft_matched"] == DATA["ope"]
+    assert np.isnan(row["fqe_event"])
+    # on levels, an event-clock policy is scored on the table in its own coding,
+    # where the clinician's exact probabilities do not apply
+    level, by_change = df.loc["event level"], df.loc["event change"]
+    for row in (level, by_change):
+        assert np.isfinite(row["fqe_event"]) and np.isnan(row["fqe"])
+        assert row["wis_event_soft_matched"] == DATA["ope"]
+    assert np.isnan(level["wis_event_exact_soft"])
+    assert 0.0 <= by_change["wis_event_exact_soft"] <= 1.0

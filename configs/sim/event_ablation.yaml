@@ -1,0 +1,40 @@
+# Why does FQI on the event clock treat so much better than FQI on windows? The event
+# table (ope_event.yaml) differs from the window tables in three ways at once: the clock
+# (a decision at every pressure reading, not every hour), the vasopressor action (a
+# change of the rate, not a level) and four chart features. One change per step, same
+# learner and support constraint, previous states, same data as ope.yaml:
+#
+#                              vasopressor as a level     vasopressor as a change
+#   1 h windows, 7 features    fqi                        fqi_change
+#   event clock, 7 features    fqi_event action: level    fqi_event extra: false
+#   event clock, 11 features                              fqi_event
+#
+# The 4 h rows answer the open learning-problem decision M3 (code the vasopressor as a
+# change) at the headline window. The fluid action comes with the clock (litres started
+# in the window; a bolus or not at a reading) and is not separated.
+# Run, one job per seed:
+#   uv run python scripts/sim/01_run.py --config event_ablation --seeds 0 --name event-ablation-0
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [0]
+plugins: [sepsis.evaluation.ope, sepsis.evaluation.ope_event, sepsis.policies.change]
+policies:
+  - {policy: clinician, name: clinician (as logged)}
+  - {policy: fqi, hours: 1, align: before, support: 0.3}
+  - {policy: fqi_change, hours: 1, name: "FQI 1 h bins, vasopressor as a change"}
+  - {policy: fqi, hours: 4, align: before, support: 0.3}
+  - {policy: fqi_change, hours: 4, name: "FQI 4 h bins, vasopressor as a change"}
+  - {policy: fqi_event, action: level, extra: false, name: "FQI, event clock, vasopressor as a level, window features"}
+  - {policy: fqi_event, extra: false, name: "FQI, event clock, window features"}
+  - {policy: fqi_event, name: "FQI, event clock"}
+estimators:              # window estimators are NaN for event-clock policies, and the reverse
+  - {estimator: logged}
+  - {estimator: wis, soften: 0.99}
+  - {estimator: fqe}
+  - {estimator: wis_event, soften: 0.99}
+  - {estimator: fqe_event}
