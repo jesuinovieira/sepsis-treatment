@@ -131,4 +131,3 @@
 ## Future work (in the repository, not in the results)
 
 - **Policies on MIMIC-IV.** `scripts/mimic/04_build_variant.py`, `sepsis/mdp/` and `configs/variants/` turn the MIMIC-IV readings into (state, action, reward) tables. On hold since 2026-11-17: nothing is trained on them.
-- **EHR2Path** as a learned patient model: on hold since 2026-11-17.

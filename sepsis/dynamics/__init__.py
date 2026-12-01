@@ -1,3 +1,3 @@
-"""Dynamics models of the patient: EHR2Path (``ehr2path/``, workstream 3), Trajectory
-Flow Matching (``tfm.py``), later others.
-A model here answers ``predict(state, action) -> next_state`` for the planner."""
+"""Models of the patient for the planner (`sepsis.policies.mpc`): the hidden patient
+fitted to the chart with the simulator's equations (``patient.py``), and Trajectory
+Flow Matching learned from the logs (``tfm.py``)."""
