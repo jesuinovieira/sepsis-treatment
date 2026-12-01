@@ -9,7 +9,9 @@ Policies
   shows it the window tables' seven features only.
 * `fqi_event`: fitted Q iteration on the same table, with the window learners'
   support constraint (`support`, null for none): a learner that decides at every
-  reading, the event-clock counterpart of `fqi`.
+  reading, the event-clock counterpart of `fqi`. `action: level` codes the
+  vasopressor as the window tables do (`events.EventLevelCoder`), for the ablation of
+  the action coding; such a policy is scored on a table in its own coding.
 
 Estimators, for event-clock policies (NaN for any other, as `wis` and `fqe` are NaN
 for these)
@@ -18,7 +20,8 @@ for these)
   estimated`, the cross-fitted classifier, with its `recipe`, `cross_fit` and
   `floor`), or read from the simulator (`behaviour: exact`, column `wis_event_exact`).
   The exact ones exist only here: `Log.act_prob` is the probability of one decision,
-  and a row is one decision. `soften` as `wis`.
+  and a row is one decision (NaN for a policy on levels, where several decisions
+  share an action). `soften` as `wis`.
 * `fqe_event`: fitted Q evaluation (`ope.fqe`) on the same table.
 """
 
@@ -45,10 +48,15 @@ class EventTable(ope.Table):
     act_prob: np.ndarray | None = None
 
 
-def bin_logs(log: sim.Log) -> tuple[ope.Binned, np.ndarray]:
+CODERS = {"change": events.EventCoder, "level": events.EventLevelCoder}
+
+
+def bin_logs(
+    log: sim.Log, action: str = "change"
+) -> tuple[ope.Binned, np.ndarray | None]:
     """The event-clock table of `log`, the clinician's side, and its exact
-    probabilities."""
-    coder = events.EventCoder.fit(log)
+    probabilities (None when the vasopressor is coded as a level)."""
+    coder = CODERS[action].fit(log)
     t = events.transitions(log, coder)
     binned = ope.Binned(
         S=t["S"],
@@ -57,13 +65,18 @@ def bin_logs(log: sim.Log) -> tuple[ope.Binned, np.ndarray]:
         done=t["done"],
         patient=t["patient"],
         mortality=model.mortality(log.final_damage),
-        coder=coder,  # ty: ignore[invalid-argument-type]  # an EventCoder: same use
+        coder=coder,  # ty: ignore[invalid-argument-type]  # an event coder: same use
     )
-    return binned, t["act_prob"]
+    return binned, t.get("act_prob")
+
+
+def _action(controller: event.EventPolicy) -> str:
+    """The action coding of an event-clock policy: a key of `CODERS`."""
+    return next(k for k, cls in CODERS.items() if type(controller.coder) is cls)
 
 
 def ask_policy(
-    controller: sim.Controller, b: ope.Binned, act_prob: np.ndarray
+    controller: sim.Controller, b: ope.Binned, act_prob: np.ndarray | None
 ) -> EventTable | None:
     """What an event-clock policy would do in each row of `b`; None for any other."""
     if not isinstance(controller, event.EventPolicy):
@@ -82,13 +95,14 @@ def ask_policy(
 
 def _table(controller: sim.Controller, data: SeedData) -> EventTable | None:
     """The held-out event-clock table with this controller's answers, built once per
-    seed and asked once per policy; the answers are saved next to the run's results
-    (`answers/seed<k>-<policy>-event.npz`)."""
+    seed and action coding and asked once per policy; the answers are saved next to
+    the run's results (`answers/seed<k>-<policy>-event.npz`)."""
     if not isinstance(controller, event.EventPolicy):
         return None
     if not hasattr(controller, "_event_table"):
+        action = _action(controller)
         binned, act_prob = ope._cached(
-            data, ("event_table",), lambda: bin_logs(data.ope_logs)
+            data, ("event_table", action), lambda: bin_logs(data.ope_logs, action)
         )
         t = ask_policy(controller, binned, act_prob)
         controller._event_table = t  # ty: ignore[invalid-assignment]
@@ -104,7 +118,7 @@ def _table(controller: sim.Controller, data: SeedData) -> EventTable | None:
                 arrays |= {"P": t.P, "P2": t.P2}
             np.savez_compressed(
                 folder / f"seed{data.seed}-{_slug(name)}-event.npz",
-                **arrays,  # ty: ignore[invalid-argument-type]
+                **arrays,
             )
     return controller._event_table  # ty: ignore[unresolved-attribute]
 
@@ -139,12 +153,13 @@ def wis_estimator(
     if t is None:
         return dict.fromkeys(cols, np.nan)
     if behaviour == "exact":
-        assert t.act_prob is not None
+        if t.act_prob is None:  # coded as levels: no exact probability of an action
+            return dict.fromkeys(cols, np.nan)
         prob = t.act_prob
     else:
         P_b = ope._cached(
             data,
-            ("event_prob", recipe, cross_fit, floor),
+            ("event_prob", _action(controller), recipe, cross_fit, floor),  # ty: ignore[invalid-argument-type]
             lambda: ope.behaviour_prob(
                 t.S, t.A, t.patient, t.coder.n_actions, seed, recipe, cross_fit, floor
             ),
@@ -179,10 +194,11 @@ def _bc_event(
     """Behaviour cloning on the event-clock table of the training logs (`bc.fit`):
     the clinician's most likely action at each reading, or with `sample` one drawn
     from its estimated probabilities."""
-    coder, table = ope._cached(data, ("event_train",), lambda: _train_table(data.logs))
+    coder, table = _train_table(data, "change")
     width = len(events.FEATURES) if extra else len(binning.FEATURES)
     t0 = time.time()
-    fitted = bc.fit(dict(table, S=table["S"][:, :width]), coder, seed=seed)
+    cut = dict(table, S=table["S"][:, :width])
+    fitted = bc.fit(cut, coder, seed=seed)  # ty: ignore[invalid-argument-type]
 
     def probs(features: np.ndarray) -> np.ndarray:
         return fitted(features[:, :width])
@@ -194,11 +210,17 @@ def _bc_event(
 
 @register("fqi_event")
 def _fqi_event(
-    data: SeedData, seed: int, support: float | None = 0.3, extra: bool = True
+    data: SeedData,
+    seed: int,
+    support: float | None = 0.3,
+    extra: bool = True,
+    action: str = "change",
 ) -> sim.Controller:
     """Fitted Q iteration on the event-clock table of the training logs
-    (`event.fit_fqi`): a learner that decides at every reading."""
-    coder, table = ope._cached(data, ("event_train",), lambda: _train_table(data.logs))
+    (`event.fit_fqi`): a learner that decides at every reading. `action` is how the
+    vasopressor is coded: its `change` in steps, or its `level` as on the window
+    tables."""
+    coder, table = _train_table(data, action)
     width = len(events.FEATURES) if extra else len(binning.FEATURES)
     cut = dict(table, S=table["S"][:, :width], S2=table["S2"][:, :width])
     t0 = time.time()
@@ -208,6 +230,14 @@ def _fqi_event(
     return controller
 
 
-def _train_table(log: sim.Log) -> tuple[events.EventCoder, dict[str, np.ndarray]]:
-    coder = events.EventCoder.fit(log)
-    return coder, events.transitions(log, coder)
+def _train_table(
+    data: SeedData, action: str
+) -> tuple[events.Coder, dict[str, np.ndarray]]:
+    """The event-clock table of the training logs and its coder, built once per seed
+    and action coding."""
+
+    def build() -> tuple[events.Coder, dict[str, np.ndarray]]:
+        coder = CODERS[action].fit(data.logs)
+        return coder, events.transitions(data.logs, coder)
+
+    return ope._cached(data, ("event_train", action), build)

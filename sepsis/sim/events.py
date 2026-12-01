@@ -17,6 +17,10 @@ trained on these rows is deployed the same way, asked at every reading
 (`sepsis.policies.event`), so the policy and the clinician share a clock and a
 vocabulary: what a window table cannot give (decision 2026-11-23, the Q2 ceiling).
 
+`EventLevelCoder` is the same clock with the window tables' vasopressor coding (the
+level of the rate, not its change): one cell of the ablation that separates the clock
+from the action coding (`configs/sim/event_ablation.yaml`).
+
 Nothing here changes the simulator: `model.py` and `sim.py` are frozen (sim-v1).
 """
 
@@ -29,7 +33,7 @@ import numpy as np
 
 from . import binning
 from .model import BOLUS_TICKS, TICK
-from .sim import VASO_STEP
+from .sim import VASO_MAX, VASO_STEP
 
 if TYPE_CHECKING:
     from .sim import Log
@@ -47,6 +51,7 @@ EXTRA = (
 )
 FEATURES = (*binning.FEATURES, *EXTRA)
 DV = (-1, 0, 1, 2, 3)  # vasopressor changes in VASO_STEPs: wean, hold, up, start (2-3)
+TOP = round(VASO_MAX / VASO_STEP)  # the largest vasopressor rate, in VASO_STEPs
 
 
 class ChartTracker:
@@ -113,6 +118,7 @@ class EventCoder:
     steps), and how often each occurs in the logs it was fitted on."""
 
     counts: np.ndarray  # (2, len(DV))
+    exact = True  # `Log.act_prob` is the probability of one of these actions
 
     @classmethod
     def fit(cls, log: Log) -> Self:
@@ -122,6 +128,10 @@ class EventCoder:
         counts = np.zeros((2, len(DV)), int)
         np.add.at(counts, (bolus[decide], dv[decide]), 1)
         return cls(counts)
+
+    def actions(self, log: Log) -> np.ndarray:
+        """The action index of what started at each tick, (n, ticks)."""
+        return self.encode(*actions(log))
 
     @property
     def n_actions(self) -> int:
@@ -140,6 +150,79 @@ class EventCoder:
         """Action index -> (start a bolus, vasopressor change in steps)."""
         bolus, dv = self.decode(np.asarray(a))
         return bolus.astype(bool), np.asarray(DV)[dv]
+
+    def apply(self, a: np.ndarray, steps: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Action index, and the rate running in steps -> (start a bolus, the new
+        rate in steps): the rate moves by the chosen change, within its limits."""
+        bolus, dv = self.change(a)
+        return bolus, np.clip(steps + dv, 0, TOP)
+
+
+@dataclass
+class EventLevelCoder:
+    """Actions of the event clock with the vasopressor coded as on the window tables:
+    (bolus started or not, level of the rate after the decision), the levels being
+    those of `binning.VASO_EDGES` (none, low, medium, high).
+
+    A level is deployed as its median rate in the logs, as `binning.ActionCoder`
+    does: every decision sets the rate again, so holding a rate that is not a level's
+    median cannot be said. Several changes can land in one level, so the clinician's
+    exact probability of a decision (`Log.act_prob`) is not the probability of one of
+    these actions.
+    """
+
+    counts: np.ndarray  # (2, levels)
+    vaso_steps: np.ndarray  # the rate set for each level, in VASO_STEPs
+    exact = False
+
+    @classmethod
+    def fit(cls, log: Log) -> Self:
+        """Count each action over the clinician's decisions in `log`, and learn each
+        level's rate."""
+        decide = decisions(log)
+        bolus = binning._bolus_starts(log.fluid_rate).astype(int)[decide]
+        rate = log.vaso_rate[decide]
+        level = cls.levels(rate)
+        n = len(binning.VASO_EDGES) + 1
+        counts = np.zeros((2, n), int)
+        np.add.at(counts, (bolus, level), 1)
+        rep = [
+            np.median(rate[level == k]) if (level == k).any() else 0.0 for k in range(n)
+        ]
+        return cls(counts, np.rint(np.array(rep) / VASO_STEP).astype(int))
+
+    @staticmethod
+    def levels(rate: np.ndarray) -> np.ndarray:
+        """Level of a vasopressor rate, from the window tables' edges."""
+        edges = np.add(binning.VASO_EDGES, binning.EDGE_TOL)
+        return np.digitize(rate, edges, right=True)
+
+    @property
+    def n_actions(self) -> int:
+        """Number of (bolus, vasopressor level) pairs."""
+        return self.counts.size
+
+    def encode(self, bolus: np.ndarray, level: np.ndarray) -> np.ndarray:
+        """(bolus 0/1, vasopressor level) -> action index."""
+        return bolus * self.counts.shape[1] + level
+
+    def decode(self, a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Action index -> (bolus 0/1, vasopressor level)."""
+        return a // self.counts.shape[1], a % self.counts.shape[1]
+
+    def actions(self, log: Log) -> np.ndarray:
+        """The action index of what started at each tick, (n, ticks)."""
+        bolus = binning._bolus_starts(log.fluid_rate).astype(int)
+        return self.encode(bolus, self.levels(log.vaso_rate))
+
+    def apply(self, a: np.ndarray, steps: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Action index, and the rate running in steps -> (start a bolus, the new
+        rate in steps): the chosen level's rate, whatever was running."""
+        bolus, level = self.decode(np.asarray(a))
+        return bolus.astype(bool), self.vaso_steps[level]
+
+
+type Coder = EventCoder | EventLevelCoder
 
 
 def decisions(log: Log) -> np.ndarray:
@@ -160,34 +243,34 @@ def actions(log: Log) -> tuple[np.ndarray, np.ndarray]:
 
 
 def transitions(
-    log: Log, coder: EventCoder, reward_scale: float = 10.0
+    log: Log, coder: Coder, reward_scale: float = 10.0
 ) -> dict[str, np.ndarray]:
     """The event-clock table: one row per patient and decision, a stay's rows together
     and in time order.
 
     S, A, R, S2, done as `binning.transitions`, plus `patient` and `tick` (whose
-    decision, and when) and, when the log has it, `act_prob`: the exact probability
-    the clinician gave the action it took. The next state of a stay's last decision
-    is the chart at the end of the stay.
+    decision, and when) and, when the log has it and the coding allows
+    (`coder.exact`), `act_prob`: the exact probability the clinician gave the action
+    it took. The next state of a stay's last decision is the chart at the end of the
+    stay.
     """
     tracker = ChartTracker(log.n)
     states = np.stack(
         [features_at(log, j, tracker) for j in range(log.ticks + 1)], axis=1
     )  # (n, ticks + 1, features)
-    bolus, dv = actions(log)
     patient, tick = np.nonzero(decisions(log))  # patient by patient, in time order
     last = np.append(patient[1:] != patient[:-1], True)
     nxt = np.where(last, log.ticks, np.append(tick[1:], 0))  # tick of the next state
     d_next = np.where(last, log.final_damage[patient], log.damage[patient, nxt])
     out = dict(
         S=states[patient, tick],
-        A=coder.encode(bolus[patient, tick], dv[patient, tick]),
+        A=coder.actions(log)[patient, tick],
         R=(-reward_scale * (d_next - log.damage[patient, tick])).astype(np.float32),
         S2=states[patient, nxt],
         done=last,
         patient=patient,
         tick=tick,
     )
-    if log.act_prob is not None:
+    if coder.exact and log.act_prob is not None:
         out["act_prob"] = log.act_prob[patient, tick]
     return out
