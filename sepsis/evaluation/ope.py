@@ -20,7 +20,8 @@ Both estimators work on the held-out logs binned into the same kind of table the
 policy was trained on (`binning.transitions`): one row per patient and window, the
 state at `align`, the window's treatment as a (fluid, vasopressor) level. Only grid
 policies can be asked what they would do in a state (`sim.GridPolicy`, e.g. FQI);
-other controllers get NaN. Estimates are mortalities, like the truth
+a policy that reads the whole chart answers through `register_answers` (MPC, see
+`ope_replay`); other controllers get NaN. Estimates are mortalities, like the truth
 (`true_value`): WIS reweights each stay's death probability, FQE fits a terminal
 reward equal to it.
 
@@ -50,6 +51,7 @@ the window and these settings, not on the policy, and are cached per seed.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -172,11 +174,12 @@ def ask_policy(controller: sim.Controller, b: Binned) -> Table | None:
     fields = {k: getattr(b, k) for k in Binned.__dataclass_fields__}
     probs = getattr(controller, "action_probs", None)
     if probs is None:
-        return Table(
-            **fields,
-            pi=_policy_actions(choose, b.S, b.coder),
-            pi2=_policy_actions(choose, b.S2, b.coder),
+        pi = _policy_actions(choose, b.S, b.coder)
+        assert pi.shape == b.A.shape, (
+            "this policy does not give one action per state: it reads the whole chart "
+            "and needs `register_answers` (load sepsis.evaluation.ope_replay)"
         )
+        return Table(**fields, pi=pi, pi2=_policy_actions(choose, b.S2, b.coder))
     P, P2 = probs(b.S), probs(b.S2)
     assert P.shape == (b.A.size, b.coder.n_actions), P.shape
     return Table(**fields, pi=P.argmax(axis=1), pi2=P2.argmax(axis=1), P=P, P2=P2)
@@ -191,10 +194,13 @@ def _policy_actions(
 
 
 def resolve_align(controller: sim.Controller, align: str) -> str:
-    """`"policy"` means the alignment the policy was trained on (`"same"` if unknown)."""
+    """`"policy"` means the alignment the policy was trained on (`"same"` if unknown).
+    A policy that answers for itself decides from the chart before the window:
+    `"before"`."""
     assert align in ALIGNS, align
     if align == "policy":
-        return getattr(controller, "align", "same")
+        own = getattr(controller, "entry", {}).get("policy") in OWN_ANSWERS
+        return "before" if own else getattr(controller, "align", "same")
     return align
 
 
@@ -328,6 +334,26 @@ def _q_policy(
 # estimator entry. The harness runs seeds one after another in one process; two
 # seeds at once in one process would evict each other's entries (never mixed: the
 # key holds the seed).
+# A policy that reads the whole chart (MPC) cannot be asked state by state. Its kind
+# (the `policy:` of its config entry) registers how it answers instead:
+# answers(controller, data, binned) -> (pi, pi2), an action index per row of `binned`.
+# See `sepsis.evaluation.ope_replay`.
+type Answers = Callable[
+    [sim.Controller, SeedData, Binned], tuple[np.ndarray, np.ndarray]
+]
+OWN_ANSWERS: dict[str, Answers] = {}
+
+
+def register_answers(*kinds: str) -> Callable[[Answers], Answers]:
+    """Register how the policies of `kinds` answer on the held-out table."""
+
+    def wrap(answers: Answers) -> Answers:
+        OWN_ANSWERS.update(dict.fromkeys(kinds, answers))
+        return answers
+
+    return wrap
+
+
 _cache: dict[tuple[Any, ...], Any] = {}
 
 
@@ -355,7 +381,18 @@ def _table(controller: sim.Controller, data: SeedData, align: str) -> Table | No
     if asked is None:
         asked = controller._ope_tables = {}  # ty: ignore[unresolved-attribute]
     if align not in asked:
-        asked[align] = ask_policy(controller, binned)
+        own = OWN_ANSWERS.get(getattr(controller, "entry", {}).get("policy"))
+        if own is None:
+            asked[align] = ask_policy(controller, binned)
+        else:  # its answers depend on the chart, not on S: the same at either alignment
+            pi, pi2 = _cached(
+                data,
+                ("own", window, id(controller)),
+                lambda: own(controller, data, binned),
+            )
+            assert pi.shape == pi2.shape == binned.A.shape, (pi.shape, pi2.shape)
+            fields = {k: getattr(binned, k) for k in Binned.__dataclass_fields__}
+            asked[align] = Table(**fields, pi=pi, pi2=pi2)
         _save_answers(controller, data, align, asked[align])
     return asked[align]
 

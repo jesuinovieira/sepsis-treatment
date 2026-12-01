@@ -1,0 +1,41 @@
+# Q2 on MPC: do off-policy estimates see a policy that is truly much better than the
+# clinician? The MPC policies of Q3 and Q4 that decide every hour, scored on the held-out
+# clinician logs with the estimators of ope.yaml, next to their true mortality on the
+# test patients. An MPC policy reads the whole chart, so it is replayed on the held-out
+# logs (sepsis/evaluation/ope_replay.py): about twice the acting time of mpc.yaml.
+# Same data settings as ope.yaml, so the cached patients and logs are shared, and every
+# estimate is on previous states (what MPC decides from).
+# Needs torch and a GPU: uv sync --extra ml --extra gpu; one job per seed.
+# Run: uv run python scripts/sim/01_run.py --config mpc_ope --seeds K
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [0]
+plugins:
+  - sepsis.policies.mpc
+  - sepsis.policies.mpc.tfm
+  - sepsis.evaluation.ope
+  - sepsis.evaluation.ope_replay
+policies:
+  - {policy: clinician, name: clinician (as logged)}
+  - {policy: mpc_oracle, hours: 1}                  # sees the hidden patient: no estimator can
+  - {policy: mpc_fit, hours: 1}                     # true equations, patient fitted to the chart
+  - {policy: mpc_tfm, state: chart}                 # learned model, chart only
+  - {policy: mpc_tfm, state: chart, support: true}  # ... with no more fluid than the logs had
+estimators:            # the list of ope.yaml, unchanged, so the columns line up with Q2's
+  - {estimator: logged}
+  - {estimator: wis}
+  - {estimator: wis, align: before}
+  - {estimator: wis, recipe: smooth}
+  - {estimator: wis, cross_fit: false}
+  - {estimator: wis, soften: 0.99}
+  - {estimator: wis, soften: 0.99, cross_fit: false}
+  - {estimator: wis, soften: 0.9}
+  - {estimator: wis, soften: 0.7}
+  - {estimator: fqe}
+  - {estimator: fqe, align: before}
+  - {estimator: fqe, model: knn}

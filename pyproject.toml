@@ -8,6 +8,7 @@ version = "0.0.1"
 description = "ICU sepsis treatment as a decision process: data, MDP variants, dynamics models, policies, evaluation (IFT6162)"
 requires-python = ">=3.12"
 dependencies = [
+  "cloudpickle>=3,<4",
   "duckdb>=1.4,<2",
   "jax>=0.12,<1",
   "matplotlib>=3.8",
@@ -23,6 +24,9 @@ dependencies = [
 # PyPI torch already bundles CUDA on Linux (CUDA 13: needs NVIDIA driver >= 580
 # and a Turing-or-newer GPU, so not Mila's V100 nodes).
 ml = ["torch>=2.15,<3"]
+# JAX on the GPU, for MPC's batched rollouts: uv sync --extra gpu (same driver needs).
+# With it installed, set JAX_PLATFORMS=cpu on nodes without a GPU (else JAX crashes).
+gpu = ["jax[cuda13]>=0.12,<1"]
 
 [dependency-groups]
 # Installed by default with `uv sync`; never shipped with the package.
