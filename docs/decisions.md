@@ -27,6 +27,7 @@
 
 ## Evaluation
 
+- 2026-12-01: ablation of the event-clock learner: FQI on windows and on the event clock, each with the vasopressor action as a level and as a change (M3), then with the four chart features. (RC)
 - 2026-11-28: Q2 on the event clock: one row per clinician decision (each pressure reading), where the clinician's exact probabilities apply; a clinician copy and FQI decide at every reading, which is also Q1's optional step. (RC)
 - 2026-11-28: Q2 repeated with the clinician acting at random 10% and 40% of the time, next to 20%. (RC)
 - 2026-11-28: Q2 headline: WIS softened to 0.99 with the cross-fitted classifier, replacing strict WIS; FQE with trees. (RC)

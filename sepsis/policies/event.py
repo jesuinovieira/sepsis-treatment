@@ -1,11 +1,13 @@
 """Policies on the event clock: asked at every pressure reading, as the scripted
 clinician is, and answering in its vocabulary (`sepsis.sim.events`): a bolus or not,
-and the vasopressor rate one step down, held, or up by one to three steps."""
+and the vasopressor rate one step down, held, or up by one to three steps (or, with
+`events.EventLevelCoder`, a level of the rate, as the window policies answer)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -23,11 +25,12 @@ class EventPolicy:
     `choose(features) -> action` receives the event-clock state of the patients just
     charted (`events.features_at`). A bolus starts at once unless one is running,
     which is never stopped and has none queued behind it, as at the bedside; the
-    vasopressor rate moves by the chosen steps within its limits and is held until
-    the next reading.
+    vasopressor rate becomes what the coder makes of the action (`coder.apply`: moved
+    by the chosen steps within its limits, or set to the chosen level) and is held
+    until the next reading.
     """
 
-    def __init__(self, choose: Choose, coder: events.EventCoder) -> None:
+    def __init__(self, choose: Choose, coder: events.Coder) -> None:
         self.choose, self.coder = choose, coder
 
     def reset(self, n: int, rng: np.random.Generator) -> None:
@@ -40,11 +43,10 @@ class EventPolicy:
         features = events.features_at(log, tick, self.tracker)  # every tick: it tracks
         who = np.flatnonzero(charted)
         if who.size:
-            bolus, dv = self.coder.change(self.choose(features[who]))
+            chosen = self.choose(features[who])
+            bolus, self.steps[who] = self.coder.apply(chosen, self.steps[who])
             start = who[bolus & (self.bolus_left[who] == 0)]
             self.bolus_left[start] = BOLUS_TICKS
-            top = round(sim.VASO_MAX / sim.VASO_STEP)
-            self.steps[who] = np.clip(self.steps[who] + dv, 0, top)
         fluid = np.where(self.bolus_left > 0, BOLUS_VOLUME / (BOLUS_TICKS * TICK), 0.0)
         self.bolus_left = np.maximum(self.bolus_left - 1, 0)
         return fluid.astype(np.float32), (self.steps * sim.VASO_STEP).astype(np.float32)
@@ -55,7 +57,7 @@ class Sampled(EventPolicy):
     (`bc.fit` on the event-clock table): the clinician copy in the clinician's own
     vocabulary. `action_probs` is what off-policy estimators read."""
 
-    def __init__(self, probs: bc.ActionProbs, coder: events.EventCoder) -> None:
+    def __init__(self, probs: bc.ActionProbs, coder: events.Coder) -> None:
         super().__init__(self._sample, coder)
         self.action_probs = probs
 
@@ -65,22 +67,23 @@ class Sampled(EventPolicy):
         return (cum < u[:, None]).sum(axis=1)
 
 
-def greedy(probs: bc.ActionProbs, coder: events.EventCoder) -> EventPolicy:
+def greedy(probs: bc.ActionProbs, coder: events.Coder) -> EventPolicy:
     """The most likely action at each reading."""
     return EventPolicy(lambda s: probs(s).argmax(axis=1), coder)
 
 
 @dataclass
-class _LearnerCoder:
-    """What the window learners ask of an action coder (`fqi.fit`), answered for the
-    event clock, so the same learner code runs on both tables.
+class IndexCoder:
+    """What the window learners ask of an action coder (`fqi.fit`), answered for a
+    coder whose action is not a dose by itself, so the same learner code runs on its
+    table. `dose` hands back the action index; the caller turns it into a treatment
+    (`EventPolicy`, or `sepsis.policies.change`).
 
-    `window` is 0: a step has no fixed length here, so only the undiscounted learner
-    is offered (a discount per hour to the power 0 is 1). `dose` hands back the action
-    itself, which is what `EventPolicy` takes.
+    On the event clock `window` is 0: a step has no fixed length, so only the
+    undiscounted learner is offered (a discount per hour to the power 0 is 1).
     """
 
-    coder: events.EventCoder
+    coder: Any  # counts, n_actions and decode, as `binning.ActionCoder`
     window: int = 0
 
     @property
@@ -100,7 +103,7 @@ class _LearnerCoder:
 
 def fit_fqi(
     table: dict[str, np.ndarray],
-    coder: events.EventCoder,
+    coder: events.Coder,
     support: float | None = 0.3,
     seed: int = 0,
 ) -> Choose:
@@ -114,7 +117,7 @@ def fit_fqi(
     sweeps = int(np.bincount(table["patient"]).max())
     return fqi.fit(
         table,
-        _LearnerCoder(coder),  # ty: ignore[invalid-argument-type]
+        IndexCoder(coder),  # ty: ignore[invalid-argument-type]
         support=support,
         iterations=sweeps,
         seed=seed,

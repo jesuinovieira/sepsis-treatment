@@ -113,3 +113,45 @@ def test_a_deployed_event_policy_writes_the_actions_it_chose():
     top = round(sim.VASO_MAX / sim.VASO_STEP)
     assert (got_dv == np.clip(np.clip(steps + dv, 0, top) - steps, -1, 3)).all()
     assert got_bolus.any() and (got_dv != 0).any()
+
+
+def test_level_coding_gives_the_same_rows_with_the_rate_as_a_level(chart):
+    _, log = chart
+    by_change = events.transitions(log, events.EventCoder.fit(log))
+    coder = events.EventLevelCoder.fit(log)
+    t = events.transitions(log, coder)
+    assert "act_prob" not in t  # several decisions share a level: no exact probability
+    assert (t["tick"] == by_change["tick"]).all() and (t["S"] == by_change["S"]).all()
+    assert t["A"].max() < coder.n_actions and coder.counts.sum() == t["A"].size
+    bolus, level = coder.decode(t["A"])
+    assert (bolus == events.EventCoder.fit(log).decode(by_change["A"])[0]).all()
+    # the level is that of the rate set at the decision, which runs until the next
+    assert (level == coder.levels(t["S2"][:, F["vaso_rate"]])).all()
+    assert (np.bincount(level, minlength=4) > 0).all()
+    # each level is deployed as a rate inside it
+    assert (coder.levels(coder.vaso_steps * sim.VASO_STEP) == np.arange(4)).all()
+
+
+def test_a_deployed_level_policy_writes_the_levels_it_chose(chart):
+    from sepsis.policies import event
+
+    coder = events.EventLevelCoder.fit(chart[1])
+    chosen = []
+
+    def choose(features):  # a random action at every reading
+        a = np.random.default_rng(len(chosen)).integers(
+            coder.n_actions, size=len(features)
+        )
+        chosen.append(a)
+        return a
+
+    policy = event.EventPolicy(choose, coder)
+    log = sim.simulate(model.sample_patients(30, seed=4), policy, hours=12, seed=5)
+    t = events.transitions(log, coder)
+    asked = np.concatenate(chosen)  # tick by tick; the table is patient by patient
+    order = np.lexsort((t["patient"], t["tick"]))
+    bolus, level = coder.decode(asked)
+    got_bolus, got_level = coder.decode(t["A"][order])
+    running = t["S"][order][:, F["bolus_running"]] > 0
+    assert (got_bolus == (bolus & ~running)).all() and got_bolus.any()
+    assert (got_level == level).all() and len(set(level)) == 4
