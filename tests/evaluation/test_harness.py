@@ -14,11 +14,7 @@ DATA = {
     "episode_hours": 6,
     "follow_up_hours": 6,
 }
-
-
-@pytest.fixture(autouse=True)
-def tmp_cache(tmp_path, monkeypatch):
-    monkeypatch.setenv("SEPSIS_SIM_CACHE", str(tmp_path / "cache"))
+LEARNER_DATA = {**DATA, "train": 60}  # the learners need a little more data
 
 
 def test_data_is_cached_and_reused_identically():
@@ -103,3 +99,28 @@ def test_learners_are_cached_reused_identically_and_retrained_on_new_code(
     monkeypatch.setattr(harness, "policy_code_hash", lambda policy: "edited")
     edited = results.load([harness.run(cfg, "c", tmp_path / "c")])
     assert not edited["policy_cached"].any()
+
+
+def test_policies_run_by_name_with_readable_labels(tmp_path):
+    pytest.importorskip("torch")
+    cfg = {
+        "data": LEARNER_DATA,
+        "seeds": [0],
+        "policies": [
+            {"policy": "cql", "hours": 1, "align": "before", "steps": 20},
+            {"policy": "bc", "hours": 1},
+            {"policy": "bc", "hours": 1, "sample": True},
+            {"policy": "clinician_window", "hours": 2},
+            {"policy": "clinician_window", "hours": None},
+        ],
+    }
+    df = results.load([harness.run(cfg, "test", tmp_path / "run")])
+    assert list(df["policy"]) == [
+        "CQL 1 h bins, align=before, steps=20",
+        "BC 1 h bins, align=same",
+        "BC 1 h bins, align=same, sampled",
+        "clinician every 2 h",
+        "clinician every reading",
+    ]
+    assert df["mortality"].between(0, 1).all()
+    assert df.loc[df["kind"] == "cql", "td_loss"].notna().all()

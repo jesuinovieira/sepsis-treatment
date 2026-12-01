@@ -19,8 +19,7 @@ DATA = {
 
 
 @pytest.fixture(autouse=True)
-def tmp_cache(tmp_path, monkeypatch):
-    monkeypatch.setenv("SEPSIS_SIM_CACHE", str(tmp_path / "cache"))
+def clear_ope_cache():
     ope._cache.clear()
 
 

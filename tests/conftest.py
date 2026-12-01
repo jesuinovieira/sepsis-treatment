@@ -1,4 +1,8 @@
-"""Shared fixtures: the demo pipeline built once per test session, in memory."""
+"""Shared test setup: JAX on the CPU, a fresh simulator cache per test, and the demo
+pipeline built once per test session, in memory.
+
+The folders mirror `sepsis/` (`tests/sim/test_binning.py` tests `sepsis/sim/binning.py`);
+`tests/scripts/` smoke-tests the entry points."""
 
 import os
 from types import SimpleNamespace
@@ -14,6 +18,12 @@ from sepsis.data import build_db, cohort, facts
 if "JAX_PLATFORMS" not in os.environ:
     os.environ["JAX_PLATFORMS"] = "cpu"  # subprocesses, e.g. the 01_run.py smoke test
     jax.config.update("jax_platforms", "cpu")  # this process: jax is already imported
+
+
+@pytest.fixture(autouse=True)
+def tmp_sim_cache(tmp_path, monkeypatch):
+    """Simulated data goes to a fresh cache per test, never to the shared one."""
+    monkeypatch.setenv("SEPSIS_SIM_CACHE", str(tmp_path / "cache"))
 
 
 @pytest.fixture(scope="session")
