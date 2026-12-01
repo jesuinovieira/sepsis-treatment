@@ -1,5 +1,5 @@
 # Q2 figures: off-policy estimates against the truth, one question per figure.
-# Run: uv run python scripts/sim/04_ope_figures.py --runs "*-ope-full-*"
+# Run: uv run python scripts/sim/04_ope_figures.py --runs "*-last-ope-eps20-*"
 # Columns are those of the `ope` run (configs/sim/ope.yaml); a figure skips a column a
 # run did not write.
 truth: mortality       # true mortality of the policy on the test patients
@@ -10,7 +10,7 @@ summary: median_iqr    # per-policy marker: mean_sd, median_iqr (middle half of 
 classes: [fqi, cql, bc]  # learner classes in colour order; a 4th (mpc) needs facets, not a 4th colour on a scatter
 # "Best" of a class: the policy with the lowest mean of `criterion` over the seeds, the
 # one we would deploy. A policy matching `prefer` wins a tie (within one SD of the
-# lowest), so FQI 4 h, not 2 h (0.402 vs 0.399), appears in every figure.
+# lowest), so FQI 4 h appears in every figure (tuned: 0.392 at 4 h, 0.394 at 1 h, 0.395 at 2 h).
 # The variant figures use one best policy per class plus `control`.
 best: {criterion: mortality, prefer: {hours: 4}}
 control: BC 4 h bins, align=before, sampled  # "clinician copy": draws from the clinician's estimated probabilities, overlap by construction
@@ -68,13 +68,13 @@ figures:
   - name: 2-leak
     question: Can the estimators tell whether a policy was trained on previous or overlapping states?
     subtitle: FQI with support constraint, every policy scored on previous states
-    policies: {kind: fqi, support: 0.3}
+    policies: {kind: fqi, support: any}   # the constraint is tuned per window (0.5, 0.3, 0.1)
     colour_by: hours   # one learner: colour shows the window
     panels: [wis_soft_corrected, fqe_corrected]
     note:
       tests: whether the estimators see that policies trained on overlapping states do worse on patients.
-      shows: they don't; WIS is too noisy to see the gap, and FQE rates both about the same, not because of rare actions but because the overlapping-state policies give similar doses at the wrong times (twice the hours with low pressure), which FQE, scoring each decision on the clinician's own states, can't follow.
-      verify: checked, FQE values the twin's different choices (half the windows) only about 0.01 worse each, while the true gap over the stay is 0.35; open is why, perhaps because each logged action is followed by the clinician's corrections.
+      shows: at 2 h and 4 h they don't; WIS is too noisy to see the gap, and FQE rates both about the same, because these overlapping-state policies give similar doses at the wrong times (15 to 20 hours with low pressure against 9 to 11), which FQE, scoring each decision on the clinician's own states, can't follow. At 1 h, where the tuned support constraint is loose (0.1), both estimators do rate the overlapping-state policy worse; it gives 9 L of fluid against 2 L.
+      verify: that the 1 h policy is flagged for its fluid dose, not its timing. On the runs before tuning, FQE valued the 4 h twin's different choices (half the windows) only about 0.01 worse each, while the true gap over the stay is 0.35; open is why, perhaps because each logged action is followed by the clinician's corrections.
   - name: 3-scoring-table
     question: What does scoring on overlapping states do to the estimate?
     subtitle: FQI trained on overlapping states, scored on overlapping (hollow) and previous (filled) states
@@ -152,7 +152,7 @@ figures:
       clinician copy previous: clinician copy
     note:
       tests: whether the estimators say correctly if a policy is better or worse than current practice, the question a user asks.
-      shows: FQE calls every policy better than or equal to the clinician, right on the three that truly are, wrong on the three that are worse; WIS is close to a coin flip (CQL and BC called worse, the unconstrained FQI much better, overlapping states barely worse).
+      shows: FQE calls every policy better than or equal to the clinician, right on the three that truly are, wrong on the three that are worse; WIS is a coin flip (FQI and BC called worse, the unconstrained FQI much better, overlapping states barely worse).
       verify: whether any setting or estimator calls a truly worse policy worse.
 
 selection:             # figure 8: each seed, each estimator picks its lowest estimate
@@ -164,12 +164,12 @@ selection:             # figure 8: each seed, each estimator picks its lowest es
     every policy trained: all
     trained on previous states: {align: before}
     "previous states, support constraint kept":   # drops the unconstrained FQI too
-      - {kind: fqi, align: before, support: 0.3}
+      - {kind: fqi, align: before, support: any}
       - {kind: cql}
       - {kind: bc}
   note:
     tests: how good a policy you'd get by picking the one with the best estimate.
-    shows: the estimators pick the off-data policy of figure 4, so picking by estimate lands worse than the clinician unless the support constraint is enforced; counting estimates within 0.05 as ties only brings FQE to the clinician's level, and the truly best policy is among the ties in at most a quarter of seeds.
+    shows: the estimators pick the off-data policy of figure 4 (FQE on all 20 seeds, WIS on 12), so picking by estimate lands worse than the clinician (0.45 and 0.43 against 0.42) unless the support constraint is enforced; there both picks reach 0.39, short of the best policy (0.36). Counting estimates within 0.05 as ties, FQE cannot tell four policies apart, a random one of them is at 0.41 and the truly best is among them on 17 of 20 seeds; for WIS ties change little.
     verify: whether a pick on the change from the clinician (figure 10) does any better.
 
 diagnostics:           # figure 9: does the warning sign flag the bad estimates?
@@ -187,8 +187,8 @@ diagnostics:           # figure 9: does the warning sign flag the bad estimates?
     - [fqe_corrected, echo_before, "echo: agreement with the clinician's previous action minus current", false, false, 0]
   note:
     tests: whether ESS, agreement or support flag the bad estimates.
-    shows: ESS, agreement and support flag policies that leave the clinician's data but miss those trained on overlapping states; each cluster is one policy (99.8% of the spread is between policies), placed by its window and constraint, and a policy trained on overlapping states agrees with the clinician as often as its previous-state twin (within 0.02).
-    verify: the echo (last panel) needs no truth and does flag them, positive on all 20 seeds for every policy trained on overlapping states and negative for every other; open is whether it holds outside the simulator, where clinicians also repeat actions.
+    shows: ESS, agreement and support flag policies that leave the clinician's data but miss those trained on overlapping states; each cluster is one policy (99.5% of the spread is between policies), placed by its window and constraint, and agreement does not separate a policy trained on overlapping states from its previous-state twin (lower at 4 h, 0.49 against 0.58; higher at 1 h, 0.54 against 0.51).
+    verify: the echo (last panel) needs no truth and does flag them, positive on all 20 seeds for every policy trained on overlapping states and negative for every other, by a small margin at 1 h and 2 h (as low as +0.006); open is whether it holds outside the simulator, where clinicians also repeat actions.
 
 randomness:            # figure 11: the same recipes under less and more clinician randomness (decision C2)
   name: 11-randomness
@@ -196,17 +196,19 @@ randomness:            # figure 11: the same recipes under less and more clinici
   subtitle: Best policy of each learner at 20%, retrained at each level; 4 h windows, previous states
   # One run set per level (01_run.py --clinician-eps). The level is read from each run's
   # saved config, not from its name; a set with no runs yet is left out.
-  runs: ["*-ope-full-*", "*-ope-eps10-*", "*-ope-eps40-*"]
+  runs: ["*-last-ope-eps0-*", "*-last-ope-eps20-*", "*-last-ope-eps40-*"]
   reference: 0.2       # the level whose best policies are followed through the others
   policies: best
   panels: [wis_soft, fqe]   # one row each; these policies are scored on previous states either way
   note:
     tests: whether less clinician randomness (less overlap with any other policy) makes the estimates worse, and more makes them better.
+    shows: more randomness helps FQE, not WIS. FQE's optimism shrinks from 0% to 40% (clinician copy -0.14, -0.07, -0.01; FQI -0.12, -0.11, -0.07). WIS is tight but 0.10 to 0.20 too optimistic at 0%, and at 20% and 40% it rests on 1 to 4 stays and its error spreads over 0.2 to 0.3. At 0% no learner beats the clinician (0.32) and both estimators still rate them as good or better.
+    verify: why WIS at 0% is too optimistic for every policy, the clinician copy included. The randomness also moves the clinician's own mortality (0.32, 0.42, 0.57), so the levels differ in more than overlap.
 
 echo: before          # 05_ope_rescore.py also writes each policy's echo on this table (figure 9)
 
 rescore:               # WIS settings the run did not record, computed from its saved answers
-  # Run: uv run python scripts/sim/05_ope_rescore.py --runs "*-ope-full-*" (before the figures)
+  # Run: uv run python scripts/sim/05_ope_rescore.py --runs "*-last-ope-eps20-*" (before the figures)
   # Each policy is also rescored at its own alignment with the same settings, which must
   # reproduce the run's own column (`check`) exactly, or the script stops.
   - policies: {kind: fqi, align: same}   # FQI trained on overlapping states ...

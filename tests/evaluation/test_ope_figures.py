@@ -44,6 +44,10 @@ def test_select_filters_and_null():
         _table(), {"kind": "fqi", "support": None}, {"classes": CLASSES}
     )
     assert set(d["policy"]) == {"FQI 4 h, no support"}
+    d = ope_figures.select(
+        _table(), {"kind": "fqi", "support": "any"}, {"classes": CLASSES}
+    )  # a constraint of any size
+    assert set(d["policy"]) == {"FQI 4 h, before", "FQI 4 h, same"}
 
 
 def test_accuracy_counts_missing_and_errors():

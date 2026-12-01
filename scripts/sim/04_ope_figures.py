@@ -1,6 +1,6 @@
 """Q2 figures: off-policy estimates against the truth, one question per figure.
 
-    uv run python scripts/sim/04_ope_figures.py --runs "*-ope-full-*"
+    uv run python scripts/sim/04_ope_figures.py --runs "*-last-ope-eps20-*"
 
 Figures, `accuracy.csv` (per panel: points with a value, mean error, RMSE, rank
 correlation) and `6-selection.csv` (each estimator's pick per seed) go to
@@ -21,7 +21,9 @@ from sepsis.evaluation import harness, ope_figures
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument(
-        "--runs", default="*-ope-full-*", help="run folders under outputs/sim/runs/"
+        "--runs",
+        default="*-last-ope-eps20-*",
+        help="run folders under outputs/sim/runs/",
     )
     p.add_argument("--config", default="ope_figures")
     p.add_argument(

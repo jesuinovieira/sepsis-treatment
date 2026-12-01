@@ -19,7 +19,7 @@ DELTAS = (0.0, 0.02, 0.05)
 
 def main() -> None:
     cfg = harness.load_config("configs/sim/ope_figures.yaml")
-    df = ope_figures.add_derived(ope_figures.load("*-ope-full-*"), cfg["derived"])
+    df = ope_figures.add_derived(ope_figures.load("*-last-ope-eps20-*"), cfg["derived"])
     sel = cfg["selection"]
     clin = df.loc[df["kind"] == "clinician", "mortality"].mean()
     rows = []

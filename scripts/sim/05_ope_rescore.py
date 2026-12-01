@@ -1,6 +1,6 @@
 """Q2: WIS settings a run did not record, computed from its saved answers.
 
-    uv run python scripts/sim/05_ope_rescore.py --runs "*-ope-full-*"
+    uv run python scripts/sim/05_ope_rescore.py --runs "*-last-ope-eps20-*"
 
 For each run folder and each `rescore` entry of configs/sim/ope_figures.yaml, refits
 the behaviour classifier as the run did and writes the new columns to the run's
@@ -26,7 +26,9 @@ TOL = 1e-9
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument(
-        "--runs", default="*-ope-full-*", help="run folders under outputs/sim/runs/"
+        "--runs",
+        default="*-last-ope-eps20-*",
+        help="run folders under outputs/sim/runs/",
     )
     p.add_argument("--config", default="ope_figures")
     args = p.parse_args()

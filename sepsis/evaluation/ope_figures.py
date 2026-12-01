@@ -72,6 +72,15 @@ def load(runs: str | list[str]) -> pd.DataFrame:
         for run, f in by_run.items()
     }
     df["clinician_eps"] = df["run"].map(eps)
+    return add_rescore(df, folders)
+
+
+def add_rescore(df: pd.DataFrame, folders: list[Path]) -> pd.DataFrame:
+    """`df` (`results.load` of `folders`) with each run's `rescore.jsonl`
+    (05_ope_rescore.py) joined on run, seed and policy; unchanged if none has one."""
+    import json
+
+    by_run = {json.loads((f / "manifest.json").read_text())["run"]: f for f in folders}
     extra = [
         json.loads(line) | {"run": run}
         for run in df["run"].unique()
@@ -166,10 +175,17 @@ def figure_labels(d: pd.DataFrame) -> tuple[dict[str, str], str]:
 
 
 def _matches(d: pd.DataFrame, spec: dict[str, Any]) -> pd.Series:
-    """Rows whose columns equal every value of `spec` (None matches a missing value)."""
+    """Rows whose columns equal every value of `spec`. None matches a missing value
+    and `any` a value that is there, whatever it is (a support constraint tuned per
+    window)."""
     mask = pd.Series(True, index=d.index)
     for col, val in spec.items():
-        mask &= d[col].isna() if val is None else d[col] == val
+        if val is None:
+            mask &= d[col].isna()
+        elif val == "any":
+            mask &= d[col].notna()
+        else:
+            mask &= d[col] == val
     return mask
 
 
