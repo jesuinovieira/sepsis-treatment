@@ -32,7 +32,6 @@ import inspect
 import json
 import os
 import platform
-import resource
 import subprocess
 import time
 import uuid
@@ -51,6 +50,11 @@ from sepsis.evaluation import true_value
 from sepsis.policies import bc, fqi
 from sepsis.policies.clinician import WindowClinician
 from sepsis.sim import binning, model, sim
+
+try:  # `resource` is Unix-only, absent on Windows
+    import resource
+except ImportError:
+    resource = None
 
 CONFIG_DIR = paths.REPO_ROOT / "configs" / "sim"
 RUNS_DIR = paths.OUTPUTS_ROOT / "sim" / "runs"
@@ -399,7 +403,7 @@ def run(
             f.writelines(json.dumps(r) + "\n" for r in rows)
 
     manifest["finished"] = datetime.now(UTC).isoformat(timespec="seconds")
-    manifest["peak_memory_gb"] = round(_peak_memory_gb(), 2)
+    manifest["peak_memory_gb"] = _peak_memory_gb()
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
     return out
 
@@ -552,14 +556,22 @@ def _time_act(controller: sim.Controller) -> dict[str, float]:
 
 def _cpu_seconds() -> float:
     """CPU time of this process, all its threads, plus its finished child processes."""
+    if resource is None:  # Windows: this process only
+        return time.process_time()
     kids = resource.getrusage(resource.RUSAGE_CHILDREN)
     return time.process_time() + kids.ru_utime + kids.ru_stime
 
 
-def _peak_memory_gb() -> float:
-    """Peak resident memory of this process (Linux reports KB, macOS bytes)."""
+def _peak_memory_gb() -> float | None:
+    """Peak resident memory of this process (Linux reports KB, macOS bytes).
+
+    None on Windows, where it is not measured: `null` in the manifest, not `NaN`,
+    which strict JSON readers reject.
+    """
+    if resource is None:
+        return None
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return peak / (1e9 if platform.system() == "Darwin" else 1e6)
+    return round(peak / (1e9 if platform.system() == "Darwin" else 1e6), 2)
 
 
 def _short_hash(obj: Any) -> str:
