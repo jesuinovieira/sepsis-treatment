@@ -288,15 +288,6 @@ def fqe(
     FQE's optimism comes from evaluating FQI with the kind of model that chose its
     actions.
     """
-    value, sweeps, _ = fqe_fit(t, seed, iterations, model)
-    return value, sweeps
-
-
-def fqe_fit(
-    t: Table, seed: int, iterations: int | None = None, model: str = "trees"
-) -> tuple[float, int, Any]:
-    """`fqe`, returning its last regression as well: Q(state, action), for the checks
-    that look inside the estimate (`scripts/sim/q2_checks/`)."""
     assert model in FQE_MODELS, model
     r = np.where(t.done, t.mortality[t.patient], 0.0)
     horizon = int(np.bincount(t.patient).max())  # decisions in the longest stay
@@ -307,7 +298,7 @@ def fqe_fit(
     first = np.zeros(t.patient.size, bool)  # each stay's first row: admission
     first[np.unique(t.patient, return_index=True)[1]] = True
     P = None if t.P is None else t.P[first]
-    target, value, sweeps, reg = r.copy(), np.nan, 0, None
+    target, value, sweeps = r.copy(), np.nan, 0
     while sweeps < most:
         reg = FQE_MODELS[model](seed + sweeps).fit(X, target)
         target = r + np.where(t.done, 0.0, _q_policy(reg, t.S2, t.pi2, t.P2, t.coder))
@@ -318,7 +309,7 @@ def fqe_fit(
         sweeps += 1
         if sweeps >= least and abs(value - before) < FQE_TOL:
             break
-    return value, sweeps, reg
+    return value, sweeps
 
 
 def _q_policy(
