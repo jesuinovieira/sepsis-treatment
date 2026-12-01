@@ -37,6 +37,7 @@ def test_training_and_deciding_follow_the_policy_kind():
                 "train_seconds": 5.0,
                 "tfm_train_seconds": 400.0,
                 "act_seconds": 90.0,
+                "plan_seconds": 80.0,  # inside act: not added again
             },
         ]
     )

@@ -47,7 +47,9 @@ def per_row(df: pd.DataFrame) -> pd.DataFrame:
     out = pd.DataFrame(index=df.index)
     out["train_s"] = np.where(learner, col("train_seconds"), col("tfm_train_seconds"))
     out["train_cpu_s"] = np.where(learner, col("train_cpu_seconds"), np.nan)
-    out["decide_s"] = col("act_seconds") + col("plan_seconds")
+    # the oracle plans the whole stay when built; other planners plan inside `act`
+    oracle = df["kind"] == "mpc_oracle"
+    out["decide_s"] = col("act_seconds") + np.where(oracle, col("plan_seconds"), 0.0)
     out["decide_cpu_s"] = col("act_cpu_seconds")
     out["first_act_s"] = col("act_first_seconds")
     patient_hours = df["n_test"] * df["episode_hours"]
