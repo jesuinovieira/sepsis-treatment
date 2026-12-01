@@ -1,0 +1,13 @@
+# Simulate and cache the tuning seeds' data once, before the parallel sweep jobs read it
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds: [100, 101, 102]
+plugins: []
+policies:
+  - {policy: no_treatment}
+estimators: []

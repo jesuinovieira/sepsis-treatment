@@ -1,0 +1,32 @@
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds:
+- 100
+plugins:
+- sepsis.policies.mpc
+- sepsis.policies.mpc.tfm
+policies:
+- policy: mpc_tfm
+  state: full
+  support: true
+  hours: 1
+  width: 512
+  model_lr: 0.0003
+- policy: mpc_tfm
+  state: full
+  support: true
+  hours: 1
+  width: 512
+  model_lr: 0.001
+- policy: mpc_tfm
+  state: full
+  support: true
+  hours: 1
+  width: 512
+  model_lr: 0.003
+estimators: []

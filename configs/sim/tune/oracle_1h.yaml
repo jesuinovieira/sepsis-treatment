@@ -1,0 +1,56 @@
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds:
+- 100
+plugins:
+- sepsis.policies.mpc
+- sepsis.policies.mpc.tfm
+policies:
+- policy: mpc_oracle
+  hours: 1
+  steps: 150
+  lr: 0.1
+- policy: mpc_oracle
+  hours: 1
+  steps: 150
+  lr: 0.3
+- policy: mpc_oracle
+  hours: 1
+  steps: 150
+  lr: 1.0
+- policy: mpc_oracle
+  hours: 1
+  steps: 300
+  lr: 0.1
+- policy: mpc_oracle
+  hours: 1
+  steps: 300
+  lr: 0.3
+- policy: mpc_oracle
+  hours: 1
+  steps: 300
+  lr: 1.0
+- policy: mpc_oracle
+  hours: 1
+  steps: 600
+  lr: 0.1
+- policy: mpc_oracle
+  hours: 1
+  steps: 600
+  lr: 0.3
+- policy: mpc_oracle
+  hours: 1
+  steps: 600
+  lr: 1.0
+- policy: mpc_oracle
+  hours: 1
+  sweeps: 1
+- policy: mpc_oracle
+  hours: 1
+  sweeps: 6
+estimators: []

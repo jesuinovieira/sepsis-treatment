@@ -1,0 +1,72 @@
+data:
+  train: 3000
+  ope: 1000
+  test: 1000
+  clinician_eps: 0.2
+  episode_hours: 48
+  follow_up_hours: 120
+seeds:
+- 100
+plugins: []
+policies:
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.1
+  leaf: 5
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.1
+  leaf: 10
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.1
+  leaf: 20
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.3
+  leaf: 5
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.3
+  leaf: 10
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.3
+  leaf: 20
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.5
+  leaf: 5
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.5
+  leaf: 10
+- policy: fqi
+  hours: 1
+  align: before
+  support: 0.5
+  leaf: 20
+- policy: fqi
+  hours: 1
+  align: before
+  support: null
+  leaf: 5
+- policy: fqi
+  hours: 1
+  align: before
+  support: null
+  leaf: 10
+- policy: fqi
+  hours: 1
+  align: before
+  support: null
+  leaf: 20
+estimators: []
