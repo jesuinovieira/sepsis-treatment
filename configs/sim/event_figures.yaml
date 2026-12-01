@@ -1,0 +1,86 @@
+# Figures and tables for the event clock (ope_event.yaml) and its ablation
+# (event_ablation.yaml). Run: uv run python scripts/sim/07_event_figures.py
+# A part whose runs are not in outputs/sim/runs/ yet is skipped with a line saying so.
+truth: mortality                      # true mortality of the policy on the test patients
+clinician: clinician (as logged)      # the reference every policy is compared with
+logged: logged                        # the clinician's mortality in the held-out logs
+scatter_range: [-0.04, 1]             # both axes of the estimate scatters; as the Q2 figures, with room for a marker at 0
+min_seeds: 5                          # fewer seeds with a value: dots only, no median marker
+
+# A policy's estimate on its own table: a window policy is scored on the window table,
+# an event-clock policy on the event-clock table.
+own:
+  fqe_own: {window: fqe, event: fqe_event}
+  wis_own: {window: wis_soft, event: wis_event_soft}
+  wis_exact: {event: wis_event_exact_soft}   # clinician probabilities read from the simulator
+
+event:
+  runs: ["*-ope-event-*"]
+  extra:                              # policies taken from other runs, same seeds and patients
+    runs: ["*-ope-full-*"]
+    policies: ["CQL 4 h bins, align=before"]
+  # In display order. `mark` is the learner's shape; `short` its label on a scatter;
+  # `scatter: false` keeps a policy in the tables only.
+  policies:
+    - {policy: "BC 4 h bins, align=before, sampled", label: Clinician copy, short: copy, clock: window, mark: D}
+    - {policy: "FQI 4 h bins, align=before", label: FQI, clock: window, mark: o}
+    - {policy: "CQL 4 h bins, align=before", label: CQL, clock: window, mark: "^"}
+    - {policy: "clinician copy, event clock", label: Clinician copy, short: copy, clock: event, mark: D}
+    - {policy: "clinician copy, event clock, window features", label: "Clinician copy, 7 features", clock: event, mark: D, scatter: false}  # lands on the copy
+    - {policy: "BC, event clock", label: Greedy clone, short: clone, clock: event, mark: s}
+    - {policy: "FQI, event clock", label: FQI, clock: event, mark: o}
+    - {policy: "FQI, event clock, no support constraint", label: "FQI, no support constraint", short: "FQI, free", clock: event, mark: o}
+  clocks: {window: 4 h windows, event: Event clock}   # section headings and legend
+  truth:
+    name: 12-event-truth
+    question: Does a policy that decides at every reading treat better than one that decides every 4 h?
+    subtitle: True mortality on the same test patients; previous states for the window policies
+    note:
+      tests: whether the clinician copy stops dying more than the clinician once it decides at every reading (the ceiling), and whether a learner on that clock beats the window learners.
+  estimates:
+    name: 13-event-estimates
+    question: Do the estimates follow the truth on the event clock?
+    subtitle: Each policy scored on its own table; softened WIS, 0.99 on the policy's action
+    panels:                           # column -> panel title
+      fqe_own: FQE
+      wis_own: WIS, estimated clinician probabilities
+      wis_exact: WIS, exact clinician probabilities
+    note:
+      tests: whether FQE and WIS, which miss the truth on window tables, find it when the policy and the clinician share a clock and a vocabulary.
+
+ablation:
+  runs: ["*-event-ablation-*"]
+  grid:                               # the 2 x 2 on the window tables' 7 features
+    axis: vasopressor action coded
+    actions: {level: as a level, change: as a change}
+    clocks: {window: 1 h windows, event: Event clock}
+    cells:
+      - {policy: "FQI 1 h bins, align=before", clock: window, action: level}
+      - {policy: "FQI 1 h bins, vasopressor as a change", clock: window, action: change}
+      - {policy: "FQI, event clock, vasopressor as a level, window features", clock: event, action: level}
+      - {policy: "FQI, event clock, window features", clock: event, action: change}
+  steps:                              # the paired change in true mortality, `to` minus `from`
+    - label: "Change instead of level, 1 h windows"
+      from: "FQI 1 h bins, align=before"
+      to: "FQI 1 h bins, vasopressor as a change"
+    - label: "Change instead of level, event clock"
+      from: "FQI, event clock, vasopressor as a level, window features"
+      to: "FQI, event clock, window features"
+    - label: "Event clock instead of 1 h windows, level"
+      from: "FQI 1 h bins, align=before"
+      to: "FQI, event clock, vasopressor as a level, window features"
+    - label: "Event clock instead of 1 h windows, change"
+      from: "FQI 1 h bins, vasopressor as a change"
+      to: "FQI, event clock, window features"
+    - label: "Four chart features, event clock"
+      from: "FQI, event clock, window features"
+      to: "FQI, event clock"
+    - label: "Change instead of level, 4 h windows (M3)"
+      from: "FQI 4 h bins, align=before"
+      to: "FQI 4 h bins, vasopressor as a change"
+  figure:
+    name: 14-event-ablation
+    question: Where does the event-clock learner's gain come from?
+    subtitle: FQI with the 0.3 support constraint, previous states, same test patients in every cell
+    note:
+      tests: which difference between the tables carries the gain, one change at a time. The clock (a decision at every reading), the vasopressor action (a change of the rate, not a level) or the four chart features.

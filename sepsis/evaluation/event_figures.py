@@ -1,0 +1,465 @@
+"""Figures and tables for the event clock and its ablation, one question per figure.
+
+    from sepsis.evaluation import event_figures
+    event_figures.make_event(cfg, out)       # cfg: configs/sim/event_figures.yaml
+    event_figures.make_ablation(cfg, out)
+
+* `12-event-truth`: the true mortality of each policy, window policies above
+  event-clock ones. A dot per seed, the marker its median with the middle half of the
+  seeds; on the right the median, and the change from the clinician on the same seed
+  and patients (paired) with how many seeds are lower.
+* `13-event-estimates`: truth on x, estimate on y, as the Q2 scatters
+  (`ope_figures`), each policy scored on its own table (`own` in the config).
+* `14-event-ablation`: left, the 2 x 2 of clock by vasopressor coding, lines that are
+  not parallel meaning the two interact; right, each single change as a paired
+  difference in true mortality.
+
+Each figure has its table next to it (`<name>.csv`). Colour is the clock a policy
+decides on, the same two hues in every figure; shape is the learner.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from sepsis.evaluation import ope_figures as base
+from sepsis.evaluation import results
+
+CLOCK_COLOUR = {"window": base.COLOURS[0], "event": base.COLOURS[1]}
+OUTCOMES = ("fluid_l", "vaso_mean", "hypo_hours")  # what the policy did, in the tables
+
+
+def load_runs(patterns: str | list[str]) -> pd.DataFrame | None:
+    """The rows of the run folders matching `patterns`; None if there are none yet."""
+    folders = base.run_folders(patterns)
+    return results.load(folders) if folders else None
+
+
+def annotate(
+    df: pd.DataFrame, policies: list[dict[str, str]], own: dict[str, dict[str, str]]
+) -> pd.DataFrame:
+    """Adds each listed policy's `label`, `clock` and `mark`, and the `own` columns:
+    a policy's estimate on the table of its own clock (and its effective sample
+    size, `<column>_ess`). Policies not listed keep NaN there."""
+    df = df.copy()
+    by_name = {p["policy"]: p for p in policies}
+    for key in ("label", "clock", "mark"):
+        df[key] = df["policy"].map({n: p[key] for n, p in by_name.items()})
+    for col, sources in own.items():
+        for suffix in ("", "_ess"):
+            df[col + suffix] = np.nan
+            for clock, source in sources.items():
+                rows = df["clock"] == clock
+                if source + suffix in df:
+                    df.loc[rows, col + suffix] = df.loc[rows, source + suffix]
+    return df
+
+
+def load_event(cfg: dict[str, Any]) -> pd.DataFrame | None:
+    """The event-clock runs, with the `extra` policies of other runs on the same
+    seeds (the same test patients), annotated; None until the runs exist."""
+    ev = cfg["event"]
+    df = load_runs(ev["runs"])
+    if df is None:
+        return None
+    extra = ev.get("extra")
+    more = load_runs(extra["runs"]) if extra else None
+    if more is not None:
+        keep = more["policy"].isin(extra["policies"]) & more["seed"].isin(df["seed"])
+        df = pd.concat(
+            [df[~df["policy"].isin(extra["policies"])], more[keep]], ignore_index=True
+        )
+    return annotate(df, ev["policies"], cfg["own"])
+
+
+def paired(df: pd.DataFrame, a: str, b: str, col: str) -> pd.Series:
+    """`col` of policy `b` minus that of policy `a`, per seed, over the seeds that
+    have both: the same patients and charting noise, so the difference is the
+    policies'."""
+    wide = df[df["policy"].isin([a, b])].pivot_table(
+        index="seed", columns="policy", values=col
+    )
+    if a not in wide or b not in wide:
+        return pd.Series(dtype=float)
+    return (wide[b] - wide[a]).dropna()
+
+
+def truth_table(
+    df: pd.DataFrame, cfg: dict[str, Any], names: list[str]
+) -> pd.DataFrame:
+    """Per policy: seeds, the mean, SD and median of the true mortality, its paired
+    change from the clinician (mean, and seeds where it is lower), and what the
+    policy did on average (`OUTCOMES`)."""
+    truth, clinician = cfg["truth"], cfg["clinician"]
+    rows = []
+    for name in names:
+        g = df[df["policy"] == name]
+        if g.empty:
+            continue
+        v = g[truth]
+        diff = paired(df, clinician, name, truth)
+        row = {
+            "policy": name, "seeds": len(v), "mean": v.mean(), "sd": v.std(),
+            "median": v.median(), "q1": v.quantile(0.25), "q3": v.quantile(0.75),
+            "vs_clinician": diff.mean() if name != clinician else np.nan,
+            "lower": int((diff < 0).sum()) if name != clinician else np.nan,
+        }  # fmt: skip
+        rows.append(row | {c: g[c].mean() for c in OUTCOMES if c in g})
+    return pd.DataFrame(rows)
+
+
+def estimate_table(
+    df: pd.DataFrame, cfg: dict[str, Any], names: list[str], cols: list[str]
+) -> pd.DataFrame:
+    """Per policy and estimator: seeds with a value, the median truth and estimate,
+    the median and middle half of the error (estimate minus that seed's truth), the
+    RMSE, and the median effective sample size of a weighted estimate."""
+    truth = cfg["truth"]
+    rows = []
+    for name in names:
+        g = df[df["policy"] == name]
+        for col in cols:
+            ok = g.dropna(subset=[col])
+            if g.empty or ok.empty:
+                continue
+            err = ok[col] - ok[truth]
+            ess = ok[f"{col}_ess"].median() if f"{col}_ess" in ok else np.nan
+            rows.append(
+                {
+                    "policy": name, "estimator": col, "seeds": len(ok), "of": len(g),
+                    "truth": ok[truth].median(), "estimate": ok[col].median(),
+                    "error": err.median(), "error_q1": err.quantile(0.25),
+                    "error_q3": err.quantile(0.75),
+                    "rmse": float(np.sqrt((err**2).mean())), "ess": ess,
+                }
+            )  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+def steps_table(df: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
+    """Per step of the ablation: seeds with both policies, the mean, median and
+    middle half of the paired change in true mortality (`to` minus `from`), and the
+    seeds where it is lower."""
+    rows = []
+    for step in cfg["ablation"]["steps"]:
+        d = paired(df, step["from"], step["to"], cfg["truth"])
+        if d.empty:
+            continue
+        rows.append(
+            {
+                "step": step["label"], "from": step["from"], "to": step["to"],
+                "seeds": len(d), "mean": d.mean(), "median": d.median(),
+                "q1": d.quantile(0.25), "q3": d.quantile(0.75),
+                "lower": int((d < 0).sum()),
+            }
+        )  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+def _pyplot() -> Any:
+    """pyplot on a backend that draws to files: these figures never open a window,
+    and a windowing backend fails where there is no display."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    return plt
+
+
+def _strip(ax, values, y, colour, marker, min_seeds, rng, horizontal=True) -> None:
+    """A dot per seed around position `y`, and, with enough seeds, the median with
+    the middle half of the seeds."""
+    v = np.asarray(values, float)
+    jitter = y + rng.uniform(-0.13, 0.13, len(v)) if len(v) > 1 else np.full(len(v), y)
+    xy = (v, jitter) if horizontal else (jitter, v)
+    big = len(v) < min_seeds  # few seeds: the dots are the result, so they are larger
+    ax.scatter(
+        *xy, s=34 if big else 14, marker=marker, color=colour, lw=0, zorder=2,
+        alpha=0.9 if big else 0.5,
+    )  # fmt: skip
+    if big:
+        return
+    q1, mid, q3 = np.quantile(v, [0.25, 0.5, 0.75])
+    span, at = ([q1, q3], [y, y]) if horizontal else ([y, y], [q1, q3])
+    ax.plot(span, at, color=colour, lw=2.5, zorder=3, solid_capstyle="round")
+    centre = (mid, y) if horizontal else (y, mid)
+    ax.scatter(
+        *centre, s=64, marker=marker, color=colour, edgecolors=base.INK, lw=1.0, zorder=4
+    )  # fmt: skip
+
+
+def _plain(ax) -> None:
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.tick_params(labelsize=8, colors=base.MUTED)
+
+
+def _columns(ax, y, cells, at, colour, size, va="center") -> None:
+    """The numbers of a row, right of the plot, in columns starting at `at` (in
+    widths of the plot)."""
+    for x, text in zip(at, cells, strict=True):
+        ax.text(
+            x, y, text, transform=ax.get_yaxis_transform(), fontsize=size,
+            color=colour, va=va, linespacing=1.15,
+        )  # fmt: skip
+
+
+def _rows_axis(ax, headings: list[bool] | None = None) -> None:
+    """A y axis whose ticks are row names: no spine or tick marks, names in ink,
+    a group's heading in bold."""
+    ax.spines["left"].set_visible(False)
+    _plain(ax)
+    ax.tick_params(axis="y", length=0, labelsize=8.5)
+    labels = ax.get_yticklabels()
+    for tick, bold in zip(labels, headings or [False] * len(labels), strict=True):
+        tick.set_color(base.INK)
+        if bold:
+            tick.set_fontweight("bold")
+
+
+def truth_figure(df: pd.DataFrame, cfg: dict[str, Any], path: Path) -> pd.DataFrame:
+    """One row per policy, the true mortality on x; returns `truth_table`."""
+    plt = _pyplot()
+
+    ev, truth, clinician = cfg["event"], cfg["truth"], cfg["clinician"]
+    listed = [p for p in ev["policies"] if (df["policy"] == p["policy"]).any()]
+    table = truth_table(df, cfg, [clinician] + [p["policy"] for p in listed])
+    stats = table.set_index("policy")
+    # rows from the top: the clinician, then each clock's heading and its policies
+    rows: list[tuple[str, str | None, str, str]] = [
+        ("Clinician, as logged", clinician, base.COPY_COLOUR, "D")
+    ]
+    for clock, heading in ev["clocks"].items():
+        rows.append((heading, None, base.INK, ""))
+        rows += [
+            (p["label"], p["policy"], CLOCK_COLOUR[clock], p["mark"])
+            for p in listed
+            if p["clock"] == clock
+        ]
+    fig, ax = plt.subplots(figsize=(8.4, 0.42 * len(rows) + 1.3), layout="constrained")
+    rng = np.random.default_rng(0)
+    ref = stats.loc[clinician, "median"]
+    ax.axvline(ref, color=base.MUTED, lw=1, ls=":", zorder=0)
+    at = (1.03, 1.15, 1.31)  # median, change from the clinician, seeds lower
+    for i, (_, name, colour, marker) in enumerate(rows):
+        if name is None:
+            continue
+        y = len(rows) - 1 - i
+        _strip(
+            ax, df.loc[df["policy"] == name, truth], y, colour, marker,
+            cfg["min_seeds"], rng,
+        )  # fmt: skip
+        s = stats.loc[name]
+        cells = [f"{s['median']:.2f}", "", ""]
+        if name != clinician:
+            cells[1:] = (
+                f"{s['vs_clinician']:+.2f}",
+                f"{int(s['lower'])}/{int(s['seeds'])}",
+            )
+        _columns(ax, y, cells, at, base.INK, 8)
+    heads = ["median", "change from\nthe clinician", "seeds\nlower"]
+    _columns(ax, len(rows) - 0.45, heads, at, base.MUTED, 7, va="bottom")
+    ax.set_yticks(range(len(rows) - 1, -1, -1), [r[0] for r in rows])
+    ax.set_ylim(-0.6, len(rows) - 0.4)
+    ax.set_xlabel(
+        f"true mortality   (dotted: the clinician's median, {ref:.2f})",
+        fontsize=8, color=base.MUTED,
+    )  # fmt: skip
+    ax.grid(axis="x", color=base.SHADE, lw=0.8, zorder=0)
+    _rows_axis(ax, headings=[name is None for _, name, _, _ in rows])
+    base._footnote(fig, ev["truth"].get("note"))
+    base._title(fig, ev["truth"]["question"], _seeds(df, ev["truth"].get("subtitle")))
+    fig.savefig(path, dpi=150, bbox_inches="tight", pad_inches=0.1)
+    plt.close(fig)
+    return table
+
+
+def estimates_figure(df: pd.DataFrame, cfg: dict[str, Any], path: Path) -> pd.DataFrame:
+    """One panel per estimator, truth on x and estimate on y; returns `estimate_table`."""
+    plt = _pyplot()
+    from matplotlib.lines import Line2D
+
+    ev, truth = cfg["event"], cfg["truth"]
+    listed = [p for p in ev["policies"] if (df["policy"] == p["policy"]).any()]
+    names = [p["policy"] for p in listed]
+    panels = {c: t for c, t in ev["estimates"]["panels"].items() if df[c].notna().any()}
+    table = estimate_table(df, cfg, names, list(panels))
+    # the table has every policy; the scatter leaves out those marked `scatter: false`
+    listed = [p for p in listed if p.get("scatter", True)]
+    d = df[df["policy"].isin([p["policy"] for p in listed])]
+    labels = {p["policy"]: p.get("short", p["label"]) for p in listed}
+    logged = d[cfg["logged"]].median() if cfg["logged"] in d else None
+    fig, axes = plt.subplots(
+        1, len(panels), figsize=(4.3 * len(panels), 4.5), squeeze=False,
+        layout="constrained",
+    )  # fmt: skip
+    for ax, (col, title) in zip(axes[0], panels.items(), strict=True):
+        base._frame(ax, cfg["scatter_range"], logged)
+        means = {}
+        for p in listed:
+            g = d[d["policy"] == p["policy"]].dropna(subset=[col])
+            if g.empty:
+                continue
+            colour, few = CLOCK_COLOUR[p["clock"]], len(g) < cfg["min_seeds"]
+            ax.scatter(
+                g[truth], g[col], s=40 if few else 16, marker=p["mark"], color=colour,
+                alpha=0.9 if few else 0.55, lw=0, zorder=2,
+            )  # fmt: skip
+            tx = base._centre(g, truth, "median_iqr")
+            ty = base._centre(g, col, "median_iqr")
+            if not few:
+                base._summary_mark(ax, tx, ty, colour, p["mark"], False, "median_iqr")
+            means[p["policy"]] = {"tx": tx[0], "ty": ty[0]}
+        base._label_means(ax, pd.DataFrame.from_dict(means, orient="index"), labels)
+        stats = base._stats_line(base.accuracy(d[d[col].notna()], col, truth))
+        ax.set_title(f"{title}\n{stats}", fontsize=9, color=base.INK)
+        ax.set_xlabel("true mortality", fontsize=8, color=base.MUTED)
+    axes[0, 0].set_ylabel("estimated mortality", fontsize=8, color=base.MUTED)
+    handles = [
+        Line2D([], [], ls="", marker="o", color=CLOCK_COLOUR[c], ms=7, label=text)
+        for c, text in ev["clocks"].items()
+    ]
+    fig.legend(
+        handles=handles, loc="outside lower center", ncol=2, frameon=False, fontsize=8
+    )
+    base._footnote(fig, ev["estimates"].get("note"))
+    base._title(
+        fig, ev["estimates"]["question"], _seeds(df, ev["estimates"].get("subtitle"))
+    )
+    fig.savefig(path, dpi=150, bbox_inches="tight", pad_inches=0.1)
+    plt.close(fig)
+    return table
+
+
+def ablation_figure(
+    df: pd.DataFrame, cfg: dict[str, Any], path: Path
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Left, the grid of clock by vasopressor coding; right, each single change as a
+    paired difference. Returns the policies' `truth_table` and `steps_table`."""
+    plt = _pyplot()
+
+    ab, truth, clinician = cfg["ablation"], cfg["truth"], cfg["clinician"]
+    grid, least = ab["grid"], cfg["min_seeds"]
+    names = [clinician] + [n for n in dict.fromkeys(df["policy"]) if n != clinician]
+    cells, steps = truth_table(df, cfg, names), steps_table(df, cfg)
+    fig, (left, right) = plt.subplots(
+        1, 2, figsize=(11.5, 4.6), width_ratios=[1, 1.25], layout="constrained"
+    )
+    rng = np.random.default_rng(0)
+
+    # Left: a line per clock from one coding to the other
+    actions = list(grid["actions"])
+    ref = df.loc[df["policy"] == clinician, truth].median()
+    left.axhline(ref, color=base.MUTED, lw=1, ls=":", zorder=0)
+    for clock, text in grid["clocks"].items():
+        colour, ends = CLOCK_COLOUR[clock], []
+        for cell in grid["cells"]:
+            v = df.loc[df["policy"] == cell["policy"], truth]
+            if cell["clock"] != clock or v.empty:
+                continue
+            x = actions.index(cell["action"])
+            _strip(left, v, x, colour, "o", least, rng, horizontal=False)
+            ends.append((x, v.median()))
+        if not ends:
+            continue
+        xs, ys = zip(*sorted(ends), strict=True)
+        left.plot(xs, ys, color=colour, lw=2, zorder=1)
+        left.text(
+            xs[-1] + 0.22, ys[-1], f"{text}  {ys[-1]:.2f}", fontsize=8, color=base.INK,
+            va="center",
+        )  # fmt: skip
+    left.set_xticks(range(len(actions)), list(grid["actions"].values()), fontsize=8.5)
+    left.set_xlim(-0.4, len(actions) + 0.1)  # room for the lines' labels
+    left.set_xlabel(grid["axis"], fontsize=8, color=base.MUTED)
+    left.set_ylabel(
+        f"true mortality   (dotted: the clinician's median, {ref:.2f})",
+        fontsize=8, color=base.MUTED,
+    )  # fmt: skip
+    left.set_title("Clock by action coding, 7 features", fontsize=9, color=base.INK)
+    left.grid(axis="y", color=base.SHADE, lw=0.8, zorder=0)
+    _plain(left)
+    left.tick_params(axis="x", labelsize=8.5, colors=base.INK, length=0)
+
+    # Right: one row per single change
+    right.axvline(0, color=base.INK, lw=1, ls="--", zorder=0)
+    at = (1.03, 1.18)  # median, seeds lower
+    for i, (_, step) in enumerate(steps.iterrows()):
+        y = len(steps) - 1 - i
+        d = paired(df, step["from"], step["to"], truth)
+        _strip(right, d, y, base.MUTED, "o", least, rng)
+        numbers = [f"{step['median']:+.3f}", f"{step['lower']}/{step['seeds']}"]
+        _columns(right, y, numbers, at, base.INK, 8)
+    heads = ["median", "seeds\nlower"]
+    _columns(right, len(steps) - 0.45, heads, at, base.MUTED, 7, va="bottom")
+    right.set_yticks(range(len(steps) - 1, -1, -1), list(steps["step"]))
+    right.set_ylim(-0.6, len(steps) - 0.4)
+    right.set_xlabel(
+        "change in true mortality, same seed and patients (left of 0: fewer deaths)",
+        fontsize=8, color=base.MUTED,
+    )  # fmt: skip
+    right.set_title("One change at a time", fontsize=9, color=base.INK)
+    right.grid(axis="x", color=base.SHADE, lw=0.8, zorder=0)
+    _rows_axis(right)
+    base._footnote(fig, ab["figure"].get("note"))
+    base._title(fig, ab["figure"]["question"], _seeds(df, ab["figure"].get("subtitle")))
+    fig.savefig(path, dpi=150, bbox_inches="tight", pad_inches=0.1)
+    plt.close(fig)
+    return cells, steps
+
+
+def _seeds(df: pd.DataFrame, subtitle: str | None) -> str:
+    """The subtitle with the number of seeds, which is part of how to read a dot."""
+    n = df["seed"].nunique()
+    count = f"{n} seed{'s' if n != 1 else ''}, a dot each"
+    return f"{subtitle}; {count}" if subtitle else count
+
+
+def make_event(cfg: dict[str, Any], out: Path) -> dict[str, pd.DataFrame] | None:
+    """The event-clock figures and their tables into `out`; None, with a line saying
+    so, until the runs exist."""
+    df = load_event(cfg)
+    if df is None:
+        print(f"event clock skipped: no run folder matches {cfg['event']['runs']}")
+        return None
+    ev = cfg["event"]
+    missing = [
+        p["policy"] for p in ev["policies"] if p["policy"] not in set(df["policy"])
+    ]
+    if missing:
+        print("event clock: not in the runs, left out:", missing)
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"event clock: {df['seed'].nunique()} seeds")
+    tables = {
+        ev["truth"]["name"]: truth_figure(df, cfg, out / f"{ev['truth']['name']}.png"),
+        ev["estimates"]["name"]: estimates_figure(
+            df, cfg, out / f"{ev['estimates']['name']}.png"
+        ),
+    }
+    _save(tables, out)
+    return tables
+
+
+def make_ablation(cfg: dict[str, Any], out: Path) -> dict[str, pd.DataFrame] | None:
+    """The ablation figure and its two tables into `out`; None, with a line saying
+    so, until the runs exist."""
+    ab = cfg["ablation"]
+    df = load_runs(ab["runs"])
+    if df is None:
+        print(f"ablation skipped: no run folder matches {ab['runs']}")
+        return None
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"ablation: {df['seed'].nunique()} seeds")
+    name = ab["figure"]["name"]
+    cells, steps = ablation_figure(df, cfg, out / f"{name}.png")
+    tables = {name: cells, f"{name}-steps": steps}
+    _save(tables, out)
+    return tables
+
+
+def _save(tables: dict[str, pd.DataFrame], out: Path) -> None:
+    for name, table in tables.items():
+        table.to_csv(out / f"{name}.csv", index=False, float_format="%.3f")
