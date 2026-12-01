@@ -24,7 +24,7 @@ from sklearn.ensemble import ExtraTreesRegressor
 from sklearn.metrics import r2_score
 from sklearn.model_selection import GroupKFold
 
-from sepsis import paths  # noqa: E402
+from sepsis import paths
 from sepsis.evaluation import harness, ope, ope_figures
 
 OUT = paths.OUTPUTS_ROOT / "sim" / "q2_checks"  # the CSVs, next to the runs

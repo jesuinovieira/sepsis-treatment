@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from sepsis import paths  # noqa: E402
+from sepsis import paths
 from sepsis.evaluation import harness, ope
 from sepsis.sim import model
 

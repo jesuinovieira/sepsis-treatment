@@ -53,7 +53,6 @@ BIN_DECIMALS = 9
 STATE_AGGREGATES = ("first", "mean", "last")
 RATE_AGGREGATES = ("sum", "max", "mean")  # for rate signals (vasopressors)
 AMOUNT_AGGREGATES = ("sum", "rate")  # for amount signals (fluids): mL, or mL per hour
-DOSE_AGGREGATES = RATE_AGGREGATES  # kept for callers that still import it
 COMFORT_CARE = ("exclude", "truncate", "keep")
 STEP_KINDS = ("fixed", "event")
 AGE_SUFFIX = "_age_hours"

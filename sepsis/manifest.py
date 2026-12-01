@@ -26,7 +26,7 @@ import json
 import re
 import subprocess
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -124,7 +124,7 @@ def check_sha256sums(
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")  # noqa: UP017 (3.10 support)
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def data_manifest(mode: paths.Mode, cfg: dict[str, Any]) -> dict[str, Any]:
@@ -206,7 +206,7 @@ def start_run(
         raise ValueError(
             f"run name must be lowercase letters, digits and dashes: {name!r}"
         )
-    now = datetime.now(timezone.utc)  # noqa: UP017 (3.10 support)
+    now = datetime.now(UTC)
     run_id = f"{now:%Y-%m-%d}-{name}-{uuid.uuid4().hex[:6]}"
     folder = paths.outputs_dir(mode, "runs", run_id)
     folder.mkdir(parents=True)

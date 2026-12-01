@@ -20,7 +20,7 @@ from sklearn.ensemble import ExtraTreesRegressor
 from sklearn.metrics import r2_score
 from sklearn.model_selection import GroupKFold
 
-from sepsis import paths  # noqa: E402
+from sepsis import paths
 from sepsis.evaluation import harness, ope
 from sepsis.sim import binning
 
