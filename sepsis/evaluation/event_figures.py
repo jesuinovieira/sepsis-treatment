@@ -279,6 +279,119 @@ def _rows_axis(ax, headings: list[bool] | None = None) -> None:
             tick.set_fontweight("bold")
 
 
+# Where a label may sit around its marker, the preferred side first:
+# (right, up, horizontal anchor, vertical anchor).
+_SIDES = (
+    (1, 0, "left", "center"), (-1, 0, "right", "center"), (0, 1, "center", "bottom"),
+    (0, -1, "center", "top"), (1, 1, "left", "bottom"), (1, -1, "left", "top"),
+    (-1, 1, "right", "bottom"), (-1, -1, "right", "top"),
+)  # fmt: skip
+
+
+def _label_near(
+    ax, means: pd.DataFrame, labels: dict[str, str], colours: dict[str, str]
+) -> None:
+    """A label right next to each median marker, with no leader line: on the side of
+    its marker where it covers the least of the other markers, the spread bars, the
+    other labels and, counted for less, the panel's reference lines; the earlier side
+    of `_SIDES` on a tie. A label may run a little past the panel's right edge. Call
+    it once the figure is complete, since it measures the labels in pixels."""
+    fig = ax.figure
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    px = fig.dpi / 72  # pixels per point
+    to = ax.transData.transform
+    frame = ax.get_window_extent(renderer)
+    r = 5.5 * px  # a marker's half-size
+    # where a label may be: the panel, the labels' own margin, and some way to the right
+    edge = 3 * px
+    room = (frame.x0 - edge, frame.y0 - edge, frame.x1 + 34 * px, frame.y1 + edge)
+    # the panel's lines (the diagonal, the clinician's level), as small boxes along them
+    faint = []
+    for line in ax.lines:
+        xs, ys = line.get_xdata(), line.get_ydata()
+        if len(xs) != 2:
+            continue
+        ends = np.column_stack([xs, ys]).astype(float)
+        (x0, y0), (x1, y1) = line.get_transform().transform(ends)
+        steps = int(max(abs(x1 - x0), abs(y1 - y0)) / (3 * px)) + 1
+        for t in np.linspace(0, 1, steps):
+            x, y = x0 + t * (x1 - x0), y0 + t * (y1 - y0)
+            faint.append((x - 2 * px, y - 2 * px, x + 2 * px, y + 2 * px))
+    centres, size, solid = {}, {}, []
+    for name, m in means.iterrows():
+        cx, cy = to((m["tx"], m["ty"]))
+        centres[name] = (cx, cy)
+        probe = ax.text(0, 0, labels[name], fontsize=7)
+        box = probe.get_window_extent(renderer)
+        size[name] = (box.width + edge, box.height + edge)  # with a margin
+        probe.remove()
+        x0, x1 = to((m["xlo"], m["ty"]))[0], to((m["xhi"], m["ty"]))[0]
+        y0, y1 = to((m["tx"], m["ylo"]))[1], to((m["tx"], m["yhi"]))[1]
+        solid += [
+            (cx - r, cy - r, cx + r, cy + r),
+            (x0, cy - 2.5 * px, x1, cy + 2.5 * px),
+            (cx - 2.5 * px, y0, cx + 2.5 * px, y1),
+        ]
+
+    def box_of(name: str, side: int) -> tuple[float, float, float, float]:
+        right, up, _, _ = _SIDES[side]
+        (cx, cy), (w, h) = centres[name], size[name]
+        gap = r + (2.5 if right and up else 3.5) * px
+        x = cx + right * gap - (w if right < 0 else w / 2 if right == 0 else 0)
+        y = cy + up * gap - (h if up < 0 else h / 2 if up == 0 else 0)
+        return x, y, x + w, y + h
+
+    def covered(a, b) -> float:
+        return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(
+            0.0, min(a[3], b[3]) - max(a[1], b[1])
+        )
+
+    names, sides = list(means.index), range(len(_SIDES))
+    boxes = {(n, s): box_of(n, s) for n in names for s in sides}
+    # what a label covers on a side whatever the other labels do
+    alone = {}
+    for (n, s), b in boxes.items():
+        area = (b[2] - b[0]) * (b[3] - b[1])
+        alone[n, s] = (
+            sum(covered(b, o) for o in solid)
+            + 0.1 * sum(covered(b, o) for o in faint)
+            + 10 * (area - covered(b, room))  # a label must stay in its room
+            + 1e-3 * s
+        )
+
+    def cost(n: str, s: int, chosen: dict[str, int]) -> float:
+        others = (boxes[m, t] for m, t in chosen.items() if m != n)
+        return alone[n, s] + 2 * sum(covered(boxes[n, s], o) for o in others)
+
+    # Each label in turn takes its best side given the others, until none moves. That
+    # can stop with two labels in each other's way, so it is tried from many starts
+    # and the layout covering least is kept.
+    rng = np.random.default_rng(0)
+    best, least = dict.fromkeys(names, 0), np.inf
+    for start in range(60):
+        chosen = {n: int(rng.integers(len(_SIDES))) if start else 0 for n in names}
+        for _ in range(8):
+            before = dict(chosen)
+            for n in rng.permutation(names):
+                chosen[n] = min(sides, key=lambda s, n=n: cost(n, s, chosen))
+            if chosen == before:
+                break
+        total = sum(alone[n, s] + cost(n, s, chosen) for n, s in chosen.items()) / 2
+        if total < least:
+            best, least = dict(chosen), total
+    chosen = best
+    for name, side in chosen.items():
+        right, up, ha, va = _SIDES[side]
+        gap = 5.5 + (2.5 if right and up else 3.5)
+        text = ax.annotate(
+            labels[name], (means.loc[name, "tx"], means.loc[name, "ty"]),
+            xytext=(right * gap, up * gap), textcoords="offset points", ha=ha, va=va,
+            fontsize=7, color=colours.get(name, base.INK), zorder=5,
+        )  # fmt: skip
+        text.set_in_layout(False)
+
+
 def truth_figure(
     df: pd.DataFrame, cfg: dict[str, Any], path: Path, part: str = "event"
 ) -> pd.DataFrame:
@@ -349,7 +462,8 @@ def estimates_figure(
 ) -> pd.DataFrame:
     """One panel per estimator, truth on x and estimate on y; returns `estimate_table`.
     The figure is `cfg[part][key]`. With `dots: false` there, only each policy's
-    median and middle half of seeds are drawn, for a figure of many policies."""
+    median and middle half of seeds are drawn, for a figure of many policies. With
+    `leaders: false`, each label sits next to its marker, with no leader line."""
     plt = _pyplot()
     from matplotlib.lines import Line2D
 
@@ -369,6 +483,7 @@ def estimates_figure(
     # without dots a figure holds many policies: a label takes its family's colour
     shades = {name: colour for name, (_, colour) in groups(ev).items()}
     tints = None if dots else {p["policy"]: shades[group_of(p)] for p in listed}
+    near = []  # with `leaders: false`: (panel, its medians), labelled at the end
     fig, axes = plt.subplots(
         1, len(panels), figsize=(4.3 * len(panels), 4.5), squeeze=False,
         layout="constrained",
@@ -390,12 +505,23 @@ def estimates_figure(
             ty = base._centre(g, col, "median_iqr")
             if not few:
                 base._summary_mark(ax, tx, ty, colour, p["mark"], False, "median_iqr")
-            means[p["policy"]] = {"tx": tx[0], "ty": ty[0]}
-        base._label_means(
-            ax, pd.DataFrame.from_dict(means, orient="index"), labels, tints
-        )
+            means[p["policy"]] = {
+                "tx": tx[0], "ty": ty[0], "xlo": tx[1], "xhi": tx[2], "ylo": ty[1],
+                "yhi": ty[2],
+            }  # fmt: skip
+        frame = pd.DataFrame.from_dict(means, orient="index")
+        if spec.get("leaders", True):
+            base._label_means(ax, frame, labels, tints)
+        else:
+            near.append((ax, frame))
         ok = d[d[col].notna()]
         acc = base.accuracy(ok, col, truth)
+        # a policy marked `ess: false` (a control that follows the clinician) is left
+        # out of the title's range of effective sample sizes
+        apart = [p["policy"] for p in listed if not p.get("ess", True)]
+        if apart:
+            rest = base.accuracy(ok[~ok["policy"].isin(apart)], col, truth)
+            acc |= {k: rest[k] for k in ("ess_lo", "ess_hi")}
         ax.set_title(f"{title}\n{base._stats_line(acc)}", fontsize=9, color=base.INK)
         ax.set_xlabel("true mortality", fontsize=8, color=base.MUTED)
     axes[0, 0].set_ylabel("estimated mortality", fontsize=8, color=base.MUTED)
@@ -410,6 +536,8 @@ def estimates_figure(
     base._footnote(fig, spec.get("note"))
     subtitle = _seeds(df, spec.get("subtitle")) if dots else spec.get("subtitle", "")
     base._title(fig, spec["question"], subtitle)
+    for ax, frame in near:
+        _label_near(ax, frame, labels, tints or {})
     fig.savefig(path, dpi=150, bbox_inches="tight", pad_inches=0.1)
     plt.close(fig)
     return table

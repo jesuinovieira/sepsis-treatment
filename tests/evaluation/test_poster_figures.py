@@ -34,6 +34,7 @@ def test_every_decision_compares_two_policies_that_exist():
         s[k] for sec in spec["sections"] for s in sec["steps"] for k in ("from", "to")
     }
     assert names <= ran() | renamed
+    assert spec["baseline"]["policy"] in ran()
 
 
 def test_decisions_table_pairs_by_seed():
@@ -58,3 +59,13 @@ def test_decisions_table_pairs_by_seed():
     assert (r["seeds"], r["lower"]) == (4, 0)
     assert r["median"] == pytest.approx(0.10)
     assert (r["from_median"], r["to_median"]) == pytest.approx((0.415, 0.515))
+
+
+def test_notes_can_be_left_off_the_figures():
+    cfg = {
+        "notes": False,
+        "a": {"note": {"shows": "x"}, "steps": [{"note": 1, "b": 2}]},
+    }
+    assert poster_figures._without_notes(cfg) == {
+        "notes": False, "a": {"steps": [{"b": 2}]},
+    }  # fmt: skip

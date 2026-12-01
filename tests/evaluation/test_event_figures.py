@@ -147,3 +147,12 @@ def test_figures_and_tables_are_written(tmp_path, cfg, seeds, capsys):
     for name in ("12-event-truth", "13-event-estimates", "14-event-ablation"):
         assert (out / f"{name}.png").stat().st_size > 10_000
     assert len(tables["12-event-truth"]) == 9 and len(tables["14-event-ablation"]) == 8
+
+
+def test_labels_can_sit_next_to_their_markers(tmp_path, cfg):
+    write_runs(tmp_path, "last-ope-event", EVENT, range(6), noise=0.01)
+    write_runs(tmp_path, "last-ope-eps20", EPS20, range(6), noise=0.01)
+    cfg["event"]["estimates"]["leaders"] = False  # no leader lines
+    df = event_figures.load_event(cfg)
+    table = event_figures.estimates_figure(df, cfg, tmp_path / "near.png")
+    assert (tmp_path / "near.png").stat().st_size > 10_000 and len(table)

@@ -62,12 +62,20 @@ def decisions_table(df: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
 def decisions_figure(df: pd.DataFrame, cfg: dict[str, Any], path: Path) -> pd.DataFrame:
     """One row per decision under its section's heading: the paired change in true
     mortality, a dot per seed with the median and middle half of the seeds; on the
-    right the two true mortalities and the change. Returns `decisions_table`."""
+    right the two true mortalities and the change. With a `baseline` in the config,
+    the top row is that policy, the reference at 0: each seed's true mortality minus
+    the policy's median, which shows how far seeds differ before any change. Returns
+    `decisions_table`."""
     plt = event_figures._pyplot()
 
     spec, truth = cfg["decisions"], cfg["truth"]
     table = decisions_table(df, cfg)
-    rows: list[tuple[str, pd.Series | None]] = []  # (name, its table row or a heading)
+    # (name, its table row; None for a heading; "baseline" for the reference row)
+    rows: list[tuple[str, pd.Series | str | None]] = []
+    start = spec.get("baseline")
+    level = df.loc[df["policy"] == start["policy"], truth] if start else pd.Series()
+    if not level.empty:
+        rows.append((start["label"], "baseline"))
     for title, steps in table.groupby("section", sort=False):
         rows.append((str(title), None))
         rows += [(s["step"], s) for _, s in steps.iterrows()]
@@ -79,6 +87,15 @@ def decisions_figure(df: pd.DataFrame, cfg: dict[str, Any], path: Path) -> pd.Da
         if step is None:
             continue
         y = len(rows) - 1 - i
+        if isinstance(step, str):  # the baseline: its seeds around its own median
+            mid = level.median()
+            event_figures._strip(
+                ax, level - mid, y, base.COLOURS[0], "D", cfg["min_seeds"], rng
+            )
+            event_figures._columns(
+                ax, y, [f"{mid:.2f}", "reference", ""], at, base.INK, 8
+            )
+            continue
         d = event_figures.paired(df, step["from"], step["to"], truth)
         event_figures._strip(ax, d, y, base.COLOURS[0], "o", cfg["min_seeds"], rng)
         cells = [
@@ -106,10 +123,20 @@ def decisions_figure(df: pd.DataFrame, cfg: dict[str, Any], path: Path) -> pd.Da
     return table
 
 
+def _without_notes(cfg: Any) -> Any:
+    """`cfg` with every figure's `note` left out, so no text is drawn under it."""
+    if isinstance(cfg, dict):
+        return {k: _without_notes(v) for k, v in cfg.items() if k != "note"}
+    return [_without_notes(v) for v in cfg] if isinstance(cfg, list) else cfg
+
+
 def make_poster(cfg: dict[str, Any], out: Path) -> dict[str, pd.DataFrame]:
     """The three poster figures and a table each into `out`. A figure whose runs do
-    not exist yet is skipped with a line saying so."""
+    not exist yet is skipped with a line saying so. With `notes: false` in the config
+    the figures' notes are not drawn under them."""
     out.mkdir(parents=True, exist_ok=True)
+    if not cfg.get("notes", True):
+        cfg = _without_notes(cfg)
     tables = dict(event_figures.make_event(cfg, out, "cast") or {})  # figures 1 and 3
     df = load_decisions(cfg)
     spec = cfg["decisions"]

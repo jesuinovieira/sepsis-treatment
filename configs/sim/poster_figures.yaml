@@ -13,6 +13,7 @@ clinician: clinician (as logged)      # the reference every policy is compared w
 logged: logged                        # the clinician's mortality in the held-out logs
 scatter_range: [-0.04, 0.9]           # both axes of figure 3
 min_seeds: 5                          # fewer seeds with a value: dots only, no median marker
+notes: false                          # each figure's `note` is its record here, not drawn under it
 
 # The previous-state estimate of a window policy whatever it was trained on
 # (wis_before_soft: 05_ope_rescore.py). As in ope_figures.yaml.
@@ -46,13 +47,14 @@ cast:
     learner: {title: "Learners, from the clinician's logs", colour: 0}
     planner: {title: "Planners (MPC), replanning every hour", colour: 2}
   # In display order. `truth: false`: only in figure 3, where the estimates are tested
-  # on it: the control, and two harmful changes of figure 2.
+  # on it: the control, and two harmful changes of figure 2. `ess: false`: left out of
+  # figure 3's range of effective sample sizes (the copy follows the clinician: 94).
   policies:
-    - {policy: "BC 4 h bins, align=before, sampled", label: Clinician copy, short: clinician copy, group: control, clock: window, mark: D, truth: false}
-    - {policy: "BC 4 h bins, align=before", label: BC, short: BC, group: learner, clock: window, mark: s}
-    - {policy: "FQI 4 h bins, align=before", label: FQI, short: FQI, group: learner, clock: window, mark: o}
-    - {policy: "CQL 4 h bins, align=before", label: CQL, short: CQL, group: learner, clock: window, mark: "^"}
-    - {policy: "FQI, event clock, window features", label: "FQI on the event clock (a decision at every reading)", short: "FQI, event clock", group: learner, clock: event, mark: p}
+    - {policy: "BC 4 h bins, align=before, sampled", label: Clinician copy, short: clinician copy, group: control, clock: window, mark: D, truth: false, ess: false}
+    - {policy: "BC 4 h bins, align=before", label: "BC, 4 h windows", short: BC, group: learner, clock: window, mark: s}
+    - {policy: "FQI 4 h bins, align=before", label: "FQI, 4 h windows", short: FQI, group: learner, clock: window, mark: o}
+    - {policy: "CQL 4 h bins, align=before", label: "CQL, 4 h windows", short: CQL, group: learner, clock: window, mark: "^"}
+    - {policy: "FQI, event clock, window features", label: "FQI, event clock (a decision at every reading)", short: "FQI, event clock", group: learner, clock: event, mark: p}
     - {policy: "FQI 4 h bins, align=same", label: "FQI, trained on overlapping states", short: "FQI, overlapping", group: learner, clock: window, mark: X, truth: false}
     - {policy: "FQI 4 h bins, align=before, no support constraint", label: "FQI, no support constraint", short: "FQI, no constraint", group: learner, clock: window, mark: v, truth: false}
     - {policy: "mpc tfm, state=chart, support=True", label: "MPC on a model learned from the chart (TFM)", short: MPC TFM, group: planner, clock: mpc, mark: h}
@@ -61,7 +63,7 @@ cast:
   truth:
     name: 1-truth
     question: How well does each policy really treat?
-    subtitle: True mortality on the same test patients; learners on 4 h windows unless named
+    subtitle: True mortality on the same test patients
     note:
       tests: how far each policy is from the clinician and from the best achievable, once it treats patients.
       shows: learners on 4 h windows gain little on the clinician (0.36 to 0.40 against 0.42). Planning on a model gains much more (0.15 to 0.28), and the oracle shows what is achievable. FQI deciding at every reading (0.22) does better than the planner on a learned model (0.28) and comes close to planning on the true equations (0.17).
@@ -70,6 +72,7 @@ cast:
     question: Do estimates made from the logs see any of this?
     subtitle: Median and middle half of 20 seeds; every policy scored on previous states; softened WIS (0.99)
     dots: false
+    leaders: false                    # labels next to their markers, no leader lines
     panels:
       wis_own: WIS
       fqe_own: FQE
@@ -84,8 +87,8 @@ decisions:
   subtitle: FQI; change in true mortality from one decision, same seeds and test patients
   runs: ["*-last-ope-eps20-*"]
   extra:
-    # The event-clock learners were not tuned (support 0.3). Their window reference is
-    # the 1 h FQI of the runs before tuning, which has the same settings.
+    # The event-clock and change-coded learners were not tuned (support 0.3). Their
+    # window reference is the FQI of the runs before tuning, which has the same settings.
     - runs: ["*-ope-full-*"]
       policies: ["FQI 1 h bins, align=before"]
       rename: {"FQI 1 h bins, align=before": "FQI 1 h bins, align=before, support 0.3"}
@@ -93,6 +96,12 @@ decisions:
       policies:
         - "FQI, event clock, vasopressor as a level, window features"
         - "FQI, event clock, window features"
+        - "FQI 1 h bins, vasopressor as a change"
+  # The top row: the default recipe every 4 h step starts from, each seed drawn as
+  # its true mortality minus the recipe's median.
+  baseline:
+    policy: "FQI 4 h bins, align=before"
+    label: "Baseline: 4 h windows, previous states, support constraint"
   sections:
     - title: Which state the table pairs with an action
       steps:
@@ -110,8 +119,16 @@ decisions:
         - label: "Every reading, not 1 h windows"
           from: "FQI 1 h bins, align=before, support 0.3"
           to: "FQI, event clock, vasopressor as a level, window features"
-        - label: "Every reading, and the vasopressor as a change of rate"
+    # On windows a change is decoded as its median number of steps in the logs. At
+    # 4 h that loses a third of the clinician's dose, at 1 h a tenth
+    # (scripts/sim/q2_checks/change_copy.py), so the window row is the 1 h one.
+    - title: How the vasopressor is chosen
+      steps:
+        - label: "As a change of rate, not a level (1 h)"
           from: "FQI 1 h bins, align=before, support 0.3"
+          to: "FQI 1 h bins, vasopressor as a change"
+        - label: "As a change of rate, not a level (every reading)"
+          from: "FQI, event clock, vasopressor as a level, window features"
           to: "FQI, event clock, window features"
     - title: Staying near the clinician's data
       steps:
@@ -120,5 +137,5 @@ decisions:
           to: "FQI 4 h bins, align=before, no support constraint"
   note:
     tests: what each decision of the standard pipeline costs in true mortality, one change at a time.
-    shows: pairing an action with the state that already holds its effect is the costly one (+0.35). A finer window alone changes nothing, and deciding at every reading helps only when the vasopressor is chosen as a change of rate (-0.20). Dropping the support constraint costs 0.05.
-    verify: the reward here is the hidden damage added at each step, which real data does not have; that decision is not tested in the last run.
+    shows: pairing an action with the state that already holds its effect is the costly one (+0.35). A finer window alone changes nothing. Deciding at every reading costs 0.07 with the vasopressor as a level; choosing it as a change of rate then gains 0.26, while on 1 h windows the same coding costs 0.03. Dropping the support constraint costs 0.05.
+    verify: on 1 h windows the change coding still loses about a tenth of the clinician's dose when decoded, checked on one seed. The reward here is the hidden damage added at each step, which real data does not have; that decision is not tested in the last run.
