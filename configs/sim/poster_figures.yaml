@@ -1,0 +1,124 @@
+# The three poster figures, one per result set of the team story.
+# Run: uv run python scripts/sim/09_poster_figures.py
+# Rules that keep them one set:
+# - One default recipe per policy: 4 h windows, previous states (what is charted before
+#   the decision), support constraint kept, the last run's tuned settings. A policy is
+#   in another recipe only where a figure names the change.
+# - One unit: true mortality on the same 20 seeds and test patients, the clinician as
+#   the reference.
+# - One colour per kind of policy: learners, planners, and the clinician's grey.
+# The detailed figures (ope_figures.yaml, event_figures.yaml) hold the rest.
+truth: mortality                      # true mortality of the policy on the test patients
+clinician: clinician (as logged)      # the reference every policy is compared with
+logged: logged                        # the clinician's mortality in the held-out logs
+scatter_range: [-0.04, 0.9]           # both axes of figure 3
+min_seeds: 5                          # fewer seeds with a value: dots only, no median marker
+
+# The previous-state estimate of a window policy whatever it was trained on
+# (wis_before_soft: 05_ope_rescore.py). As in ope_figures.yaml.
+derived:
+  wis_soft_corrected: {by: align, same: wis_before_soft, before: wis_soft}
+  wis_soft_corrected_ess: {by: align, same: wis_before_soft_ess, before: wis_soft_ess}
+  fqe_corrected: {by: align, same: fqe_before, before: fqe}
+
+# A policy's estimate on the table of its own clock: a window policy on its window
+# table, an event-clock policy on the event-clock table, an MPC policy (replayed on
+# the logs at each hourly decision) on the 1 h window table. Previous states throughout.
+own:
+  fqe_own: {window: fqe_corrected, event: fqe_event, mpc: fqe}
+  wis_own: {window: wis_soft_corrected, event: wis_event_soft, mpc: wis_soft}
+
+# Figures 1 and 3 share one cast.
+cast:
+  runs: ["*-last-ope-eps20-*"]
+  extra:
+    # FQI on the event clock with the window tables' 7 features and the vasopressor
+    # chosen as a change of rate (figure 2 shows what each of the two does).
+    - runs: ["*-last-event-ablation-*"]
+      policies: ["FQI, event clock, window features"]
+    - runs: ["*-last-mpc-ope-*"]
+      policies:
+        - "mpc oracle, hours=1"
+        - "mpc fit, hours=1"
+        - "mpc tfm, state=chart, support=True"
+  groups:
+    control: {title: Clinician copy (the estimators' control), colour: neutral}
+    learner: {title: "Learners, from the clinician's logs", colour: 0}
+    planner: {title: "Planners (MPC), replanning every hour", colour: 2}
+  # In display order. `truth: false`: only in figure 3, where the estimates are tested
+  # on it: the control, and two harmful changes of figure 2.
+  policies:
+    - {policy: "BC 4 h bins, align=before, sampled", label: Clinician copy, short: clinician copy, group: control, clock: window, mark: D, truth: false}
+    - {policy: "BC 4 h bins, align=before", label: BC, short: BC, group: learner, clock: window, mark: s}
+    - {policy: "FQI 4 h bins, align=before", label: FQI, short: FQI, group: learner, clock: window, mark: o}
+    - {policy: "CQL 4 h bins, align=before", label: CQL, short: CQL, group: learner, clock: window, mark: "^"}
+    - {policy: "FQI, event clock, window features", label: "FQI on the event clock (a decision at every reading)", short: "FQI, event clock", group: learner, clock: event, mark: p}
+    - {policy: "FQI 4 h bins, align=same", label: "FQI, trained on overlapping states", short: "FQI, overlapping", group: learner, clock: window, mark: X, truth: false}
+    - {policy: "FQI 4 h bins, align=before, no support constraint", label: "FQI, no support constraint", short: "FQI, no constraint", group: learner, clock: window, mark: v, truth: false}
+    - {policy: "mpc tfm, state=chart, support=True", label: "MPC on a model learned from the chart (TFM)", short: MPC TFM, group: planner, clock: mpc, mark: h}
+    - {policy: "mpc fit, hours=1", label: "MPC on the true equations, patient fitted to the chart", short: MPC fit, group: planner, clock: mpc, mark: P}
+    - {policy: "mpc oracle, hours=1", label: "MPC oracle (true equations, true patient)", short: MPC oracle, group: planner, clock: mpc, mark: "*"}
+  truth:
+    name: 1-truth
+    question: How well does each policy really treat?
+    subtitle: True mortality on the same test patients; learners on 4 h windows unless named
+    note:
+      tests: how far each policy is from the clinician and from the best achievable, once it treats patients.
+      shows: learners on 4 h windows gain little on the clinician (0.36 to 0.40 against 0.42). Planning on a model gains much more (0.15 to 0.28), and the oracle shows what is achievable. FQI deciding at every reading (0.22) does better than the planner on a learned model (0.28) and comes close to planning on the true equations (0.17).
+  estimates:
+    name: 3-estimates
+    question: Do estimates made from the logs see any of this?
+    subtitle: Median and middle half of 20 seeds; every policy scored on previous states; softened WIS (0.99)
+    dots: false
+    panels:
+      wis_own: WIS
+      fqe_own: FQE
+    note:
+      tests: whether an estimate made from the clinician's logs lands on a policy's true mortality, from the best planner to two harmful learners.
+      shows: FQE gives 0.23 to 0.34 to every learned policy, whether its true mortality is 0.15 or 0.74, so it cannot tell a large gain from a small one or from harm. WIS rests on 1 to 4 stays and swings from 0.01 to 0.55. For the clinician copy both return the clinician's own mortality (0.42 and 0.43), although on 4 h windows the copy's true mortality is 0.49.
+
+# Figure 2: one learner, one change at a time, as a paired change in true mortality.
+decisions:
+  name: 2-decisions
+  question: What does each design decision cost?
+  subtitle: FQI; change in true mortality from one decision, same seeds and test patients
+  runs: ["*-last-ope-eps20-*"]
+  extra:
+    # The event-clock learners were not tuned (support 0.3). Their window reference is
+    # the 1 h FQI of the runs before tuning, which has the same settings.
+    - runs: ["*-ope-full-*"]
+      policies: ["FQI 1 h bins, align=before"]
+      rename: {"FQI 1 h bins, align=before": "FQI 1 h bins, align=before, support 0.3"}
+    - runs: ["*-last-event-ablation-*"]
+      policies:
+        - "FQI, event clock, vasopressor as a level, window features"
+        - "FQI, event clock, window features"
+  sections:
+    - title: Which state the table pairs with an action
+      steps:
+        - label: "Overlapping states, not previous states (4 h)"
+          from: "FQI 4 h bins, align=before"
+          to: "FQI 4 h bins, align=same"
+    - title: How often a decision is made
+      steps:
+        - label: "2 h windows, not 4 h"
+          from: "FQI 4 h bins, align=before"
+          to: "FQI 2 h bins, align=before"
+        - label: "1 h windows, not 4 h"
+          from: "FQI 4 h bins, align=before"
+          to: "FQI 1 h bins, align=before"
+        - label: "Every reading, not 1 h windows"
+          from: "FQI 1 h bins, align=before, support 0.3"
+          to: "FQI, event clock, vasopressor as a level, window features"
+        - label: "Every reading, and the vasopressor as a change of rate"
+          from: "FQI 1 h bins, align=before, support 0.3"
+          to: "FQI, event clock, window features"
+    - title: Staying near the clinician's data
+      steps:
+        - label: "No support constraint (4 h)"
+          from: "FQI 4 h bins, align=before"
+          to: "FQI 4 h bins, align=before, no support constraint"
+  note:
+    tests: what each decision of the standard pipeline costs in true mortality, one change at a time.
+    shows: pairing an action with the state that already holds its effect is the costly one (+0.35). A finer window alone changes nothing, and deciding at every reading helps only when the vasopressor is chosen as a change of rate (-0.20). Dropping the support constraint costs 0.05.
+    verify: the reward here is the hidden damage added at each step, which real data does not have; that decision is not tested in the last run.
