@@ -1,4 +1,4 @@
-# Estimator analysis (Q2): can we trust a policy's score when it comes from the logs alone?
+# Analysis (Q2): can we trust a policy's score when it comes from the logs alone?
 
 ## The question
 
@@ -116,6 +116,15 @@ The MPC policies plan with a model of the patient and replan every hour.
 1. **Both estimators call the three MPC policies better than the clinician,** on all 20 seeds.
 2. **Neither says by how much.** FQE shows a gain of 0.12 to 0.15 where the true gain is 0.14 to 0.27. WIS rests on one stay.
 3. **Neither tells them from a window learner.** FQE rates each MPC policy worse than FQI at 1 h on 19 of 20 seeds, although their true mortality is 0.11 to 0.24 lower.
+
+### The learned model is optimistic about its own plans
+
+- At admission the learned-model MPC builds its first plan and predicts its final damage with its own model: 0.21 on average.
+- The simulated damage of the same patients is 0.64. It is above the prediction on all 20 seeds, by 1.3 to 4.6 times.
+- **Why:** a planner picks the plan its model scores best, so it lands where the model errs on the good side.
+- **Caveat, not like for like:** the prediction is for the first plan only; the controller revises its plan every hour.
+- **Caveat, damage is not mortality:** mortality is 1 - exp(-damage) for each patient, then averaged. A few patients with very high damage pull the average damage up (0.64), but each adds at most one death, so mortality is 0.28 and not 1 - exp(-0.64) = 0.47. The model's damage predictions are bounded by what the logs show, so it cannot predict those patients.
+- The reported mortality (0.28) is the simulator's, not the model's: this does not change it.
 
 ## Clinician randomness
 

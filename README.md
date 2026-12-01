@@ -82,4 +82,4 @@ uv run python scripts/sim/04_analysis_figures.py   # outputs/sim/figures/analysi
 - `docs/simulator.md`: the simulator, the harness, practices.
 - `docs/mimic.md`: MIMIC-IV data and pipeline.
 - `docs/decisions.md`: dated decisions.
-- `docs/estimator_analysis.md`: the results; Q2, the off-policy estimates against the truth.
+- `docs/analysis.md`: the results; Q2, the off-policy estimates against the truth.

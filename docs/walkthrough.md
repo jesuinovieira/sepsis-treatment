@@ -1,7 +1,7 @@
 # Walkthrough
 
 - Every step from data to figures, in the order of the course brief (`docs/project_instructions.md`, "The project in one minute").
-- Results: `docs/estimator_analysis.md`. Simulator details: `docs/simulator.md`. Dated decisions: `docs/decisions.md`.
+- Results: `docs/analysis.md`. Simulator details: `docs/simulator.md`. Dated decisions: `docs/decisions.md`.
 
 ## 1. A real system
 
@@ -100,16 +100,16 @@
 ## 5. Trusting the numbers
 
 - **Truth.** Every policy is run on the same 1,000 test patients per seed, 20 seeds. `sepsis/evaluation/true_value.py`.
-- **Estimates from the logs.** WIS and FQE on the held-out logs, compared with the truth: this is Q2 (`docs/estimator_analysis.md`).
+- **Estimates from the logs.** WIS and FQE on the held-out logs, compared with the truth: this is Q2 (`docs/analysis.md`).
   - Window policies: `sepsis/evaluation/ope.py`.
   - Per-decision policies: `sepsis/evaluation/ope_event.py`.
   - MPC policies, replayed on the logs at each decision: `sepsis/evaluation/ope_replay.py`.
   - Estimates a run did not record, from its saved answers: `sepsis/evaluation/rescore.py`.
 - **Units.** Hours, litres, mmHg, and mcg/kg/min for the vasopressor, stated at the top of `sepsis/sim/model.py`. A test checks that fluid is conserved.
-- **Limiting cases.** No treatment is the worst policy and MPC with the true model and patient the best; the oracle's planned damage equals its simulated damage. Numbers: `docs/estimator_analysis.md`, "Reference points and treatment burden".
+- **Limiting cases.** No treatment is the worst policy and MPC with the true model and patient the best; the oracle's planned damage equals its simulated damage. Numbers: `docs/analysis.md`, "Reference points and treatment burden".
 - **Reproduced result.** None from the paper. We rebuilt the AI Clinician's design (4 h windows, a learner on the logs) in our own simulator, so its numbers cannot be compared with ours. Its headline numbers are also off-policy estimates, and in our simulator such estimates do not follow the truth, so matching them would not show that a policy is good.
 - **Unseen conditions.** Policies are scored on test patients that are in no log, on 20 seeds, and the comparison is repeated with a clinician that takes 0% and 40% random actions. Not done: other simulator parameters or damage weights.
-- **Treatment burden.** Every run records the hours with pressure below 65 mmHg, the fluid given and the vasopressor rate per policy (same section of `docs/estimator_analysis.md`). No policy is held to a hard limit on them.
+- **Treatment burden.** Every run records the hours with pressure below 65 mmHg, the fluid given and the vasopressor rate per policy (same section of `docs/analysis.md`). No policy is held to a hard limit on them.
 - **Assumptions.**
   - The simulator's equations and parameters are invented; only aggregates are matched to MIMIC-IV.
   - Mortality is 1 - exp(-damage) at the end of the follow-up.
