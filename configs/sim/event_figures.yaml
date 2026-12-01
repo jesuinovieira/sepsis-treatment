@@ -1,5 +1,6 @@
-# Figures and tables for the event clock (ope_event.yaml) and its ablation
-# (event_ablation.yaml). Run: uv run python scripts/sim/07_event_figures.py
+# Figures and tables for the event clock, its ablation and the MPC policies, from the
+# last run (configs/sim/last/ope_event.yaml, event_ablation.yaml, mpc_ope.yaml: tuned
+# window learners). Run: uv run python scripts/sim/08_event_figures.py
 # A part whose runs are not in outputs/sim/runs/ yet is skipped with a line saying so.
 truth: mortality                      # true mortality of the policy on the test patients
 clinician: clinician (as logged)      # the reference every policy is compared with
@@ -8,16 +9,18 @@ scatter_range: [-0.04, 1]             # both axes of the estimate scatters; as t
 min_seeds: 5                          # fewer seeds with a value: dots only, no median marker
 
 # A policy's estimate on its own table: a window policy is scored on the window table,
-# an event-clock policy on the event-clock table.
+# an event-clock policy on the event-clock table, an MPC policy (replayed on the logs
+# at each hourly decision) on the 1 h window table. Previous states throughout.
 own:
-  fqe_own: {window: fqe, event: fqe_event}
-  wis_own: {window: wis_soft, event: wis_event_soft}
+  fqe_own: {window: fqe, event: fqe_event, mpc: fqe}
+  wis_own: {window: wis_soft, event: wis_event_soft, mpc: wis_soft}
   wis_exact: {event: wis_event_exact_soft}   # clinician probabilities read from the simulator
+  fqe_knn_own: {window: fqe_knn, mpc: fqe_knn}
 
 event:
-  runs: ["*-ope-event-*"]
+  runs: ["*-last-ope-event-*"]
   extra:                              # policies taken from other runs, same seeds and patients
-    runs: ["*-ope-full-*"]
+    runs: ["*-last-ope-eps20-*"]
     policies: ["CQL 4 h bins, align=before"]
   # In display order. `mark` is the learner's shape; `short` its label on a scatter;
   # `scatter: false` keeps a policy in the tables only.
@@ -37,6 +40,8 @@ event:
     subtitle: True mortality on the same test patients; previous states for the window policies
     note:
       tests: whether the clinician copy stops dying more than the clinician once it decides at every reading (the ceiling), and whether a learner on that clock beats the window learners.
+      shows: the ceiling goes away. The event-clock copy is within 0.01 of the clinician, with or without the four chart features, where the 4 h copy is 0.07 worse. FQI on the event clock reaches 0.20, below the clinician (0.42) and the tuned window learners (FQI 0.39, CQL 0.36) on all 20 seeds, with less fluid (1.0 L against 2.7 L) and fewer hours with low pressure (6.3 against 9.1). The greedy clone, which always takes the clinician's most likely action, is far worse (0.59).
+      verify: that the gain survives a reward real data has; every learner here trains on the hidden damage added at each step. Figure 14 asks where the gain comes from.
   estimates:
     name: 13-event-estimates
     question: Do the estimates follow the truth on the event clock?
@@ -47,9 +52,18 @@ event:
       wis_exact: WIS, exact clinician probabilities
     note:
       tests: whether FQE and WIS, which miss the truth on window tables, find it when the policy and the clinician share a clock and a vocabulary.
+      shows: FQE does. It is within 0.01 of the truth for the copy and 0.03 to 0.06 above it for FQI, where on the window tables it is 0.08 to 0.11 too optimistic; it calls both FQI policies better than the clinician on all 20 seeds and the greedy clone worse on 16 (0.14 too optimistic there). WIS does not. With about 60 probability ratios per stay it rests on one stay for every learned policy and scores the greedy clone at 0.02 for a truth of 0.59. The exact clinician probabilities do not help; the copy comes out about 0.05 too high with estimated probabilities and about 0.05 too low with exact ones.
+      verify: why exact probabilities push WIS low for the copy, and whether FQE's optimism on the greedy clone comes from actions the clinician rarely takes.
 
 ablation:
-  runs: ["*-event-ablation-*"]
+  runs: ["*-last-event-ablation-*"]
+  # The last run tuned the window FQI (support 0.1 at 1 h, 0.5 at 4 h, leaf 5) but not
+  # the change-coded or event-clock learners (support 0.3, leaf 10). The level-coded
+  # window cells are taken from the earlier runs on the same seeds and patients, which
+  # used support 0.3 and leaf 10, so each step still changes one thing.
+  extra:
+    runs: ["*-ope-full-*"]
+    policies: ["FQI 1 h bins, align=before", "FQI 4 h bins, align=before"]
   grid:                               # the 2 x 2 on the window tables' 7 features
     axis: vasopressor action coded
     actions: {level: as a level, change: as a change}
@@ -84,3 +98,56 @@ ablation:
     subtitle: FQI with the 0.3 support constraint, previous states, same test patients in every cell
     note:
       tests: which difference between the tables carries the gain, one change at a time. The clock (a decision at every reading), the vasopressor action (a change of the rate, not a level) or the four chart features.
+      shows: neither change works alone. Coding the vasopressor as a change makes the window learners worse (+0.03 at 1 h, +0.06 at 4 h), and the event clock with the vasopressor as a level is worse than 1 h windows (+0.07). Together they give -0.23 to -0.26, on all 20 seeds. The four chart features add -0.02.
+      verify: the change-coded window learners leave 21 to 24 hours of low pressure with little vasopressor; check how a change is turned back into a dose before reading the 4 h row as the answer to M3 (code the vasopressor as a change). The fluid action comes with the clock and is not separated.
+
+# MPC: the first policies truly far better than the clinician. Do the estimators see a
+# large real gain? Next to the window learners of the Q2 runs, same seeds and patients.
+mpc:
+  runs: ["*-last-mpc-ope-*"]
+  extra:
+    runs: ["*-last-ope-eps20-*"]
+    policies:
+      - "BC 1 h bins, align=before, sampled"
+      - "FQI 1 h bins, align=before"
+      - "CQL 4 h bins, align=before"
+  policies:
+    - {policy: "BC 1 h bins, align=before, sampled", label: "Clinician copy, 1 h", short: copy, clock: window, mark: D}
+    - {policy: "FQI 1 h bins, align=before", label: "FQI, 1 h", short: FQI, clock: window, mark: o}
+    - {policy: "CQL 4 h bins, align=before", label: "CQL, 4 h", short: CQL, clock: window, mark: "^"}
+    - {policy: "mpc oracle, hours=1", label: "Oracle (sees the hidden patient)", short: oracle, clock: mpc, mark: s}
+    - {policy: "mpc fit, hours=1", label: "Patient fitted to the chart", short: fitted, clock: mpc, mark: P}
+    - {policy: "mpc tfm, state=chart, support=True", label: "Learned model (TFM), fluid cap", short: TFM, clock: mpc, mark: X}
+  clocks: {window: Window learners, mpc: "MPC, replanning every hour"}
+  truth:
+    name: 15-mpc-truth
+    question: How much better than the clinician do the MPC policies treat?
+    subtitle: True mortality on the same test patients; previous states for the window learners
+    note:
+      tests: how large the real gain is that the estimators are asked to see.
+      shows: the oracle and the patient fitted to the chart cut mortality by 0.27 and 0.25 (0.15 and 0.17 against 0.42), the learned model with the fluid cap by 0.14, with more spread between seeds (0.23 to 0.37). Each beats the clinician on all 20 seeds; the best window learner gains 0.06.
+  estimates:
+    name: 16-mpc-estimates
+    question: Do the estimates see a policy that is truly much better than the clinician?
+    subtitle: Scored on previous states; softened WIS, 0.99 on the policy's action
+    panels:
+      wis_own: WIS soft 0.99
+      fqe_own: FQE trees
+      fqe_knn_own: FQE knn
+    note:
+      tests: whether WIS and FQE, which could not tell the window learners from the clinician, find policies whose true mortality is 0.14 to 0.27 lower.
+      shows: they see that MPC is better than the clinician, but not by how much, and not that it is better than a window learner. FQE gives the three MPC policies 0.27 to 0.30 for truths of 0.15 to 0.28, and FQI at 1 h 0.26 for a truth of 0.39; it rates each MPC policy worse than FQI on 19 of 20 seeds. Strict WIS matches no stay; softened, it rests on one stay and gives 0.03 to 0.07 for MPC and 0.05 for FQI at 1 h (medians).
+      verify: FQE scores what MPC does on the clinician's histories, not on the patients MPC would create; whether that is why the gain is cut in half. The oracle uses the hidden patient, which no estimate from the chart can see.
+  change:
+    name: 17-mpc-change
+    question: Do the estimators get the direction and the size of a large gain right?
+    subtitle: Change from the clinician's logged mortality, same seed; scored on previous states
+    change: true
+    scatter_range: [-0.6, 0.6]
+    panels:
+      wis_own: WIS soft 0.99
+      fqe_own: FQE trees
+    note:
+      tests: whether the estimators call the MPC policies better than current practice, and by how much, next to the window learners of figure 10.
+      shows: the direction is right for MPC on all 20 seeds with both estimators; the size is not. FQE shows -0.12 to -0.15 for true changes of -0.14 to -0.27, about what it shows for FQI at 1 h (-0.16, true -0.03). WIS shows -0.35 to -0.39 for MPC and -0.37 for FQI at 1 h (medians). An estimated gain of this size says the same thing about a policy that gains 0.27 and one that gains 0.03.
+      verify: whether any estimator or setting separates a large gain from a small one.

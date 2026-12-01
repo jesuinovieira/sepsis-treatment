@@ -1,8 +1,10 @@
-"""Figures and tables for the event clock and its ablation, one question per figure.
+"""Figures and tables for the event clock, its ablation and the MPC policies, one
+question per figure.
 
     from sepsis.evaluation import event_figures
-    event_figures.make_event(cfg, out)       # cfg: configs/sim/event_figures.yaml
+    event_figures.make_event(cfg, out)          # cfg: configs/sim/event_figures.yaml
     event_figures.make_ablation(cfg, out)
+    event_figures.make_event(cfg, out, "mpc")   # the same figures for the `mpc` part
 
 * `12-event-truth`: the true mortality of each policy, window policies above
   event-clock ones. A dot per seed, the marker its median with the middle half of the
@@ -13,9 +15,14 @@
 * `14-event-ablation`: left, the 2 x 2 of clock by vasopressor coding, lines that are
   not parallel meaning the two interact; right, each single change as a paired
   difference in true mortality.
+* `15-mpc-truth`, `16-mpc-estimates`: as 12 and 13 for the MPC policies, next to the
+  window learners of the Q2 runs on the same seeds.
+* `17-mpc-change`: as 16 with both axes as changes from the clinician's logged
+  mortality on the same seed (the Q2 figure 10): does the estimate get the direction
+  and the size of a large real gain?
 
 Each figure has its table next to it (`<name>.csv`). Colour is the clock a policy
-decides on, the same two hues in every figure; shape is the learner.
+decides on, the same hue in every figure; shape is the learner.
 """
 
 from __future__ import annotations
@@ -29,14 +36,16 @@ import pandas as pd
 from sepsis.evaluation import ope_figures as base
 from sepsis.evaluation import results
 
-CLOCK_COLOUR = {"window": base.COLOURS[0], "event": base.COLOURS[1]}
-OUTCOMES = ("fluid_l", "vaso_mean", "hypo_hours")  # what the policy did, in the tables
+CLOCK_COLOUR = dict(zip(("window", "event", "mpc"), base.COLOURS, strict=True))
+# What the policy did, in the tables; the echo where 05_ope_rescore.py wrote it.
+OUTCOMES = ("fluid_l", "vaso_mean", "hypo_hours", "echo_before")
 
 
 def load_runs(patterns: str | list[str]) -> pd.DataFrame | None:
-    """The rows of the run folders matching `patterns`; None if there are none yet."""
+    """The rows of the run folders matching `patterns`, with the columns of their
+    `rescore.jsonl` where there is one; None if there are no runs yet."""
     folders = base.run_folders(patterns)
-    return results.load(folders) if folders else None
+    return base.add_rescore(results.load(folders), folders) if folders else None
 
 
 def annotate(
@@ -59,21 +68,35 @@ def annotate(
     return df
 
 
-def load_event(cfg: dict[str, Any]) -> pd.DataFrame | None:
-    """The event-clock runs, with the `extra` policies of other runs on the same
-    seeds (the same test patients), annotated; None until the runs exist."""
-    ev = cfg["event"]
+def with_extra(df: pd.DataFrame, extra: dict[str, Any] | None) -> pd.DataFrame:
+    """`df` with the `extra` policies taken from other runs on the same seeds (the
+    same test patients). A policy `df` already has under that name is replaced, so a
+    run's row can be swapped for the same recipe run with other settings."""
+    more = load_runs(extra["runs"]) if extra else None
+    if more is None:
+        return df
+    keep = more["policy"].isin(extra["policies"]) & more["seed"].isin(df["seed"])
+    return pd.concat(
+        [df[~df["policy"].isin(extra["policies"])], more[keep]], ignore_index=True
+    )
+
+
+def load_event(cfg: dict[str, Any], part: str = "event") -> pd.DataFrame | None:
+    """The runs of a part of the config (`event`, `mpc`) with their `extra` policies
+    (`with_extra`), annotated; None until the runs exist."""
+    ev = cfg[part]
     df = load_runs(ev["runs"])
     if df is None:
         return None
-    extra = ev.get("extra")
-    more = load_runs(extra["runs"]) if extra else None
-    if more is not None:
-        keep = more["policy"].isin(extra["policies"]) & more["seed"].isin(df["seed"])
-        df = pd.concat(
-            [df[~df["policy"].isin(extra["policies"])], more[keep]], ignore_index=True
-        )
-    return annotate(df, ev["policies"], cfg["own"])
+    return annotate(with_extra(df, ev.get("extra")), ev["policies"], cfg["own"])
+
+
+def load_ablation(cfg: dict[str, Any]) -> pd.DataFrame | None:
+    """The ablation runs with their `extra` policies (`with_extra`); None until the
+    runs exist."""
+    ab = cfg["ablation"]
+    df = load_runs(ab["runs"])
+    return None if df is None else with_extra(df, ab.get("extra"))
 
 
 def paired(df: pd.DataFrame, a: str, b: str, col: str) -> pd.Series:
@@ -117,8 +140,10 @@ def estimate_table(
 ) -> pd.DataFrame:
     """Per policy and estimator: seeds with a value, the median truth and estimate,
     the median and middle half of the error (estimate minus that seed's truth), the
-    RMSE, and the median effective sample size of a weighted estimate."""
-    truth = cfg["truth"]
+    RMSE, the median effective sample size of a weighted estimate, and the share of
+    seeds where the estimate is on the truth's side of the clinician's logged
+    mortality (`right_side`: better called better, worse called worse)."""
+    truth, logged = cfg["truth"], cfg["logged"]
     rows = []
     for name in names:
         g = df[df["policy"] == name]
@@ -128,6 +153,11 @@ def estimate_table(
                 continue
             err = ok[col] - ok[truth]
             ess = ok[f"{col}_ess"].median() if f"{col}_ess" in ok else np.nan
+            side = (
+                ((ok[col] < ok[logged]) == (ok[truth] < ok[logged])).mean()
+                if logged in ok
+                else np.nan
+            )
             rows.append(
                 {
                     "policy": name, "estimator": col, "seeds": len(ok), "of": len(g),
@@ -135,6 +165,7 @@ def estimate_table(
                     "error": err.median(), "error_q1": err.quantile(0.25),
                     "error_q3": err.quantile(0.75),
                     "rmse": float(np.sqrt((err**2).mean())), "ess": ess,
+                    "right_side": side,
                 }
             )  # fmt: skip
     return pd.DataFrame(rows)
@@ -221,11 +252,13 @@ def _rows_axis(ax, headings: list[bool] | None = None) -> None:
             tick.set_fontweight("bold")
 
 
-def truth_figure(df: pd.DataFrame, cfg: dict[str, Any], path: Path) -> pd.DataFrame:
+def truth_figure(
+    df: pd.DataFrame, cfg: dict[str, Any], path: Path, part: str = "event"
+) -> pd.DataFrame:
     """One row per policy, the true mortality on x; returns `truth_table`."""
     plt = _pyplot()
 
-    ev, truth, clinician = cfg["event"], cfg["truth"], cfg["clinician"]
+    ev, truth, clinician = cfg[part], cfg["truth"], cfg["clinician"]
     listed = [p for p in ev["policies"] if (df["policy"] == p["policy"]).any()]
     table = truth_table(df, cfg, [clinician] + [p["policy"] for p in listed])
     stats = table.set_index("policy")
@@ -278,27 +311,41 @@ def truth_figure(df: pd.DataFrame, cfg: dict[str, Any], path: Path) -> pd.DataFr
     return table
 
 
-def estimates_figure(df: pd.DataFrame, cfg: dict[str, Any], path: Path) -> pd.DataFrame:
-    """One panel per estimator, truth on x and estimate on y; returns `estimate_table`."""
+def estimates_figure(
+    df: pd.DataFrame,
+    cfg: dict[str, Any],
+    path: Path,
+    part: str = "event",
+    key: str = "estimates",
+) -> pd.DataFrame:
+    """One panel per estimator, truth on x and estimate on y; returns `estimate_table`.
+    The figure is `cfg[part][key]`. With `change: true` there, both axes are changes
+    from the clinician's logged mortality on the same seed (its noise cancels) and
+    each panel reports how often the estimate gets the direction right."""
     plt = _pyplot()
     from matplotlib.lines import Line2D
 
-    ev, truth = cfg["event"], cfg["truth"]
+    ev, truth = cfg[part], cfg["truth"]
+    spec = ev[key]
+    change = spec.get("change", False)
+    lim = spec.get("scatter_range", cfg["scatter_range"])
     listed = [p for p in ev["policies"] if (df["policy"] == p["policy"]).any()]
     names = [p["policy"] for p in listed]
-    panels = {c: t for c, t in ev["estimates"]["panels"].items() if df[c].notna().any()}
+    panels = {c: t for c, t in spec["panels"].items() if df[c].notna().any()}
     table = estimate_table(df, cfg, names, list(panels))
     # the table has every policy; the scatter leaves out those marked `scatter: false`
     listed = [p for p in listed if p.get("scatter", True)]
     d = df[df["policy"].isin([p["policy"] for p in listed])]
     labels = {p["policy"]: p.get("short", p["label"]) for p in listed}
     logged = d[cfg["logged"]].median() if cfg["logged"] in d else None
+    if change:
+        d = d.assign(**{c: d[c] - d[cfg["logged"]] for c in [truth, *panels]})
     fig, axes = plt.subplots(
         1, len(panels), figsize=(4.3 * len(panels), 4.5), squeeze=False,
         layout="constrained",
     )  # fmt: skip
     for ax, (col, title) in zip(axes[0], panels.items(), strict=True):
-        base._frame(ax, cfg["scatter_range"], logged)
+        base._frame(ax, lim, logged, change)
         means = {}
         for p in listed:
             g = d[d["policy"] == p["policy"]].dropna(subset=[col])
@@ -315,10 +362,19 @@ def estimates_figure(df: pd.DataFrame, cfg: dict[str, Any], path: Path) -> pd.Da
                 base._summary_mark(ax, tx, ty, colour, p["mark"], False, "median_iqr")
             means[p["policy"]] = {"tx": tx[0], "ty": ty[0]}
         base._label_means(ax, pd.DataFrame.from_dict(means, orient="index"), labels)
-        stats = base._stats_line(base.accuracy(d[d[col].notna()], col, truth))
-        ax.set_title(f"{title}\n{stats}", fontsize=9, color=base.INK)
-        ax.set_xlabel("true mortality", fontsize=8, color=base.MUTED)
-    axes[0, 0].set_ylabel("estimated mortality", fontsize=8, color=base.MUTED)
+        ok = d[d[col].notna()]
+        acc = base.accuracy(ok, col, truth)
+        if change:  # same sign as the true change (a zero counts as wrong)
+            acc["direction"] = float((np.sign(ok[col]) == np.sign(ok[truth])).mean())
+        ax.set_title(f"{title}\n{base._stats_line(acc)}", fontsize=9, color=base.INK)
+        ax.set_xlabel(
+            "true change from the clinician" if change else "true mortality",
+            fontsize=8, color=base.MUTED,
+        )  # fmt: skip
+    axes[0, 0].set_ylabel(
+        "estimated change" if change else "estimated mortality",
+        fontsize=8, color=base.MUTED,
+    )  # fmt: skip
     handles = [
         Line2D([], [], ls="", marker="o", color=CLOCK_COLOUR[c], ms=7, label=text)
         for c, text in ev["clocks"].items()
@@ -326,10 +382,8 @@ def estimates_figure(df: pd.DataFrame, cfg: dict[str, Any], path: Path) -> pd.Da
     fig.legend(
         handles=handles, loc="outside lower center", ncol=2, frameon=False, fontsize=8
     )
-    base._footnote(fig, ev["estimates"].get("note"))
-    base._title(
-        fig, ev["estimates"]["question"], _seeds(df, ev["estimates"].get("subtitle"))
-    )
+    base._footnote(fig, spec.get("note"))
+    base._title(fig, spec["question"], _seeds(df, spec.get("subtitle")))
     fig.savefig(path, dpi=150, bbox_inches="tight", pad_inches=0.1)
     plt.close(fig)
     return table
@@ -418,27 +472,30 @@ def _seeds(df: pd.DataFrame, subtitle: str | None) -> str:
     return f"{subtitle}; {count}" if subtitle else count
 
 
-def make_event(cfg: dict[str, Any], out: Path) -> dict[str, pd.DataFrame] | None:
-    """The event-clock figures and their tables into `out`; None, with a line saying
-    so, until the runs exist."""
-    df = load_event(cfg)
+def make_event(
+    cfg: dict[str, Any], out: Path, part: str = "event"
+) -> dict[str, pd.DataFrame] | None:
+    """The figures of a part of the config (`event`, `mpc`) and their tables into
+    `out`: the truth, the estimates and, where the part has one, the `change` figure.
+    None, with a line saying so, until the runs exist."""
+    df = load_event(cfg, part)
+    ev = cfg[part]
     if df is None:
-        print(f"event clock skipped: no run folder matches {cfg['event']['runs']}")
+        print(f"{part} skipped: no run folder matches {ev['runs']}")
         return None
-    ev = cfg["event"]
     missing = [
         p["policy"] for p in ev["policies"] if p["policy"] not in set(df["policy"])
     ]
     if missing:
-        print("event clock: not in the runs, left out:", missing)
+        print(f"{part}: not in the runs, left out:", missing)
     out.mkdir(parents=True, exist_ok=True)
-    print(f"event clock: {df['seed'].nunique()} seeds")
-    tables = {
-        ev["truth"]["name"]: truth_figure(df, cfg, out / f"{ev['truth']['name']}.png"),
-        ev["estimates"]["name"]: estimates_figure(
-            df, cfg, out / f"{ev['estimates']['name']}.png"
-        ),
-    }
+    print(f"{part}: {df['seed'].nunique()} seeds")
+    name = ev["truth"]["name"]
+    tables = {name: truth_figure(df, cfg, out / f"{name}.png", part)}
+    for key in ("estimates", "change"):
+        if key in ev:
+            name = ev[key]["name"]
+            tables[name] = estimates_figure(df, cfg, out / f"{name}.png", part, key)
     _save(tables, out)
     return tables
 
@@ -447,7 +504,7 @@ def make_ablation(cfg: dict[str, Any], out: Path) -> dict[str, pd.DataFrame] | N
     """The ablation figure and its two tables into `out`; None, with a line saying
     so, until the runs exist."""
     ab = cfg["ablation"]
-    df = load_runs(ab["runs"])
+    df = load_ablation(cfg)
     if df is None:
         print(f"ablation skipped: no run folder matches {ab['runs']}")
         return None
