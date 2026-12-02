@@ -48,7 +48,8 @@ p { margin: 0 0 10px; }
 p:last-child, ul:last-child, ol:last-child { margin-bottom: 0; }
 ul, ol { margin: 0 0 10px; padding-left: 20px; }
 li { margin-bottom: 5px; }
-a { color: var(--prev); }
+a { color: inherit; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 2px; }
+a:hover { text-decoration-color: currentColor; }
 .big { font-size: 17.5px; line-height: 1.45; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 28px; }
 .row2 > * { min-width: 0; }
@@ -82,9 +83,19 @@ dl.model dd { margin: 0; color: var(--ink2); }
 .meth { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; font-size: 14.5px; }
 .meth li { position: relative; padding-left: 20px; margin: 0; }
 .meth li::before { content: ""; position: absolute; left: 0; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.verdict { font-weight: 700; font-size: 16.5px; margin: 2px 0 8px; max-width: 760px; }
 .cap { font-size: 14px; color: var(--ink2); margin-top: 8px; max-width: 880px; }
 .cap b { color: var(--ink); }
 .controls { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin: 6px 0 10px; }
+.play { display: inline-flex; align-items: center; gap: 8px; }
+.play button { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 12px; border: 1px solid var(--ink); border-radius: 7px; background: var(--ink); color: #fff; cursor: pointer; min-width: 118px; }
+.play input { width: 150px; accent-color: var(--ink); }
+.play button.stepb { min-width: 0; background: #fff; color: var(--ink); border-color: var(--axis); padding: 5px 9px; }
+.play { gap: 6px; }
+.playrow { margin: 10px 0 2px; }
+.play span { font-size: 13px; color: var(--ink2); min-width: 62px; font-variant-numeric: tabular-nums; }
+#loopOut.playing .out b, #loopOut.playing .out { color: var(--ink3); }
+#loopOut.playing .out b { opacity: .25; }
 .controls label { color: var(--ink2); font-size: 13px; margin-right: 6px; }
 .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--axis); border-radius: 7px; overflow: hidden; }
 .seg button { font: inherit; font-size: 13px; padding: 5px 11px; border: 0; background: transparent; color: var(--ink2); cursor: pointer; }
@@ -103,6 +114,10 @@ dl.model dd { margin: 0; color: var(--ink2); }
 .two-states { gap: 12px; margin: 10px 0; }
 .readout { font-size: 14px; background: var(--wash); border-radius: 8px; padding: 8px 12px; margin: 8px 0 0; }
 .scroll { overflow-x: auto; }
+.swipe { display: none; font-size: 12.5px; color: var(--ink2); margin: 6px 0 2px; }
+.swipe.on { display: block; }
+.phone { display: none; margin-top: 8px; }
+.phone td.bad { color: var(--same); font-weight: 700; }
 svg { width: 100%; height: auto; display: block; }
 svg.wide { min-width: 640px; }
 svg text { fill: var(--ink2); font: 11px var(--sans); }
@@ -145,6 +160,10 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   h1 { font-size: 26px; } .lede { font-size: 16px; } .sec { padding: 16px; } .sec > h2 { font-size: 20px; }
   .row2, .dark .take, .intro, .heads, .meth, .why { grid-template-columns: 1fr; }
   .checks, .lim { columns: 1; }
+  .phone { display: block; }
+  .phone table { font-size: 12px; } .phone th, .phone td { padding: 4px 5px; } .phone td.n, .phone th.n { white-space: normal; }
+  .play { flex-wrap: wrap; width: 100%; } .play input { flex: 1 1 120px; width: auto; min-width: 0; }
+  .outs { grid-template-columns: 1fr 1fr; }
 }
 </style>
 </head>
@@ -156,15 +175,15 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   MIMIC-IV, where every policy treats the same unseen patients and the true outcome is known.</p>
   <div class="heads">
     <div class="head"><b><span data-v="last|pol|fqi4|truth|mean" data-f="pct0"></span> → <span data-v="last|pol|fqi4same|truth|mean" data-f="pct0"></span></b>
-      true mortality when each state is read from its action's own 4 h window instead of the one before</div>
+      deaths under the learned policy when its state comes from the same 4 h window as the dose, not the previous one</div>
     <div class="head"><b><span data-v="last|pol|fqi4same|fqe|mean" data-f="pct0"></span></b>
-      what an off-policy estimate (FQE) gives that harmful policy; the clinician is at <span data-v="last|pol|clin|truth|mean" data-f="pct0"></span></div>
+      what the usual log-based check (FQE) estimates for that policy. The truth is <span data-v="last|pol|fqi4same|truth|mean" data-f="pct0"></span>; the clinician is at <span data-v="last|pol|clin|truth|mean" data-f="pct0"></span></div>
     <div class="head"><b><span data-v="last|pol|tfm|truth|mean" data-f="pct0"></span></b>
-      planning with a patient model learned from the same logs; the table learner gets <span data-v="last|pol|fqi1|truth|mean" data-f="pct0"></span>, the oracle <span data-v="last|pol|oracle|truth|mean" data-f="pct0"></span></div>
+      deaths when planning with a patient model learned from the same logs; the table learner gets <span data-v="last|pol|fqi1|truth|mean" data-f="pct0"></span>, a planner that knows the patient <span data-v="last|pol|oracle|truth|mean" data-f="pct0"></span></div>
   </div>
   <div class="authors"><b>Francisco Emiliano Lopez, Jesuino Vieira, Raphael Casey</b> · IFT6162, Université de Montréal and Mila, Fall 2026</div>
   <div class="links">
-    <a class="main" href="#loop">Try the closed loop</a><a href="#problem">The problem</a><a href="#window">1 · The window</a><a href="#estimates">2 · The estimates</a>
+    <a class="main" href="#window">1 · The window</a><a href="#loop">Try a patient</a><a href="#problem">The problem</a><a href="#estimates">2 · The estimates</a>
     <a href="#ladder">3 · What loses less</a><a href="#real">Grounding and checks</a><a href="#take">Takeaways</a>
     <a href="https://github.com/jesuinovieira/sepsis-treatment">Code and tests</a>
   </div>
@@ -176,17 +195,18 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <p class="kick">The problem</p>
   <h2>Sepsis policies are learned from ICU records, and the way the records are cut changes what is learned</h2>
   <div class="lead">
-    <p class="big">Reinforcement learning for sepsis learns when to give fluids and vasopressors from ICU records alone
-    (Komorowski 2018). To feed a learner, the records are cut into windows of a few hours, which changes them in two ways.</p>
+    <p class="big">In septic shock an infection drives the blood pressure dangerously low; fluids and vasopressors (drugs that
+    tighten the vessels) hold it up. Reinforcement learning learns when to give them from ICU records alone (Komorowski 2018).
+    To feed a learner, the records are cut into windows of a few hours, which changes them in two ways.</p>
     <ul class="meth">
       <li style="--c:var(--ink)"><b>The action.</b> Every dose change inside a window is merged into one action.</li>
-      <li style="--c:var(--same)"><b>The state.</b> 49 of 57 studies (86%) read it from the action's own window, after the dose began (Tang 2026).</li>
+      <li style="--c:var(--same)"><b>The state</b>, what the learner sees before it picks a dose. 49 of 57 studies (86%) read it from the same window as the action, after the dose began (Tang 2026).</li>
     </ul>
     <p>On patient records nobody can measure what either costs, or whether the usual check, an off-policy estimate from the
     same records, would notice. So we built a small simulator of septic shock, where every policy treats the same patients and
     the true outcome is known, and ask:</p>
     <ol class="q">
-      <li><a href="#window">Does a state from the action's own window change the learned policy?</a></li>
+      <li><a href="#window">Does reading the state from the same window as its action change the learned policy?</a></li>
       <li><a href="#estimates">Would off-policy estimates from the logs notice?</a></li>
       <li><a href="#ladder">From an oracle planner to offline RL, which lost information costs most?</a></li>
     </ol>
@@ -215,7 +235,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
         </svg>
         <dl class="model">
           <dt>z</dt><dd>volume, edema <i>E</i>, vasodilation, drug effect <i>c</i>, lactate, damage <i>D</i></dd>
-          <dt>s</dt><dd>chart summary: MAP, lactate, doses, time</dd>
+          <dt>s</dt><dd>chart summary: MAP (mean arterial pressure), lactate, doses, time</dd>
           <dt>a</dt><dd>fluid boluses, vasopressor rate</dd>
           <dt>w</dt><dd>infection course, antibiotic timing</dd>
         </dl>
@@ -254,28 +274,29 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
     <h3>The policies we compare, all scored by true mortality on 1,000 unseen patients</h3>
     <ul class="meth">
       <li style="--c:var(--clin)"><b>Clinician, the baseline.</b> A scripted protocol with 20% random actions. Its logs of 3,000 patients are all the learners see.</li>
-      <li style="--c:var(--prev)"><b>FQI on a table.</b> Offline RL on those logs in 1, 2 or 4 h windows, state from the <span style="color:var(--prev);font-weight:600">previous</span> or the <span style="color:var(--same);font-weight:600">same</span> window.</li>
-      <li style="--c:var(--plan)"><b>Planning (MPC), knowing less and less.</b> The true patient (oracle, a bound); the true equations fitted to the chart; <b>TFM</b>, a continuous-time model learned from the logs (Zhang 2024).</li>
-      <li style="--c:var(--ink)"><b>Off-policy estimates.</b> WIS and FQE: what one would compute without a simulator.</li>
+      <li style="--c:var(--prev)"><b>FQI on a table.</b> Fitted Q iteration, a standard offline RL method, on those logs in 1, 2 or 4 h windows, state from the <span style="color:var(--prev);font-weight:600">previous</span> or the <span style="color:var(--same);font-weight:600">same</span> window.</li>
+      <li style="--c:var(--plan)"><b>Planning (MPC), knowing less and less.</b> Model predictive control replans the doses with a patient model: the true patient (oracle, a bound); the true equations fitted to the chart; <b>TFM</b>, a continuous-time model learned from the logs (Zhang 2024).</li>
+      <li style="--c:var(--ink)"><b>Off-policy estimates.</b> A policy's mortality estimated from the clinician's logs alone, as one must without a simulator: WIS reweights the logged stays, FQE fits a value model.</li>
     </ul>
   </div>
 </section>
 
 <!-- ======================= 1 · The window ======================= -->
 <section class="sec" id="window">
-  <p class="kick"><span class="num">1</span>Does a state from the action's own window change the learned policy?</p>
+  <p class="kick"><span class="num">1</span>Does reading the state from the same window as its action change the learned policy?</p>
   <h2>Yes. The table then shows the recovered pressure next to the dose that caused it, and the policy learns to withhold treatment</h2>
 
   <div id="figA">
     <p class="big">Each window becomes one table row: <b>a pressure</b> and <b>the dose given in that window</b>. The question is which pressure to write down.</p>
     <h3 style="margin-top:14px"><span class="let">a</span>One logged stay: click a window to see its two possible rows</h3>
+    <p class="verdict">The same-window pressure includes readings taken after the dose acted.</p>
     <div class="controls">
       <span><label>Window size</label><span class="seg" data-ctl="w"><button data-v="1">1 h</button><button data-v="2">2 h</button><button data-v="4" aria-pressed="true">4 h</button></span></span>
     </div>
     <div class="row2 two-states" id="figArows"></div>
     <div class="scroll"><svg class="wide" id="figAsvg" viewBox="0 0 900 400" role="img" aria-label="One patient's chart cut into windows"></svg></div>
     <div class="readout" id="figAout"></div>
-    <p class="cap"><b>a</b> The same-window average includes readings taken after the dose acted. Over all the logs, a row that says
+    <p class="cap"><b>a</b> Over all the logs, a row that says
     "pressure low, no vasopressor running" shows the clinician treating <span data-v="alignment|sim|4h|low_start_response" data-f="pct0"></span>
     of the time with the previous window, and only <span data-v="alignment|sim|4h|low_end_response" data-f="pct0"></span> with the same window.</p>
     <details>
@@ -286,24 +307,10 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
     </details>
   </div>
 
-  <div class="panel" id="loop">
-    <h3>Try it: the same patient, treated by each policy</h3>
-    <p>Top to bottom: the <b>pressure</b> should stay above 65, the <b>vasopressor</b> is what each policy does about it, the
-    <b>damage</b> is what the patient pays. Then change the <b>disturbance</b>, the hour the antibiotics start working: the
-    later, the harder the same patient is to treat.</p>
-    <div class="controls">
-      <span><label>Disturbance: antibiotics start working at</label><span class="seg" data-ctl="abx"></span></span>
-      <span><label>Patient</label><span class="seg" data-ctl="pat"></span></span>
-      <span><span class="seg" data-ctl="more"><button data-v="0" aria-pressed="true">Simple</button><button data-v="1">Show fluid and the hidden state</button></span></span>
-    </div>
-    <div class="outs" id="loopOut"></div>
-    <div class="scroll"><svg class="wide" id="loopSvg" viewBox="0 0 900 400" role="img" aria-label="One patient under each policy"></svg></div>
-    <p class="cap" id="loopCap"></p>
-  </div>
-
   <div class="panel row2" id="figB">
     <div>
       <h3><span class="let">b</span>Over 1,000 unseen patients: true mortality of FQI on each table</h3>
+      <p class="verdict">Same-window states nearly double FQI's mortality, at every window size.</p>
       <div class="legend"><span><i class="dot" style="background:var(--prev)"></i>state from the previous window</span><span><i class="dot" style="background:var(--same)"></i>from the same window</span></div>
       <svg id="figBsvg" viewBox="0 0 440 270" role="img" aria-label="True mortality of FQI by window size and state"></svg>
     </div>
@@ -317,10 +324,28 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
           <b><span data-v="behaviour|FQI 4 h bins, align=same|probe_no_vaso" data-f="pct0"></span></b>of the time</div>
       </div>
       <p>When it treats a patient, no policy can read the end of a window before acting in it: the same-window policy was trained on states it never sees again.</p>
-      <p class="cap"><b>b</b> Same-window states nearly double FQI's mortality at every window size. The merged action costs
-      too: a clinician copy gets <span data-v="last|pol|copy_ev|truth|mean" data-f="pct0"></span> acting at each reading and <span data-v="last|pol|copy4|truth|mean" data-f="pct0"></span>
+      <p class="cap"><b>b</b> The merged action costs too: a clinician copy gets <span data-v="last|pol|copy_ev|truth|mean" data-f="pct0"></span> acting at each reading and <span data-v="last|pol|copy4|truth|mean" data-f="pct0"></span>
       once per 4 h window. Means of <span data-v="last|seeds" data-f="raw"></span> seeds, 95% intervals.</p>
     </div>
+  </div>
+
+  <div class="panel" id="loop">
+    <h3>Try it: the same patient, treated by each policy</h3>
+    <p>Top to bottom: the <b>pressure</b> should stay above 65, the <b>vasopressor</b> is what each policy does about it, the
+    <b>damage</b> is what the patient pays: it sets the risk of death. Then change the <b>disturbance</b>, the hour the antibiotics start working: the
+    later, the harder the same patient is to treat. </p>
+    <p><b>Press Play</b> to watch the 48 h unfold, or step one hour at a time. Click a card to hide or show its line; the two planners of question 3 start hidden.</p>
+    <div class="controls">
+      <span><label>Disturbance: antibiotics start working at</label><span class="seg" data-ctl="abx"></span></span>
+      <span><label>Patient</label><span class="seg" data-ctl="pat"></span></span>
+      <span><span class="seg" data-ctl="more"><button data-v="0" aria-pressed="true">Simple</button><button data-v="1">Show fluid and the hidden state</button></span></span>
+    </div>
+    <div class="outs" id="loopOut"></div>
+    <div class="controls playrow">
+      <span class="play"><button id="loopPrev" class="stepb" type="button" aria-label="Back one hour">◀ 1 h</button><button id="loopPlay" type="button">▶ Play the 48 h</button><button id="loopNext" class="stepb" type="button" aria-label="Forward one hour">1 h ▶</button><input type="range" id="loopT" min="0" step="0.25" aria-label="Hour shown"><span id="loopNow"></span></span>
+    </div>
+    <div class="scroll"><svg class="wide" id="loopSvg" viewBox="0 0 900 400" role="img" aria-label="One patient under each policy"></svg></div>
+    <p class="cap" id="loopCap"></p>
   </div>
 </section>
 
@@ -337,12 +362,14 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 
   <div class="panel" id="figC">
     <h3><span class="let">c</span>The six window tables of panel b</h3>
+    <p class="verdict">FQE rates every FQI policy better than the clinician, the harmful ones included.</p>
     <div class="controls">
       <span><label>Random actions in the clinician's logs (WIS needs some)</label><span class="seg" data-ctl="eps"><button data-v="0">none</button><button data-v="20" aria-pressed="true">20%</button><button data-v="40">40%</button></span></span>
     </div>
     <div class="scroll"><svg class="wide" id="figCsvg" viewBox="0 0 900 300" role="img" aria-label="True and estimated mortality, six FQI policies"></svg></div>
+    <div class="phone scroll"><table id="figCtab"></table></div>
     <div class="readout" id="figCout"></div>
-    <p class="cap"><b>c</b> FQE rates every FQI better than the clinician. WIS flags the leak only on average, and not at all when
+    <p class="cap"><b>c</b> WIS flags the same-window policies only on average, and not at all when
     the clinician never acts at random. Each setting is its own run of <span data-v="last|seeds" data-f="raw"></span> seeds.</p>
   </div>
 
@@ -356,7 +383,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <div id="figD">
     <h3 style="margin-top:14px"><span class="let">d</span>From oracle to offline RL: true mortality and hours below the 65 mmHg target</h3>
     <div class="scroll"><svg class="wide" id="figDsvg" viewBox="0 0 900 372" role="img" aria-label="True mortality from the oracle to offline RL"></svg></div>
-    <p class="cap"><b>d</b> The oracle plans once at admission, the other planners replan each hour; hover a row for mortality by patient type. An early result: FQI
+    <p class="cap"><b>d</b> The oracle plans once at admission, the other planners replan each hour; hover or tap a row for mortality by patient type. FQI here reads the previous window, hence blue, as in panel b. An early result: FQI
     deciding at each reading instead of each window reaches <span data-v="last|pol|ev_change|truth|mean" data-f="pct0"></span>, but only with doses coded as changes.</p>
     <details>
       <summary>Other things we tried</summary>
@@ -375,6 +402,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
       <span><b class="bad">✕</b> wrong side of the clinician</span>
     </div>
     <div class="scroll"><svg class="wide" id="figEsvg" viewBox="0 0 900 240" role="img" aria-label="True and estimated mortality, planners and FQI"></svg></div>
+    <div class="phone scroll"><table id="figEtab"></table></div>
     <div class="readout" id="figEout"></div>
     <p class="cap"><b>e</b> All four are truly better than the clinician and both estimates agree, but neither separates TFM from the oracle, and FQE rates FQI above TFM.</p>
   </div>
@@ -399,7 +427,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
       <li><b>Paired.</b> Every policy treats the same 1,000 unseen patients with the same reading noise, over 20 seeds.</li>
       <li><b>Limiting cases.</b> No treatment gives <span data-v="no_treatment|mean" data-f="pct0"></span>, the oracle <span data-v="last|pol|oracle|truth|mean" data-f="pct0"></span>; no policy falls outside.</li>
       <li><b>A control for the estimators.</b> A clinician copy is scored <span data-v="last|pol|copy4|wis|mean" data-f="pct0"></span> by WIS and <span data-v="last|pol|copy4|fqe|mean" data-f="pct0"></span> by FQE, at the clinician's <span data-v="last|pol|clin|truth|mean" data-f="pct0"></span>.</li>
-      <li><b>A reproduced result.</b> The same-window leak was reported on real ICU records (Jeter 2019, Tang 2026); it appears here from the binning alone.</li>
+      <li><b>A reproduced result.</b> The same-window problem was reported on real ICU records (Jeter 2019, Tang 2026); it appears here from the binning alone.</li>
       <li><b>Tuned elsewhere.</b> Each method's settings were chosen on three other seeds (100 to 102), never on the 20 reported.</li>
       <li><b>Units and scales.</b> Matched to 3,089 septic-shock stays of MIMIC-IV, aggregates only.</li>
     </ul>
@@ -417,7 +445,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
     <p><b>Learn from the doses and times the logs record.</b> A continuous-time patient model, used to plan, beat the table learner:
       <span data-v="last|pol|tfm|truth|mean" data-f="pct0"></span> against <span data-v="last|pol|fqi1|truth|mean" data-f="pct0"></span>.
       Deciding at each reading instead of each window also did, in an early result (<span data-v="last|pol|ev_change|truth|mean" data-f="pct0"></span>).</p>
-    <p><b>Report alignment and action coding.</b> Each moved mortality as much as the choice of method.</p>
+    <p><b>Report which window the state comes from and how doses are coded.</b> Each moved mortality as much as the choice of method.</p>
   </div>
 </section>
 
@@ -428,7 +456,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
     <li>One scripted clinician; real logs are noisier and confounded.</li>
     <li>The reward uses true organ damage, absent from real charts.</li>
     <li>Oracle and fitted MPC use the true equations.</li>
-    <li class="next">Next: the event clock for more learners and with off-policy estimates; the same audit on MIMIC-IV.</li>
+    <li class="next">Next: deciding at each reading, for more learners and with off-policy estimates; the same audit on MIMIC-IV.</li>
   </ul>
 </section>
 
@@ -477,7 +505,11 @@ function showTip(evt, html) {
   tip.style.left = Math.max(4, x) + "px"; tip.style.top = evt.pageY + 14 + "px";
 }
 const hideTip = () => { tip.style.display = "none"; };
-function hover(node, html) { node.addEventListener("mousemove", (ev) => showTip(ev, html())); node.addEventListener("mouseleave", hideTip); }
+function hover(node, html) {
+  node.addEventListener("mousemove", (ev) => showTip(ev, html())); node.addEventListener("mouseleave", hideTip);
+  node.addEventListener("click", (ev) => { showTip(ev, html()); ev.stopPropagation(); });   // a tap, on a phone
+}
+document.addEventListener("click", () => hideTip());
 function seg(root, name, onPick) {
   const box = root.querySelector(`[data-ctl="${name}"]`);
   box.addEventListener("click", (e) => {
@@ -539,7 +571,7 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
     el(g, "rect", { x: xa, y: 30, width: xb - xa, height: 330, fill: C.same, opacity: 0.09 });
     ws.forEach((w) => el(g, "line", { x1: X(w.s * B.tick), x2: X(w.s * B.tick), y1: 30, y2: 360, stroke: C.axis, "stroke-width": 1 }));
     if (W.s > 0) el(g, "text", { x: (xp + xa) / 2, y: 44, "text-anchor": "middle", style: `fill:${C.prev};font-weight:600` }, xa - xp > 70 ? "previous window" : "prev.");
-    el(g, "text", { x: (xa + xb) / 2, y: 44, "text-anchor": "middle", style: `fill:${C.same};font-weight:600` }, xb - xa > 70 ? "this window" : "this");
+    el(g, "text", { x: (xa + xb) / 2, y: 44, "text-anchor": "middle", style: `fill:${C.same};font-weight:600` }, xb - xa > 70 ? "same window" : "same");
     // the moment the treatment first changes in the selected window: readings after it have felt the dose
     if (W.first != null) {
       const xc = X(W.first * B.tick), right = xc < x1 - 150;
@@ -590,7 +622,7 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
   const short = { clin: "clinician", same: "same window", prev: "previous window", tfm: "MPC with TFM", oracle: "oracle" };
   const POL = R.policies.filter((p) => R.runs[0][0][p.key]);   // a policy listed but not run yet is left out
   const x0 = 58, x1 = 780, X = scale(0, R.hours, x0, x1);
-  const st = { h: 1, p: 1, more: false, on: Object.fromEntries(POL.map((p) => [p.key, true])) };
+  const st = { t: R.hours, h: 1, p: 1, more: false, on: Object.fromEntries(POL.map((p) => [p.key, !["tfm", "oracle"].includes(p.key)])) };
   function buttons(name, labels, pressed) {
     const box = root.querySelector(`[data-ctl="${name}"]`);
     labels.forEach((t, i) => { const b = document.createElement("button"); b.dataset.v = i; b.textContent = t; b.setAttribute("aria-pressed", i === pressed); box.appendChild(b); });
@@ -606,6 +638,34 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
     { k: "severity", more: true, title: "Vasodilation, 0 to 1  ·  hidden; it rises until the antibiotics act", h: 50, dom: [0, 1], ticks: [0, 1], f: (v) => v.toFixed(2) },
     { k: "damage", title: "Organ damage  ·  it never heals, and sets the risk of death", h: 90, min: 0.5, f: (v) => v.toFixed(2) },
   ];
+  // the hour shown: lines are clipped at it, so Play draws the stay from left to right
+  const playBtn = document.getElementById("loopPlay"), slider = document.getElementById("loopT"), nowText = document.getElementById("loopNow");
+  let clip, nowLine, gEnd, raf = 0, last = 0;
+  slider.max = R.hours;
+  function setT(t) {
+    st.t = Math.max(0, Math.min(R.hours, t));
+    const done = st.t >= R.hours;
+    clip.setAttribute("width", done ? 900 : X(st.t) - x0 + 1);
+    nowLine.setAttribute("x1", X(st.t)); nowLine.setAttribute("x2", X(st.t)); nowLine.setAttribute("visibility", done ? "hidden" : "visible");
+    gEnd.setAttribute("visibility", done ? "visible" : "hidden");
+    slider.value = st.t; nowText.textContent = done ? "all 48 h" : `hour ${st.t.toFixed(0)}`;
+    document.getElementById("loopOut").classList.toggle("playing", !done);
+  }
+  function stop() { cancelAnimationFrame(raf); raf = 0; playBtn.textContent = st.t >= R.hours ? "▶ Play the 48 h" : "▶ Resume"; }
+  function frame(ts) {
+    setT(st.t + (last ? (ts - last) / 1000 : 0) * 4); last = ts;   // 4 simulated hours per second
+    if (st.t < R.hours) raf = requestAnimationFrame(frame); else stop();
+  }
+  playBtn.addEventListener("click", () => {
+    if (raf) return stop();
+    if (st.t >= R.hours) setT(0);
+    last = 0; playBtn.textContent = "❚❚ Pause"; raf = requestAnimationFrame(frame);
+  });
+  slider.addEventListener("input", () => { if (raf) stop(); setT(+slider.value); stop(); });
+  // one decision hour at a time; from the full figure, forward restarts at hour 1
+  function stepBy(d) { if (raf) stop(); setT(d > 0 && st.t >= R.hours ? 1 : Math.round(st.t) + d); stop(); }
+  document.getElementById("loopPrev").addEventListener("click", () => stepBy(-1));
+  document.getElementById("loopNext").addEventListener("click", () => stepBy(1));
   function draw() {
     svg.replaceChildren();
     const P = R.runs[st.p][st.h], g = el(svg, "g"), keys = POL.map((p) => p.key).filter((k) => st.on[k]);
@@ -614,6 +674,8 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
     for (const p of shown) { p.y = [y, y + p.h]; y += p.h + 40; }
     const bottom = y - 40;
     svg.setAttribute("viewBox", `0 0 900 ${bottom + 24}`);
+    clip = el(el(el(g, "defs"), "clipPath", { id: "loopClip" }), "rect", { x: x0 - 1, y: 0, width: 900, height: bottom + 24 });
+    const gl = el(g, "g", { "clip-path": "url(#loopClip)" }); gEnd = el(g, "g");
     for (const p of shown) {
       const top = p.dom ? p.dom[1] : Math.max(p.min, ...POL.flatMap((q) => P[q.key][p.k])), lo = p.dom ? p.dom[0] : 0;
       const Y = scale(lo, top, p.y[1], p.y[0]), ticks = p.ticks || [0, +(top / 2).toPrecision(2), +top.toPrecision(2)];
@@ -631,10 +693,10 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
           yy = Y(Math.max(lo, Math.min(top, v))); const x = X(i * R.step);
           d += p.step ? `${i ? "L" : "M"}${x},${yy}L${X(Math.min(R.hours, (i + 1) * R.step))},${yy}` : `${i ? "L" : "M"}${x},${yy}`;
         });
-        el(g, "path", { d, fill: "none", stroke: color[k], "stroke-width": k === "clin" ? 1.8 : 2.2, "stroke-linejoin": "round", ...(dash[k] ? { "stroke-dasharray": dash[k] } : {}) });
+        el(gl, "path", { d, fill: "none", stroke: color[k], "stroke-width": k === "clin" ? 1.8 : 2.2, "stroke-linejoin": "round", ...(dash[k] ? { "stroke-dasharray": dash[k] } : {}) });
         ends.push({ k, y: yy });
         if (p.k === "map" && st.more) for (const [t, v] of P[k].readings)
-          el(g, "circle", { cx: X(t * R.tick), cy: Y(Math.max(30, Math.min(110, v))), r: 2.2, fill: color[k], opacity: 0.55 });
+          el(gl, "circle", { cx: X(t * R.tick), cy: Y(Math.max(30, Math.min(110, v))), r: 2.2, fill: color[k], opacity: 0.55 });
       }
       // each line named at its end, where the outcomes are furthest apart
       if (p.k === "damage") {
@@ -642,8 +704,8 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
         ends.forEach((e, i) => { e.ty = i ? Math.max(e.y, ends[i - 1].ty + 13) : e.y; });
         for (let i = ends.length - 1, lim = p.y[1] + 4; i >= 0; i--) { ends[i].ty = Math.min(ends[i].ty, lim); lim = ends[i].ty - 13; }
         for (const e of ends) {
-          el(g, "line", { x1: x1 + 3, x2: x1 + 12, y1: e.y, y2: e.ty, stroke: color[e.k], "stroke-width": 1.5 });
-          el(g, "text", { x: x1 + 16, y: e.ty + 4, style: `fill:${C.ink};font-weight:600` }, short[e.k] || e.k);
+          el(gEnd, "line", { x1: x1 + 3, x2: x1 + 12, y1: e.y, y2: e.ty, stroke: color[e.k], "stroke-width": 1.5 });
+          el(gEnd, "text", { x: x1 + 16, y: e.ty + 4, style: `fill:${C.ink};font-weight:600` }, short[e.k] || e.k);
         }
       }
     }
@@ -654,8 +716,10 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
       `<b>${Math.round(o.risk * 100)}% <small>risk of death</small></b>${o.low_hours} h below 65${st.on[p.key] ? "" : " · click to show"}</button>`; }).join("");
     document.getElementById("loopCap").innerHTML = `<b>${R.patients[st.p]} patient, antibiotics at ${hour} h.</b> ` +
       `The same-window policy keeps the pressure under 65 for ${P.same.low_hours} h, the previous-window one for ${P.prev.low_hours} h, the clinician for ${P.clin.low_hours} h. ` +
-      `Click a card to hide or show its line. ` + (st.more ? `Dots are the noisy readings each policy sees. ` : "") +
+      (st.more ? `Dots are the noisy readings each policy sees. ` : "") +
       `Same patient and reading noise in every run; the three patients are the 25th, 50th and 75th percentile of the clinician's outcome on the test set.`;
+    nowLine = el(g, "line", { y1: 30, y2: bottom, stroke: C.ink, "stroke-width": 1.5, visibility: "hidden" });
+    setT(st.t);
     const cross = el(g, "line", { y1: 30, y2: bottom, stroke: C.ink2, "stroke-width": 1, visibility: "hidden" });
     const hit = el(g, "rect", { x: x0, y: 30, width: x1 - x0, height: bottom - 30, fill: "transparent" });
     hit.addEventListener("mousemove", (ev) => {
@@ -667,6 +731,7 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
           return `<div class="r"><span class="k"><i class="sw" style="border-color:${color[k]}"></i>${POL.find((q) => q.key === k).label}</span><span>${p.f(s[Math.min(i, s.length - 1)])}</span></div>`; }).join("")).join(""));
     });
     hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+    hit.addEventListener("click", (ev) => ev.stopPropagation());   // keep the readout a tap just opened
   }
   seg(root, "abx", (v) => { st.h = +v; draw(); });
   seg(root, "pat", (v) => { st.p = +v; draw(); });
@@ -709,8 +774,13 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
 
 // ---------- c and e: one row per policy, the truth and what each estimate says ----------
 // pts: [{name, label, color, truth, fqe: {mean, ci}, wis: {mean, ci}, ess}]
-function estRows(svg, pts, clin) {
+function estRows(svg, pts, clin, tab) {
   svg.replaceChildren();
+  // the same verdicts as a table, shown on narrow screens where the right-hand columns are off-screen
+  const sd = (v) => (v < clin ? "better" : "worse"), cell = (e, t) => !e ? '<td class="n">–</td>' :
+    `<td class="n${sd(e.mean) !== t ? " bad" : ""}">${sd(e.mean) !== t ? "✕ " : ""}${sd(e.mean)} · ${pct(e.mean)}</td>`;
+  tab.innerHTML = `<thead><tr><th>Against the clinician's ${pct(clin)}</th><th class="n">In truth</th><th class="n">FQE says</th><th class="n">WIS says</th></tr></thead><tbody>` +
+    pts.map((q) => `<tr><td>${q.label}</td><td class="n"><b>${sd(q.truth)} · ${pct(q.truth)}</b></td>${cell(q.fqe, sd(q.truth))}${cell(q.wis, sd(q.truth))}</tr>`).join("") + "</tbody>";
   const g = el(svg, "g"), x0 = 200, x1 = 600, top = 44, rh = 34, bottom = top + pts.length * rh - 6, cols = [668, 756, 848];
   svg.setAttribute("viewBox", `0 0 900 ${bottom + 44}`);
   const hi = Math.max(clin, ...pts.flatMap((p) => [p.truth, p.fqe ? p.fqe.mean : 0, p.wis ? p.wis.mean : 0])) + 0.04;
@@ -762,7 +832,7 @@ function estRows(svg, pts, clin) {
       const s = E[h + al], w = al === "same" ? "same" : "previous";
       return { name: `FQI, ${h} h, ${w} window`, label: `FQI, ${h} h, ${w} window`, color: al === "same" ? C.same : C.prev, truth: s.truth.mean, fqe: s.fqe, wis: s.wis, ess: s.ess, al };
     }));
-    estRows(svg, P, clin);
+    estRows(svg, P, clin, document.getElementById("figCtab"));
     const bad = P.filter((p) => p.al === "same"), n = (k) => bad.filter((p) => p[k].mean < clin).length;
     out.innerHTML = `Clinician with ${eps === "0" ? "no" : eps + "%"} random actions: <b>${pct(clin)}</b> mortality. ` +
       `True mortality of the three same-window policies: <b style="color:${C.same}">${bad.map((p) => pct(p.truth)).join(", ")}</b>. ` +
@@ -775,7 +845,7 @@ function estRows(svg, pts, clin) {
 (function figE() {
   const keys = L.ladder.map((r) => r.key), tags = { oracle: "oracle", fit: "fit", tfm: "TFM", fqi1: "FQI" };
   const P = keys.map((k) => { const p = L.pol[k]; return { name: p.label, label: p.label, color: p.label.startsWith("MPC") ? C.plan : C.prev, truth: p.truth.mean, fqe: p.fqe, wis: p.wis, ess: p.ess, tag: tags[k] || k }; });
-  estRows(document.getElementById("figEsvg"), P, L.pol.clin.truth.mean);
+  estRows(document.getElementById("figEsvg"), P, L.pol.clin.truth.mean, document.getElementById("figEtab"));
   const order = (f) => [...P].sort((a, b) => f(a) - f(b)).map((p) => p.tag).join(" < ");
   document.getElementById("figEout").innerHTML = `Ranked, lowest mortality first. <b>Truth:</b> ${order((p) => p.truth)}. ` +
     `<b>FQE:</b> ${order((p) => p.fqe.mean)}. <b>WIS:</b> ${order((p) => p.wis.mean)}. ` +
@@ -888,6 +958,15 @@ function estRows(svg, pts, clin) {
         ["sim", "shock", "vaso", "all"].map((k) => tipRow(`${A[k].label} (${A[k].stays.toLocaleString("en")} stays)`, pct(A[k][w][field]))).join(""));
     });
   });
+})();
+
+// ---------- narrow screens: say when a figure is wider than the screen ----------
+(function swipe() {
+  const boxes = [...document.querySelectorAll(".scroll:not(.phone)")].map((b) => {
+    const cue = document.createElement("p"); cue.className = "swipe"; cue.textContent = "Swipe the figure sideways →"; b.before(cue); return [b, cue];
+  });
+  const check = () => boxes.forEach(([b, cue]) => cue.classList.toggle("on", b.scrollWidth > b.clientWidth + 4));
+  window.addEventListener("resize", check); check();
 })();
 
 </script>
