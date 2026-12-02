@@ -213,9 +213,10 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
     </div>
     <details class="simbox">
       <summary>How it was matched to MIMIC-IV</summary>
-      <p class="cap">Six equations for one patient, written by us. Parameters were adjusted until the scripted clinician's logs
-      resembled <span data-v="alignment|shock|stays" data-f="int"></span> septic-shock stays of MIMIC-IV on these four
-      distributions. No statistical test and no fitting: we compared histograms, and matched roughly on purpose.</p>
+      <p class="cap">Six equations for one patient, built on the starter simulator the course instructor provided. We adjusted it until the
+      scripted clinician's logs resembled <span data-v="alignment|shock|stays" data-f="int"></span> septic-shock stays of
+      MIMIC-IV on these four distributions. Septic shock: a vasopressor and a lactate above 2 mmol/L in the first 24 h, no
+      cardiac surgery unit, hour 0 at the first vasopressor. No statistical test and no fitting: we compared histograms, and matched roughly on purpose.</p>
       <div class="legend"><span><i class="dot" style="background:var(--ink3);opacity:.55;border-radius:2px"></i>simulator, clinician's logs</span><span><i style="display:inline-block;width:14px;border-top:2px solid var(--ink);vertical-align:middle;margin-right:6px"></i>MIMIC-IV, septic shock</span></div>
       <div class="scroll"><svg class="wide" id="groundSvg" viewBox="0 0 900 392" role="img" aria-label="Four distributions, simulator next to MIMIC-IV: pressure readings, hours below 65, largest vasopressor dose, lactate readings"></svg></div>
       <p class="cap">Share of readings or of stays in each bin, first 48 h. Bins with fewer than 10 stays are left out; only aggregates left the real data.</p>
@@ -287,6 +288,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
         <div class="out"><span class="legend"><span><i class="dot" style="background:var(--same)"></i>same window</span></span>
           <b><span data-v="behaviour|FQI 4 h bins, align=same|probe_no_vaso" data-f="pct0"></span></b>of the time</div>
       </div>
+      <p>When it treats a patient, no policy can read the end of a window before acting in it: the same-window policy was trained on states it never sees again.</p>
       <p class="cap"><b>b</b> Same-window states nearly double FQI's mortality at every window size. The merged action costs
       too: a clinician copy gets <span data-v="last|pol|copy_ev|truth|mean" data-f="pct0"></span> acting at each reading and <span data-v="last|pol|copy4|truth|mean" data-f="pct0"></span>
       once per 4 h window. Means of <span data-v="last|seeds" data-f="raw"></span> seeds, 95% intervals.</p>
@@ -326,7 +328,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <div id="figD">
     <h3 style="margin-top:14px"><span class="let">d</span>From oracle to offline RL: true mortality and hours below the 65 mmHg target</h3>
     <div class="scroll"><svg class="wide" id="figDsvg" viewBox="0 0 900 372" role="img" aria-label="True mortality from the oracle to offline RL"></svg></div>
-    <p class="cap"><b>d</b> Every planner replans each hour; hover a row for mortality by patient type. An early result: FQI
+    <p class="cap"><b>d</b> The oracle plans once at admission, the other planners replan each hour; hover a row for mortality by patient type. An early result: FQI
     deciding at each reading instead of each window reaches <span data-v="last|pol|ev_change|truth|mean" data-f="pct0"></span>, but only with doses coded as changes.</p>
     <details>
       <summary>Other things we tried</summary>
@@ -370,6 +372,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
       <li><b>Limiting cases.</b> No treatment gives <span data-v="no_treatment|mean" data-f="pct0"></span>, the oracle <span data-v="last|pol|oracle|truth|mean" data-f="pct0"></span>; no policy falls outside.</li>
       <li><b>A control for the estimators.</b> A clinician copy is scored <span data-v="last|pol|copy4|wis|mean" data-f="pct0"></span> by WIS and <span data-v="last|pol|copy4|fqe|mean" data-f="pct0"></span> by FQE, at the clinician's <span data-v="last|pol|clin|truth|mean" data-f="pct0"></span>.</li>
       <li><b>A reproduced result.</b> The same-window leak was reported on real ICU records (Jeter 2019, Tang 2026); it appears here from the binning alone.</li>
+      <li><b>Tuned elsewhere.</b> Each method's settings were chosen on three other seeds (100 to 102), never on the 20 reported.</li>
       <li><b>Units and scales.</b> Matched to 3,089 septic-shock stays of MIMIC-IV, aggregates only.</li>
     </ul>
   </div>
