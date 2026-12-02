@@ -166,14 +166,26 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
       <p class="big">Fluids and vasopressors hold the blood pressure. Fluids act within minutes and harm for days: a rule
       that only fixes the next reading keeps giving fluid, and the edema it leaves damages organs for the rest of the stay.</p>
       <p>Reinforcement learning for sepsis learns that sequence of decisions from ICU logs cut into windows (Komorowski 2018).
-      49 of 57 studies (86%) take each <b>state from its action's own window</b>, after the dose began (Tang 2026). On patient
-      records nobody can tell what that costs. We rebuilt the pipeline on a simulator, where every policy can be run on the
-      same patients, and ask:</p>
+      A window does two things to a log. It <b>merges every dose change inside it into one action</b>:
+      <span data-v="alignment|sim|4h|two_or_more_changes" data-f="pct0"></span> of treated 4 h windows hold two or more.
+      And it leaves a choice of state: 49 of 57 studies (86%) take the <b>state from the action's own window</b>, after the
+      dose began (Tang 2026). On patient records nobody can tell what either costs. We built a simulator of septic shock,
+      where every policy can be run on the same patients, and ask:</p>
       <ol class="q">
         <li><a href="#window">Does a state from the action's own window change the learned policy?</a></li>
         <li><a href="#estimates">Would off-policy estimates from the logs notice?</a></li>
         <li><a href="#ladder">From an oracle planner to offline RL, which lost information costs most?</a></li>
       </ol>
+      <details>
+        <summary>The simulator, and how it was matched to MIMIC-IV</summary>
+        <p class="cap">We wrote the simulator: six equations for one patient (the hidden state x), treated with fluids, a
+        vasopressor and antibiotics. Its parameters were then adjusted until the logs of its scripted clinician resembled
+        <span data-v="alignment|shock|stays" data-f="int"></span> septic-shock stays of MIMIC-IV on a few distributions. No
+        statistical test and no fitting: we compared histograms, and matched roughly on purpose.</p>
+        <table id="groundTable"></table>
+        <p class="cap">Medians; only aggregates left the real data. The share of windows that merge changes or leak a reading
+        is compared <a href="#real">below</a>.</p>
+      </details>
     </div>
     <div>
       <h3>The control problem</h3>
@@ -197,8 +209,8 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
         <dt>y</dt><dd>the chart: MAP, noisy and read more often when low; lactate, 30 min late</dd>
         <dt>u</dt><dd>fluid boluses and the vasopressor rate, changed at any 5-minute step</dd>
         <dt>w</dt><dd>the infection's course and the hour antibiotics take effect</dd>
-        <dt>cost</dt><dd>mortality 1 − e<sup>−D</sup>, D = organ damage over 48 h of care and 120 h after</dd>
-        <dt>limits</dt><dd>MAP ≥ 65 mmHg; doses within the logs' support</dd>
+        <dt>cost</dt><dd>mortality 1 − e<sup>−D</sup>. Damage D grows with MAP under 65 mmHg, with edema and with the vasopressor dose, over 48 h of care and 120 h after</dd>
+        <dt>limits</dt><dd>doses within the logs' support. MAP ≥ 65 mmHg is a target, not a hard limit: it counts only through D</dd>
       </dl>
       <div class="eq">x<sub>t+1</sub> = f(x<sub>t</sub>, u<sub>t</sub>, w<sub>t</sub>), &nbsp;y<sub>t</sub> = g(x<sub>t</sub>) + noise</div>
     </div>
@@ -242,7 +254,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 
   <div class="panel" id="loop">
     <h3>Try it: the same patient, treated by each policy</h3>
-    <p>Read it top to bottom: the <b>pressure</b> must stay above 65, the <b>vasopressor</b> is what each policy does about it,
+    <p>Read it top to bottom: the <b>pressure</b> should stay above 65 (below it, organs are damaged), the <b>vasopressor</b> is what each policy does about it,
     and the <b>damage</b> is what the patient pays.</p>
     <p>Then change the <b>disturbance</b>, something no policy controls: the hour the antibiotics start working. Until then the infection
     keeps widening the vessels and the pressure keeps falling, so later antibiotics make the same patient harder to treat. Every line is a new run of the simulator.</p>
@@ -272,7 +284,9 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
           <b><span data-v="behaviour|FQI 4 h bins, align=same|probe_no_vaso" data-f="pct0"></span></b>of the time</div>
       </div>
       <p class="cap"><b>b</b> FQI trained on same-window states nearly doubles mortality, at every window size. Bin size barely
-      matters here; on real data it may. Means of <span data-v="last|seeds" data-f="raw"></span> seeds, bars are 95% intervals.</p>
+      matters here; on real data it may. The merged action costs too: a copy of the clinician matches it when it acts at each
+      reading (<span data-v="last|pol|copy_ev|truth|mean" data-f="pct0"></span>) and reaches
+      <span data-v="last|pol|copy4|truth|mean" data-f="pct0"></span> when it acts once per 4 h window. Means of <span data-v="last|seeds" data-f="raw"></span> seeds, bars are 95% intervals.</p>
     </div>
   </div>
 </section>
@@ -309,7 +323,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <p>Each rung knows less than the one above. The planner on a patient model learned from the logs (TFM) is where learning does
   the work: it sees only the chart, like FQI, and keeps the exact doses and times the window table throws away.</p>
   <div id="figD">
-    <h3 style="margin-top:14px"><span class="let">d</span>From oracle to offline RL: true mortality and the constraint</h3>
+    <h3 style="margin-top:14px"><span class="let">d</span>From oracle to offline RL: true mortality and hours below the 65 mmHg target</h3>
     <div class="scroll"><svg class="wide" id="figDsvg" viewBox="0 0 900 372" role="img" aria-label="True mortality from the oracle to offline RL"></svg></div>
     <p class="cap"><b>d</b> Every planner replans each hour. The table is not the only way to learn without a model: an early
     result, FQI deciding at each reading instead of each window, reaches <span data-v="last|pol|ev_change|truth|mean" data-f="pct0"></span>,
@@ -418,7 +432,7 @@ const C = { ink: "#0b0b0b", ink2: "#52514e", ink3: "#898781", grid: "#e1e0d9", a
 
 // ---------- numbers in the text ----------
 const FMT = {
-  pct0: (v) => Math.round(v * 100) + "%", one: (v) => v.toFixed(1), num: (v) => String(v), raw: (v) => v,
+  pct0: (v) => Math.round(v * 100) + "%", one: (v) => v.toFixed(1), num: (v) => String(v), int: (v) => v.toLocaleString("en"), raw: (v) => v,
   spts: (v) => (v >= 0 ? "+" : "−") + Math.abs(v * 100).toFixed(0),
 };
 document.querySelectorAll("span[data-v]").forEach((s) => { s.textContent = FMT[s.dataset.f](s.dataset.v.split("|").reduce((o, k) => o[k], D)); });
@@ -800,6 +814,8 @@ function estRows(svg, pts, clin) {
     `<thead><tr><th>Policy</th><th class="n">True mortality</th><th class="n">h &lt; 65</th><th class="n">WIS</th><th class="n">FQE</th></tr></thead><tbody>` +
     ["clin", ...L.others].map((k) => { const p = L.pol[k]; return `<tr><td>${p.label}</td><td class="n"><b>${(p.truth.mean * 100).toFixed(1)}</b> <small>± ${(p.truth.ci * 100).toFixed(1)}</small></td>` +
       `<td class="n">${p.hypo.toFixed(1)}</td><td class="n">${est(p.wis)}</td><td class="n">${est(p.fqe)}</td></tr>`; }).join("") + "</tbody>";
+  document.getElementById("groundTable").innerHTML = `<thead><tr><th>Median</th><th class="n">Simulator</th><th class="n">MIMIC-IV</th></tr></thead><tbody>` +
+    D.grounding.panels.map((q) => `<tr><td>${q.title}</td><td class="n">${q.sim.median.toPrecision(2)}</td><td class="n">${q.mimic.median.toPrecision(2)}</td></tr>`).join("") + "</tbody>";
   document.getElementById("pairsTable").innerHTML = `<thead><tr><th>One decision changed</th><th class="n">Points of mortality</th></tr></thead><tbody>` +
     L.pairs.map((p) => `<tr><td>${p.label}</td><td class="n"><b>${pts(p.mean)}</b> <small>± ${(p.ci * 100).toFixed(1)}</small></td></tr>`).join("") + "</tbody>";
 })();
