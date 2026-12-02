@@ -168,4 +168,4 @@ Window policies are on 4 h windows. No treatment: `uv run python scripts/sim/01_
 
 ## Redraw the figures
 
-- Commands and inputs: `README.md` ("Reproduce the results").
+- Commands and inputs: `README.md` ("Reproduce the results") and `docs/walkthrough.md`.
