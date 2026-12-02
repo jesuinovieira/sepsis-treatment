@@ -9,12 +9,16 @@ doses, the hidden state and the outcome. Simulated patients only.
 
 The reading noise is the same in every run of a patient, so two traces differ only by
 the policy and the disturbance.
+
+`--only KEY ...` runs just those policies and merges their traces into the existing
+file (same patients checked), so a slow planner can be added without redoing the rest.
 """
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
+import importlib
 import json
 import sys
 import types
@@ -76,9 +80,12 @@ def trace(log: sim.Log, patients: model.Patients, i: int, step: int) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config", default="configs/sim/site.yaml")
+    ap.add_argument("--only", nargs="*", default=[], help="policy keys to (re)run")
     args = ap.parse_args()
     cfg = yaml.safe_load((paths.REPO_ROOT / args.config).read_text(encoding="utf-8"))
     cfg = cfg["closed_loop"]
+    for name in cfg.get("plugins", []):  # planners that register on import
+        importlib.import_module(name)
     seed, step = cfg["seed"], cfg["every_ticks"]
     data = harness.load_data(seed, cfg["data"])
     score_seed = harness.STREAMS["score"] + seed
@@ -102,11 +109,18 @@ def main() -> None:
         "runs": {},  # runs[patient][hour][policy key]
     }
     runs = [[{} for _ in cfg["antibiotics_h"]] for _ in picks]
+    path = paths.REPO_ROOT / cfg["out"]
+    todo = [p for p in cfg["policies"] if not args.only or p["key"] in args.only]
+    if args.only:
+        old = json.loads(path.read_text(encoding="utf-8"))
+        same = ("antibiotics_h", "own_antibiotics_h", "patients", "step")
+        assert all(old[k] == out[k] for k in same), "not the same patients or hours"
+        runs = old["runs"]
     for h, hour in enumerate(cfg["antibiotics_h"]):
         patients = take(chosen, np.arange(len(picks)))
         patients["theta"]["t_abx"][:] = hour
         there = dataclasses.replace(data, test=patients)
-        for entry in cfg["policies"]:
+        for entry in todo:
             key, kind = entry["key"], entry["policy"]
             params = {
                 k: v for k, v in entry.items() if k not in ("key", "label", "policy")
@@ -125,7 +139,6 @@ def main() -> None:
             )
             print(f"antibiotics at {hour:4.1f} h  {entry['label']:32s} risk {risks}")
     out["runs"] = runs
-    path = paths.REPO_ROOT / cfg["out"]
     path.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
     print(f"wrote {path} ({path.stat().st_size / 1024:.0f} kB)")
 
