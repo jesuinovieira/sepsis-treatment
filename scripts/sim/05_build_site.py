@@ -1,11 +1,11 @@
-"""Build the data and the static figures of the project page (docs/index.html).
+"""Build the data of the project page (docs/index.html).
 
     uv run python scripts/sim/05_build_site.py --config configs/sim/site.yaml
 
 Reads harness run folders, the charts of one seed (`01_run.py --save-charts`) and a few
-small aggregate files, all named in the config. Writes `<out>/data.js` (every number
-the page quotes or plots, plus a few simulated patients for its interactive figures)
-and `<out>/figures/*.png`. Simulated patients and aggregates only.
+small aggregate files, all named in the config. Writes `<out>/data.js`: every number
+the page quotes or plots, plus a few simulated patients for its interactive figures.
+The page draws all its figures from it. Simulated patients and aggregates only.
 """
 
 from __future__ import annotations
@@ -18,10 +18,6 @@ import re
 import warnings
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import yaml
 
@@ -33,10 +29,6 @@ WINDOWS = ("1h", "2h", "4h")
 # 04_measures.py columns the page quotes: no vasopressor when the pressure is low and none
 # runs (share of such held-out states), hours below target, hour of the first vasopressor
 BEHAVIOUR = ("probe_no_vaso", "hypo_hours", "vaso_start_h")
-
-# the poster's colours: blue for the simulator, greys for MIMIC-IV
-INK, INK2, MUTED, GRID, SURFACE = "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#ffffff"
-BLUE, PALE = "#2a78d6", "#c9c8c2"
 
 
 def stats(values: list[float]) -> dict[str, float]:
@@ -212,131 +204,12 @@ def alignment(cfg: dict) -> dict:
     return out | mimic["cohorts"]
 
 
-# ---------- static figures ----------
-
-
-def style() -> None:
-    plt.rcParams.update(
-        {
-            "font.family": "sans-serif",
-            "font.sans-serif": ["Segoe UI", "Helvetica", "Arial", "DejaVu Sans"],
-            "font.size": 10.5,
-            "figure.facecolor": SURFACE,
-            "axes.facecolor": SURFACE,
-            "savefig.facecolor": SURFACE,
-            "axes.edgecolor": GRID,
-            "axes.labelcolor": INK2,
-            "xtick.color": INK2,
-            "ytick.color": INK,
-            "axes.spines.top": False,
-            "axes.spines.right": False,
-            "axes.spines.left": False,
-            "xtick.major.size": 0,
-            "ytick.major.size": 0,
-            "axes.grid": True,
-            "axes.grid.axis": "x",
-            "grid.color": GRID,
-            "grid.linewidth": 0.8,
-            "axes.axisbelow": True,
-        }
-    )
-
-
-def save(fig, out: Path, name: str) -> None:
-    fig.savefig(out / "figures" / name, dpi=200, bbox_inches="tight", pad_inches=0.15)
-    plt.close(fig)
-
-
-def fig_grounding(g: dict, out: Path) -> None:
-    """The simulator's logs next to MIMIC-IV septic shock: share per bin, same bins."""
-    rows = [("sim", "Simulator", BLUE), ("mimic", "MIMIC-IV", INK2)]
-    fig, axes = plt.subplots(2, len(g["panels"]), figsize=(8.6, 3.3))
-    for c, p in enumerate(g["panels"]):
-        e = np.asarray(p["edges"], float)
-        top = max(v or 0 for k, _, _ in rows for v in p[k]["share"])
-        for r, (k, name, color) in enumerate(rows):
-            ax = axes[r, c]
-            share = [v or 0 for v in p[k]["share"]]
-            ax.bar(
-                e[:-1],
-                share,
-                width=np.diff(e) * 0.86,
-                align="edge",
-                color=color,
-                linewidth=0,
-            )
-            med = p[k]["median"]
-            ax.axvline(min(med, e[-1]), color=INK, lw=1, ls=(0, (3, 2)))
-            ax.text(
-                0.98,
-                0.86,
-                f"median {med:.3g}",
-                transform=ax.transAxes,
-                ha="right",
-                fontsize=8.5,
-                color=INK2,
-            )
-            ax.set_xlim(e[0], e[-1])
-            ax.set_ylim(0, top * 1.12)
-            ax.set_yticks([])
-            ax.grid(visible=False)
-            ax.spines["bottom"].set_color(MUTED)
-            ax.tick_params(axis="x", labelsize=8.5, colors=INK2)
-            if r == 0:
-                ax.set_title(
-                    p["title"].replace(" (", "\n("),
-                    loc="left",
-                    fontsize=9.5,
-                    color=INK,
-                    fontweight="bold",
-                )
-                ax.set_xticklabels([])
-            if c == 0:
-                ax.set_ylabel(name, color=color, fontsize=10.5, fontweight="bold")
-    fig.tight_layout(w_pad=1.2, h_pad=0.6)
-    save(fig, out, "grounding.png")
-
-
-def fig_alignment(al: dict, out: Path) -> None:
-    """The same two counts on the simulator's logs and on MIMIC-IV, per window size."""
-    panels = [("leak_any", "Alignment\nSame-window state read after the treatment"),
-              ("two_or_more_changes", "Bin size\nWindow merges two or more changes")]  # fmt: skip
-    series = [("sim", BLUE), ("shock", INK), ("vaso", MUTED), ("all", PALE)]
-    fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.6), sharey=True)
-    for ax, (field, title) in zip(axes, panels, strict=True):
-        for j, (key, color) in enumerate(series):
-            vals = [al[key][w][field] * 100 for w in WINDOWS]
-            x = np.arange(len(WINDOWS)) + (j - 1.5) * 0.21
-            ax.bar(
-                x,
-                vals,
-                0.19,
-                color=color,
-                label=f"{al[key]['label']} ({al[key]['stays']:,} stays)",
-            )
-            for xi, v in zip(x, vals, strict=True):
-                ax.text(xi, v + 1.5, f"{v:.0f}", ha="center", color=INK2, fontsize=7.5)
-        ax.set_xticks(
-            range(len(WINDOWS)), [w.replace("h", " h windows") for w in WINDOWS]
-        )
-        ax.set_title(title, loc="left", fontsize=10.5, color=INK, fontweight="bold")
-        ax.set_ylim(0, 108)
-        ax.grid(axis="x", visible=False)
-        ax.grid(axis="y", visible=True)
-        ax.tick_params(axis="x", colors=INK)
-    axes[0].set_ylabel("% of windows with a treatment change")
-    axes[0].legend(loc="upper left", bbox_to_anchor=(0, -0.12), ncol=2, frameon=False,
-                   fontsize=9.5, labelcolor=INK2, handlelength=1, columnspacing=1.4)  # fmt: skip
-    save(fig, out, "alignment_mimic.png")
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config", default="configs/sim/site.yaml")
     args = ap.parse_args()
     cfg = yaml.safe_load((paths.REPO_ROOT / args.config).read_text(encoding="utf-8"))
     out = paths.REPO_ROOT / cfg["out"]
-    (out / "figures").mkdir(parents=True, exist_ok=True)
 
     def read(key: str) -> dict:
         return json.loads((paths.REPO_ROOT / cfg[key]).read_text(encoding="utf-8"))
@@ -363,6 +236,7 @@ def main() -> None:
         "behaviour": behaviour(paths.REPO_ROOT / cfg["measures"]),
         "reward": reward,
         "alignment": al,
+        "grounding": read("grounding"),
         "map_target": MAP_TARGET,
     }
     (out / "data.js").write_text(
@@ -371,10 +245,7 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    style()
-    fig_grounding(read("grounding"), out)
-    fig_alignment(al, out)
-    print(f"wrote {out / 'data.js'} and 2 figures; {last['seeds']} seeds")
+    print(f"wrote {out / 'data.js'}; {last['seeds']} seeds")
     print(f"{'policy':56s} truth   WIS   FQE  h<65")
     for p in last["pol"].values():
         est = [f"{p[k]['mean']:5.3f}" if p[k] else "    -" for k in ("wis", "fqe")]
