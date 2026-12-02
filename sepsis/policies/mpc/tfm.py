@@ -43,7 +43,7 @@ from sepsis.sim import model, sim
 from sepsis.sim.model import TICK
 
 HOURS = 48.0  # time is scaled by the stay's length for the network: t / HOURS in [0, 1]
-MEMORY = 12  # default readings of history (seed 0: follow-up R2 0.90 vs 0.21 with 3); planning gained nothing from it
+MEMORY = 12  # readings of history (seed 0: follow-up R2 0.90 vs 0.21 with 3); planning gained nothing from it
 FULL_DIMS = (0, 1, 2, 3, 4)  # V, E, c, s, L; damage is learned by its own head
 
 
@@ -160,7 +160,7 @@ def _pad(a: np.ndarray, n: int) -> np.ndarray:
 
 
 def training_pairs(
-    tr: Trajectories, norm: Norm, idx: np.ndarray, memory: int = MEMORY
+    tr: Trajectories, norm: Norm, idx: np.ndarray
 ) -> dict[str, torch.Tensor]:
     """TFM pairs of the patients `idx`, with the damage added over each interval."""
     trajs = []
@@ -169,9 +169,9 @@ def training_pairs(
         c = norm.cs(np.hstack([tr.doses[i], np.repeat(tr.static[i][None], len(x), 0)]))
         x_aug = np.hstack([x, tr.damage[i][:, None] / norm.d_scale])
         trajs.append(
-            (_pad(tr.times[i], memory) / HOURS, _pad(x_aug, memory), _pad(c, memory))
+            (_pad(tr.times[i], MEMORY) / HOURS, _pad(x_aug, MEMORY), _pad(c, MEMORY))
         )
-    p = tfm.make_pairs(trajs, memory)
+    p = tfm.make_pairs(trajs, MEMORY)
     d = p["x0"].shape[1] - 1
     out = {
         "x0": p["x0"][:, :d],
@@ -180,24 +180,24 @@ def training_pairs(
         "t1": p["t1"],
         "cond": p["cond"],
         "mem": p["mem"]
-        .reshape(len(p["mem"]), memory, d + 1)[:, :, :d]
-        .reshape(len(p["mem"]), memory * d),
+        .reshape(len(p["mem"]), MEMORY, d + 1)[:, :, :d]
+        .reshape(len(p["mem"]), -1),
         "dmg": p["x1"][:, d] - p["x0"][:, d],
     }
     return out
 
 
 def terminal_rows(
-    tr: Trajectories, norm: Norm, idx: np.ndarray, memory: int = MEMORY
+    tr: Trajectories, norm: Norm, idx: np.ndarray
 ) -> dict[str, torch.Tensor]:
     """Per patient: the last reading of the stay, its history and doses, and the
     damage from then to the end of the follow-up."""
     rows: dict[str, list] = {k: [] for k in ("x", "mem", "cond", "left", "y")}
     for i in idx:
-        x = _pad(norm.xs(tr.x[i]), memory)
+        x = _pad(norm.xs(tr.x[i]), MEMORY)
         c = norm.cs(np.hstack([tr.doses[i][-1], tr.static[i]]))
         rows["x"].append(x[-1])
-        rows["mem"].append(x[-1 - memory : -1].reshape(-1))
+        rows["mem"].append(x[-1 - MEMORY : -1].reshape(-1))
         rows["cond"].append(c)
         rows["left"].append((HOURS - tr.times[i][-1]) / HOURS)
         rows["y"].append((tr.final[i] - tr.damage[i][-1]) / norm.d_scale)
@@ -214,15 +214,10 @@ class Heads(nn.Module):
     cannot produce absurd costs."""
 
     def __init__(
-        self,
-        dim: int,
-        cond_dim: int,
-        rate_max: float,
-        end_max: float,
-        memory: int = MEMORY,
+        self, dim: int, cond_dim: int, rate_max: float, end_max: float
     ) -> None:
         super().__init__()
-        n_in = dim * (1 + memory) + cond_dim
+        n_in = dim * (1 + MEMORY) + cond_dim
         self.step = tfm.mlp(n_in + 2 * tfm.N_FREQS + 1, 1, 128)
         self.end = tfm.mlp(n_in + 1, 1, 128)
         self.rate_max, self.end_max = 1.5 * rate_max, 1.5 * end_max
@@ -412,7 +407,7 @@ class Planner:
             nxt = self.m.flow.integrate(
                 t / HOURS, t1 / HOURS, x, cond, mem, self.n_steps
             )
-            mem = torch.cat([mem, x], 1)[:, x.shape[1] :]  # also right with no history
+            mem = torch.cat([mem[:, x.shape[1] :], x], 1)
             x, t, given = nxt, t1, given + litres
             if self.cap is not None:
                 over = torch.relu(given - self.cap[j + 1])
@@ -487,12 +482,7 @@ class Planner:
 
 
 def _start(
-    log: sim.Log,
-    tick: int,
-    norm: Norm,
-    states: np.ndarray | None,
-    static,
-    memory: int = MEMORY,
+    log: sim.Log, tick: int, norm: Norm, states: np.ndarray | None, static
 ) -> Start:
     """Per patient: the latest observation (normalized), the 3 before it, its time,
     and the litres given so far."""
@@ -502,9 +492,9 @@ def _start(
         if states is not None:  # the full state is known now, not only at readings
             at = np.append(at[at < tick], tick)
             x = states[i][at][:, FULL_DIMS]
-        x = _pad(norm.xs(x), memory)
+        x = _pad(norm.xs(x), MEMORY)
         xs.append(x[-1])
-        mems.append(x[-1 - memory : -1].reshape(-1))
+        mems.append(x[-1 - MEMORY : -1].reshape(-1))
         ts.append(at[-1] * TICK)
     given = log.fluid_rate[:, :tick].sum(axis=1) * TICK
 
