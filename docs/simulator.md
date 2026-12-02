@@ -3,6 +3,7 @@
 ## Model (`sepsis/sim/model.py`)
 
 - Continuous-time patient model in JAX. Ground truth for every experiment.
+- Built on the simulator the course instructor provided as a starter, adjusted so that a few aggregates match MIMIC-IV septic shock (`scripts/mimic/05_practice_stats.py`).
 - Invented parameters, not fitted to patients. Only directions transfer, not effect sizes.
 - Hidden state: volume V, edema E, vasopressor effect c, vasodilation severity s, lactate L, organ damage D.
 - Controls: fluid rate (L/h), vasopressor rate (mcg/kg/min).

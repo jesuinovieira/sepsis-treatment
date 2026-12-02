@@ -7,6 +7,7 @@
 
 - **System:** treatment of septic shock in the ICU with two drugs, fluid and a vasopressor.
 - **Starting paper:** the AI Clinician (Komorowski et al., 2018): a policy learned from ICU logs cut into 4 h windows.
+- **Simulator:** built on the version the course instructor provided as a starter, adjusted so that a few aggregates match real care.
 - **Real data:** MIMIC-IV. It only grounds the simulator; no policy is trained on it.
 - **Grounding:** `scripts/mimic/05_practice_stats.py` computes the same statistics on MIMIC-IV and on the simulator's logs (charting, doses, responses, outcomes).
 - **Why a simulator:** the true outcome of any policy is known, so a policy and an estimate can both be checked.
@@ -22,6 +23,7 @@
 | Observations | blood pressure when charted (more often when low), lactate 30 min after the order | `sepsis/sim/sim.py` |
 | Timing | 5-minute ticks; 48 h of decisions, then 120 h of follow-up with no new treatment | `sepsis/sim/sim.py` |
 | Objective | organ damage at the end of the follow-up; mortality = 1 - exp(-damage) | `sepsis/evaluation/true_value.py` |
+| Constraints | pressure of 65 mmHg or more: a target, not a hard limit (time below it adds damage, and the hours below it are reported); learners only choose actions the logs support (`support`, CQL's penalty) | `sepsis/sim/model.py`, `sepsis/policies/fqi.py`, `cql.py` |
 | Actions offered | window learners and MPC: 12 per decision (3 fluid levels x 4 vasopressor levels), fluid given as 0.5 L boluses; per-decision learners: a bolus or not, and a change of the vasopressor rate | `sepsis/sim/binning.py`, `sepsis/sim/events.py` |
 
 - **Why one decision at a time is not enough:** fluid raises the pressure now, but it leaks into the tissues (edema) and the harm shows hours later. A policy judged on the next reading alone does not see that cost.
