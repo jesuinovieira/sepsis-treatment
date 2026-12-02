@@ -1,0 +1,16 @@
+{
+ "source": "Team site, 'Learning from the outcome only' (Nov 19): FQI on previous states, true mortality, mean over 5 seeds; same tables, test patients and learner as the sweep. No intervals published.",
+ "seeds": 5,
+ "rows": {
+  "4h": {
+   "damage": 0.4,
+   "outcome": 0.45,
+   "probability": 0.45
+  },
+  "1h": {
+   "damage": 0.41,
+   "outcome": 0.85,
+   "probability": 0.87
+  }
+ }
+}
