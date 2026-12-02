@@ -77,7 +77,6 @@ uv run python scripts/sim/04_analysis_figures.py   # outputs/sim/figures/analysi
 ## Docs
 
 - `CLAUDE.md`: rules for humans and coding assistants.
-- `docs/walkthrough.md`: every step from data to figures, one card per method. Start here.
 - `docs/project_instructions.md`: the course's project brief, hand-in list and checklists.
 - `docs/simulator.md`: the simulator, the harness, practices.
 - `docs/mimic.md`: MIMIC-IV data and pipeline.
