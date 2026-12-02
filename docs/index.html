@@ -54,6 +54,9 @@ a { color: var(--prev); }
 .row2 > * { min-width: 0; }
 .intro { display: grid; grid-template-columns: 1.2fr 1fr; gap: 28px; }
 .intro > div { min-width: 0; }
+.lead { max-width: 800px; }
+.model2 { grid-template-columns: 1fr 1.2fr; align-items: center; }
+.model2 svg { max-width: 420px; display: block; margin-bottom: 8px; }
 .q { list-style: none; padding: 0; counter-reset: q; }
 .q li { counter-increment: q; position: relative; padding-left: 30px; font-weight: 600; }
 .q li a { color: inherit; text-decoration: none; }
@@ -159,31 +162,28 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 <!-- ======================= The problem ======================= -->
 <section class="sec" id="problem">
   <p class="kick">The problem</p>
-  <h2>In septic shock each dose shapes the next decision, and the policy is learned from logs cut into windows</h2>
-  <div class="intro">
-    <div>
-      <p class="big">Fluids and vasopressors hold the blood pressure. Fluids act within minutes and harm for days: the edema they leave damages organs for the rest of the stay.</p>
-      <p>Reinforcement learning for sepsis learns these decisions from ICU logs cut into windows (Komorowski 2018). A window
-      <b>merges every dose change inside it into one action</b>, and 49 of 57 studies (86%) read the <b>state from the
-      action's own window</b>, after the dose began (Tang 2026). On patient records nobody can tell what either costs, so we
-      built a simulator of septic shock and ask:</p>
-      <ol class="q">
-        <li><a href="#window">Does a state from the action's own window change the learned policy?</a></li>
-        <li><a href="#estimates">Would off-policy estimates from the logs notice?</a></li>
-        <li><a href="#ladder">From an oracle planner to offline RL, which lost information costs most?</a></li>
-      </ol>
-      <details>
-        <summary>The simulator, and how it was matched to MIMIC-IV</summary>
-        <p class="cap">Six equations for one patient, written by us. Parameters were adjusted until the scripted clinician's logs
-        resembled <span data-v="alignment|shock|stays" data-f="int"></span> septic-shock stays of MIMIC-IV. No statistical test and no fitting: we
-        compared histograms, and matched roughly on purpose.</p>
-        <table id="groundTable"></table>
-        <p class="cap">Medians; only aggregates left the real data.</p>
-      </details>
-    </div>
-    <div>
-      <h3>The control problem</h3>
-      <svg viewBox="0 0 420 118" role="img" aria-label="The closed loop: disturbance w enters the patient, the chart observes it, the policy chooses the doses">
+  <h2>Sepsis policies are learned from ICU records, and the way the records are cut changes what is learned</h2>
+  <div class="lead">
+    <p class="big">Reinforcement learning for sepsis learns when to give fluids and vasopressors from ICU records alone
+    (Komorowski 2018). To feed a learner, the records are cut into windows of a few hours, which changes them in two ways.</p>
+    <ul class="meth">
+      <li style="--c:var(--ink)"><b>The action.</b> Every dose change inside a window is merged into one action.</li>
+      <li style="--c:var(--same)"><b>The state.</b> 49 of 57 studies (86%) read it from the action's own window, after the dose began (Tang 2026).</li>
+    </ul>
+    <p>On patient records nobody can measure what either costs, or whether the usual check, an off-policy estimate from the
+    same records, would notice. So we built a small simulator of septic shock, where every policy treats the same patients and
+    the true outcome is known, and ask:</p>
+    <ol class="q">
+      <li><a href="#window">Does a state from the action's own window change the learned policy?</a></li>
+      <li><a href="#estimates">Would off-policy estimates from the logs notice?</a></li>
+      <li><a href="#ladder">From an oracle planner to offline RL, which lost information costs most?</a></li>
+    </ol>
+  </div>
+  <div class="panel">
+    <h3>The simulator: one patient as a control problem</h3>
+    <div class="intro model2">
+      <div>
+        <svg viewBox="0 0 420 118" role="img" aria-label="The closed loop: disturbance w enters the patient, the chart observes it, the policy chooses the doses">
         <defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#0b0b0b"/></marker></defs>
         <rect x="50" y="8" width="150" height="50" rx="7" fill="#f4f3ef" stroke="#0b0b0b" stroke-width="1.4"/>
         <text x="64" y="30" style="fill:#0b0b0b;font-weight:700;font-size:14px">Patient</text><text x="64" y="47" style="font-size:12px">hidden state x</text>
@@ -198,7 +198,10 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
         <text x="14" y="26" style="fill:#0b0b0b;font-style:italic;font-weight:700;font-size:13px">w</text>
         <text x="108" y="84" style="fill:#0b0b0b;font-style:italic;font-weight:700;font-size:13px">u</text>
       </svg>
-      <dl class="model">
+        <div class="eq">x<sub>t+1</sub> = f(x<sub>t</sub>, u<sub>t</sub>, w<sub>t</sub>), &nbsp;y<sub>t</sub> = g(x<sub>t</sub>) + noise</div>
+      </div>
+      <div>
+        <dl class="model">
         <dt>x</dt><dd>hidden patient: volume, edema, vasodilation, drug effect, lactate, damage</dd>
         <dt>y</dt><dd>the chart: MAP, noisy and read more often when low; lactate, 30 min late</dd>
         <dt>u</dt><dd>fluid boluses and the vasopressor rate, changed at any 5-minute step</dd>
@@ -206,8 +209,17 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
         <dt>cost</dt><dd>mortality 1 − e<sup>−D</sup>; damage D grows with MAP under 65 mmHg, edema and the vasopressor dose</dd>
         <dt>limits</dt><dd>doses within the logs' support; MAP ≥ 65 is a target, not a hard limit</dd>
       </dl>
-      <div class="eq">x<sub>t+1</sub> = f(x<sub>t</sub>, u<sub>t</sub>, w<sub>t</sub>), &nbsp;y<sub>t</sub> = g(x<sub>t</sub>) + noise</div>
+      </div>
     </div>
+    <details class="simbox">
+      <summary>How it was matched to MIMIC-IV</summary>
+      <p class="cap">Six equations for one patient, written by us. Parameters were adjusted until the scripted clinician's logs
+      resembled <span data-v="alignment|shock|stays" data-f="int"></span> septic-shock stays of MIMIC-IV on these four
+      distributions. No statistical test and no fitting: we compared histograms, and matched roughly on purpose.</p>
+      <div class="legend"><span><i class="dot" style="background:var(--ink3);opacity:.55;border-radius:2px"></i>simulator, clinician's logs</span><span><i style="display:inline-block;width:14px;border-top:2px solid var(--ink);vertical-align:middle;margin-right:6px"></i>MIMIC-IV, septic shock</span></div>
+      <div class="scroll"><svg class="wide" id="groundSvg" viewBox="0 0 900 392" role="img" aria-label="Four distributions, simulator next to MIMIC-IV: pressure readings, hours below 65, largest vasopressor dose, lactate readings"></svg></div>
+      <p class="cap">Share of readings or of stays in each bin, first 48 h. Bins with fewer than 10 stays are left out; only aggregates left the real data.</p>
+    </details>
   </div>
   <div class="panel">
     <h3>The policies we compare, all scored by true mortality on 1,000 unseen patients</h3>
@@ -793,10 +805,31 @@ function estRows(svg, pts, clin) {
     `<thead><tr><th>Policy</th><th class="n">True mortality</th><th class="n">h &lt; 65</th><th class="n">WIS</th><th class="n">FQE</th></tr></thead><tbody>` +
     ["clin", ...L.others].map((k) => { const p = L.pol[k]; return `<tr><td>${p.label}</td><td class="n"><b>${(p.truth.mean * 100).toFixed(1)}</b> <small>± ${(p.truth.ci * 100).toFixed(1)}</small></td>` +
       `<td class="n">${p.hypo.toFixed(1)}</td><td class="n">${est(p.wis)}</td><td class="n">${est(p.fqe)}</td></tr>`; }).join("") + "</tbody>";
-  document.getElementById("groundTable").innerHTML = `<thead><tr><th>Median</th><th class="n">Simulator</th><th class="n">MIMIC-IV</th></tr></thead><tbody>` +
-    D.grounding.panels.map((q) => `<tr><td>${q.title}</td><td class="n">${q.sim.median.toPrecision(2)}</td><td class="n">${q.mimic.median.toPrecision(2)}</td></tr>`).join("") + "</tbody>";
   document.getElementById("pairsTable").innerHTML = `<thead><tr><th>One decision changed</th><th class="n">Points of mortality</th></tr></thead><tbody>` +
     L.pairs.map((p) => `<tr><td>${p.label}</td><td class="n"><b>${pts(p.mean)}</b> <small>± ${(p.ci * 100).toFixed(1)}</small></td></tr>`).join("") + "</tbody>";
+})();
+
+// ---------- the simulator's logs next to MIMIC-IV: four distributions ----------
+(function ground() {
+  const svg = document.getElementById("groundSvg"), g = el(svg, "g"), fmt = (v) => +v.toPrecision(2);
+  D.grounding.panels.forEach((q, k) => {
+    const px = 30 + (k % 2) * 450, pw = 400, top = 44 + Math.floor(k / 2) * 196, base = top + 112, e = q.edges;
+    const X = scale(e[0], e[e.length - 1], px, px + pw);
+    const Y = scale(0, Math.max(...q.sim.share, ...q.mimic.share), base, top);
+    el(g, "text", { x: px, y: top - 26, class: "ttl" }, q.title);
+    el(g, "text", { x: px, y: top - 10 }, `median: simulator ${fmt(q.sim.median)}, MIMIC-IV ${fmt(q.mimic.median)}`);
+    let d = "";
+    e.slice(0, -1).forEach((lo, i) => {
+      const a = q.sim.share[i], b = q.mimic.share[i], x0 = X(lo), x1 = X(e[i + 1]);
+      if (a != null) el(g, "rect", { x: x0 + 0.5, y: Y(a), width: x1 - x0 - 1, height: base - Y(a), fill: C.ink3, opacity: 0.55 });
+      if (b != null) d += `${d && q.mimic.share[i - 1] != null ? "L" : "M"}${x0},${Y(b)}H${x1}`;
+      hover(el(g, "rect", { x: x0, y: top, width: x1 - x0, height: base - top, fill: "transparent" }), () => `<b>${fmt(lo)} to ${fmt(e[i + 1])}</b>` +
+        tipRow("Simulator", a == null ? "–" : (a * 100).toFixed(1) + "%", C.ink3) + tipRow("MIMIC-IV", b == null ? "–" : (b * 100).toFixed(1) + "%", C.ink));
+    });
+    el(g, "path", { d, fill: "none", stroke: C.ink, "stroke-width": 2, "stroke-linejoin": "round", style: "pointer-events:none" });
+    el(g, "line", { x1: px, x2: px + pw, y1: base, y2: base, stroke: C.axis });
+    for (let i = 0; i < e.length; i += Math.ceil((e.length - 1) / 6)) el(g, "text", { x: X(e[i]), y: base + 15, "text-anchor": "middle" }, fmt(e[i]));
+  });
 })();
 
 // ---------- real records: the two alignment counts, simulator next to MIMIC-IV ----------
