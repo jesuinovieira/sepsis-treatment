@@ -13,7 +13,7 @@
 <style>
 :root {
   color-scheme: light;
-  --bg: #f3f2ee; --panel: #ffffff; --ink: #0b0b0b; --ink2: #52514e; --ink3: #898781;
+  --bg: #f3f2ee; --panel: #ffffff; --ink: #0b0b0b; --brand: #442254; --ink2: #52514e; --ink3: #898781;
   --grid: #e1e0d9; --axis: #c9c8c2; --wash: #f4f3ef;
   --prev: #2a78d6; --same: #b3286e; --plan: #1a9a6c; --clin: #898781;
   --sans: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
@@ -21,25 +21,25 @@
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15.5px/1.55 var(--sans); }
-header { background: var(--ink); color: #fff; padding: 36px 16px 28px; }
+header { background: var(--brand); color: #fff; padding: 36px 16px 28px; }
 header > div, main { max-width: 1040px; margin: 0 auto; }
 .eyebrow { font-size: 13.5px; color: #b9b8b2; margin: 0 0 10px; }
 h1 { font: 700 34px/1.14 var(--sans); margin: 0 0 12px; letter-spacing: -0.015em; text-wrap: balance; max-width: 900px; }
 .lede { font-size: 17.5px; line-height: 1.42; max-width: 820px; margin: 0 0 18px; color: #e9e8e2; }
 .heads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 18px; }
-.head { border: 1px solid #4a4946; border-radius: 10px; padding: 10px 14px; font-size: 13.5px; line-height: 1.4; color: #d9d8d2; }
+.head { border: 1px solid rgba(255,255,255,.28); border-radius: 10px; padding: 10px 14px; font-size: 13.5px; line-height: 1.4; color: #d9d8d2; }
 .head b { display: block; font: 700 27px/1.15 var(--sans); color: #fff; font-variant-numeric: tabular-nums; margin-bottom: 3px; }
 .authors { font-size: 14.5px; color: #d9d8d2; }
 .authors b { color: #fff; font-weight: 600; }
 .links { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
-.links a { font-size: 13.5px; color: #fff; text-decoration: none; border: 1px solid #6b6a66; border-radius: 999px; padding: 5px 14px; }
+.links a { font-size: 13.5px; color: #fff; text-decoration: none; border: 1px solid rgba(255,255,255,.42); border-radius: 999px; padding: 5px 14px; }
 .links a:hover, .links a.main { background: #fff; color: var(--ink); }
 main { padding: 4px 16px 60px; }
 
 /* one pattern for every section: a numbered question, then the answer as the heading */
 .sec { background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 22px 24px; margin-top: 20px; scroll-margin-top: 12px; }
 .kick { display: flex; align-items: center; gap: 9px; font: 600 12.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); margin: 0 0 6px; }
-.kick .num { width: 21px; height: 21px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; line-height: 21px; text-align: center; letter-spacing: 0; }
+.kick .num { width: 21px; height: 21px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 12px; line-height: 21px; text-align: center; letter-spacing: 0; }
 .sec > h2 { font: 700 23px/1.22 var(--sans); margin: 0 0 14px; max-width: 880px; text-wrap: balance; letter-spacing: -0.01em; }
 .panel { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--grid); }
 h3 { font: 600 15.5px/1.3 var(--sans); margin: 0 0 6px; }
@@ -75,7 +75,7 @@ dl.model.plain dt { font-style: normal; }
 .q li a { color: inherit; text-decoration: none; }
 .q li a:hover { text-decoration: underline; }
 .q li::before { content: counter(q); position: absolute; left: 0; top: 1px; width: 21px; height: 21px; border-radius: 50%;
-  background: var(--ink); color: #fff; font-size: 12px; line-height: 21px; text-align: center; }
+  background: var(--brand); color: #fff; font-size: 12px; line-height: 21px; text-align: center; }
 dl.model { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 8px 0; font-size: 14px; }
 dl.model dt { font-weight: 700; font-style: italic; }
 dl.model dd { margin: 0; color: var(--ink2); }
@@ -88,8 +88,8 @@ dl.model dd { margin: 0; color: var(--ink2); }
 .cap b { color: var(--ink); }
 .controls { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin: 6px 0 10px; }
 .play { display: inline-flex; align-items: center; gap: 8px; }
-.play button { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 12px; border: 1px solid var(--ink); border-radius: 7px; background: var(--ink); color: #fff; cursor: pointer; min-width: 118px; }
-.play input { width: 150px; accent-color: var(--ink); }
+.play button { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 12px; border: 1px solid var(--brand); border-radius: 7px; background: var(--brand); color: #fff; cursor: pointer; min-width: 118px; }
+.play input { width: 150px; accent-color: var(--brand); }
 .play button.stepb { min-width: 0; background: #fff; color: var(--ink); border-color: var(--axis); padding: 5px 9px; }
 .play { gap: 6px; }
 .playrow { margin: 10px 0 2px; }
@@ -100,7 +100,7 @@ dl.model dd { margin: 0; color: var(--ink2); }
 .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--axis); border-radius: 7px; overflow: hidden; }
 .seg button { font: inherit; font-size: 13px; padding: 5px 11px; border: 0; background: transparent; color: var(--ink2); cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--axis); }
-.seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.seg button[aria-pressed="true"] { background: var(--brand); color: #fff; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink2); margin: 4px 0; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { width: 18px; border-top: 3px solid; display: inline-block; }
@@ -145,7 +145,7 @@ td.n, th.n { text-align: right; white-space: nowrap; }
 td small { color: var(--ink3); }
 .checks { columns: 2; column-gap: 32px; font-size: 14.5px; }
 .checks li { break-inside: avoid; }
-.dark { background: var(--ink); color: #fff; border-color: var(--ink); }
+.dark { background: var(--brand); color: #fff; border-color: var(--brand); }
 .dark .kick { color: #b9b8b2; }
 .dark p { color: #d9d8d2; font-size: 14.5px; }
 .dark .take { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 32px; }
@@ -215,7 +215,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
     <h3>The simulator: one patient as a control problem</h3>
     <div class="intro model2">
       <div>
-        <svg viewBox="0 0 440 150" role="img" aria-label="The closed loop: the disturbance w enters the patient simulator, the chart observes it, the agent reads the chart summary and reward and chooses the doses">
+        <svg viewBox="0 0 440 150" role="img" aria-label="The closed loop: the disturbance enters the patient simulator, the chart observes it, the agent reads the chart summary and reward and chooses the doses">
           <defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#0b0b0b"/></marker></defs>
           <rect x="40" y="6" width="394" height="86" rx="8" fill="none" stroke="#898781" stroke-width="1.2" stroke-dasharray="5 4"/>
           <text x="426" y="20" text-anchor="end" style="font-style:italic;font-size:11px">environment</text>
@@ -223,13 +223,13 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
           <text x="68" y="48" style="fill:#0b0b0b;font-weight:700;font-size:14px">Patient simulator*</text><text x="68" y="65" style="font-size:12px">hidden state z</text>
           <rect x="274" y="26" width="146" height="52" rx="7" fill="#fff" stroke="#0b0b0b" stroke-width="1.4"/>
           <text x="286" y="48" style="fill:#0b0b0b;font-weight:700;font-size:14px">Chart</text><text x="286" y="65" style="font-size:12px">MAP, lactate</text>
-          <rect x="160" y="112" width="132" height="30" rx="7" fill="#0b0b0b"/>
+          <rect x="160" y="112" width="132" height="30" rx="7" fill="#442254"/>
           <text x="226" y="132" text-anchor="middle" style="fill:#fff;font-weight:700;font-size:13px">Agent π<tspan dy="4" style="font-size:10px">θ</tspan></text>
           <path d="M228 52H272" stroke="#0b0b0b" stroke-width="1.4" marker-end="url(#ah)" fill="none"/>
           <path d="M347 78V127H294" stroke="#0b0b0b" stroke-width="1.4" marker-end="url(#ah)" fill="none"/>
           <path d="M160 127H130V80" stroke="#0b0b0b" stroke-width="1.4" marker-end="url(#ah)" fill="none"/>
           <path d="M8 52H54" stroke="#0b0b0b" stroke-width="1.4" marker-end="url(#ah)" fill="none"/>
-          <text x="12" y="45" style="fill:#0b0b0b;font-style:italic;font-weight:700;font-size:13px">w</text>
+          <text x="12" y="45" style="fill:#0b0b0b;font-style:italic;font-weight:700;font-size:13px">ξ</text>
           <text x="108" y="108" style="fill:#0b0b0b;font-style:italic;font-weight:700;font-size:13px">a<tspan dy="4" style="font-size:10px">t</tspan></text>
           <text x="355" y="108" style="fill:#0b0b0b;font-style:italic;font-weight:700;font-size:13px">s<tspan dy="4" style="font-size:10px">t</tspan><tspan dy="-4">, r</tspan><tspan dy="4" style="font-size:10px">t</tspan></text>
         </svg>
@@ -237,13 +237,13 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
           <dt>z</dt><dd>volume, edema <i>E</i>, vasodilation, drug effect <i>c</i>, lactate, damage <i>D</i></dd>
           <dt>s</dt><dd>chart summary: MAP (mean arterial pressure), lactate, doses, time</dd>
           <dt>a</dt><dd>fluid boluses, vasopressor rate</dd>
-          <dt>w</dt><dd>infection course, antibiotic timing</dd>
+          <dt>ξ</dt><dd>disturbance: infection course, antibiotic timing</dd>
         </dl>
       </div>
       <div>
         <div class="mbox"><p class="lab">Environment</p>
           <dl class="model plain">
-            <dt>dynamics</dt><dd><i>z</i><sub>t+1</sub> = <i>f</i>(<i>z</i><sub>t</sub>, <i>a</i><sub>t</sub>, <i>w</i><sub>t</sub>), 5-minute steps</dd>
+            <dt>dynamics</dt><dd><i>z</i><sub>t+1</sub> = <i>f</i>(<i>z</i><sub>t</sub>, <i>a</i><sub>t</sub>, <i>ξ</i><sub>t</sub>), 5-minute steps</dd>
             <dt>damage</dt><dd class="eqn"><span><i>dD</i>/<i>dt</i> =</span><span class="term"><span><i>w</i><sub>h</sub><i>h</i><sup>2</sup></span><small>MAP below 65</small></span><span>+</span><span class="term"><span><i>w</i><sub>e</sub>(<i>E</i> − 1)<sub>+</sub></span><small>edema</small></span><span>+</span><span class="term"><span><i>w</i><sub>v</sub><i>c</i><sup>2</sup></span><small>vasopressor</small></span></dd>
           </dl></div>
         <div class="mbox"><p class="lab">Decision problem</p>
@@ -278,6 +278,9 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
       <li style="--c:var(--plan)"><b>Planning (MPC), knowing less and less.</b> Model predictive control replans the doses with a patient model: the true patient (oracle, a bound); the true equations fitted to the chart; <b>TFM</b>, a continuous-time model learned from the logs (Zhang 2024).</li>
       <li style="--c:var(--ink)"><b>Off-policy estimates.</b> A policy's mortality estimated from the clinician's logs alone, as one must without a simulator: WIS reweights the logged stays, FQE fits a value model.</li>
     </ul>
+    <p class="cap"><b>Setup.</b> Each of the 20 seeds draws new training patients and logs, new held-out stays and new test
+    patients. FQI and FQE both fit extremely randomized trees. WIS weights each stay with clinician action probabilities
+    estimated from the windowed logs (cross-fitted trees), because a window's merged action has no logged probability.</p>
   </div>
 </section>
 
@@ -356,7 +359,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <p>Without a simulator, a policy is judged from the clinician's logs alone. Each row shows a policy's <b>true mortality</b>
   and the two estimates from 1,000 held-out stays. An estimate fails when it lands on the wrong side of the clinician.</p>
   <div class="legend">
-    <span><i class="dot" style="background:var(--ink)"></i>true mortality</span><span>◆ FQE estimate</span><span>△ WIS estimate, with its 95% interval</span>
+    <span><i class="dot" style="background:var(--ink)"></i>true mortality</span><span>◆ FQE estimate</span><span>△ WIS estimate, with its 95% interval; grey when it rests on fewer than 10 effective stays of 1,000</span>
     <span><b class="bad">✕</b> wrong side of the clinician</span>
   </div>
 
@@ -398,7 +401,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <div class="panel" id="figE">
     <h3><span class="let">e</span>Would the logs have ranked these four methods? No</h3>
         <div class="legend">
-      <span><i class="dot" style="background:var(--ink)"></i>true mortality</span><span>◆ FQE estimate</span><span>△ WIS estimate, with its 95% interval</span>
+      <span><i class="dot" style="background:var(--ink)"></i>true mortality</span><span>◆ FQE estimate</span><span>△ WIS estimate, with its 95% interval; grey when it rests on fewer than 10 effective stays of 1,000</span>
       <span><b class="bad">✕</b> wrong side of the clinician</span>
     </div>
     <div class="scroll"><svg class="wide" id="figEsvg" viewBox="0 0 900 240" role="img" aria-label="True and estimated mortality, planners and FQI"></svg></div>
@@ -776,11 +779,12 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
 // pts: [{name, label, color, truth, fqe: {mean, ci}, wis: {mean, ci}, ess}]
 function estRows(svg, pts, clin, tab) {
   svg.replaceChildren();
+  const weak = (q) => q.ess != null && q.ess < 10;   // WIS resting on fewer than 10 effective stays of 1,000
   // the same verdicts as a table, shown on narrow screens where the right-hand columns are off-screen
   const sd = (v) => (v < clin ? "better" : "worse"), cell = (e, t) => !e ? '<td class="n">–</td>' :
     `<td class="n${sd(e.mean) !== t ? " bad" : ""}">${sd(e.mean) !== t ? "✕ " : ""}${sd(e.mean)} · ${pct(e.mean)}</td>`;
   tab.innerHTML = `<thead><tr><th>Against the clinician's ${pct(clin)}</th><th class="n">In truth</th><th class="n">FQE says</th><th class="n">WIS says</th></tr></thead><tbody>` +
-    pts.map((q) => `<tr><td>${q.label}</td><td class="n"><b>${sd(q.truth)} · ${pct(q.truth)}</b></td>${cell(q.fqe, sd(q.truth))}${cell(q.wis, sd(q.truth))}</tr>`).join("") + "</tbody>";
+    pts.map((q) => `<tr><td>${q.label}</td><td class="n"><b>${sd(q.truth)} · ${pct(q.truth)}</b></td>${cell(q.fqe, sd(q.truth))}${cell(q.wis, sd(q.truth)).replace("</td>", q.ess ? ` <small>from ${q.ess} eff. stays</small></td>` : "</td>")}</tr>`).join("") + "</tbody>";
   const g = el(svg, "g"), x0 = 200, x1 = 600, top = 44, rh = 34, bottom = top + pts.length * rh - 6, cols = [668, 756, 848];
   svg.setAttribute("viewBox", `0 0 900 ${bottom + 44}`);
   const hi = Math.max(clin, ...pts.flatMap((p) => [p.truth, p.fqe ? p.fqe.mean : 0, p.wis ? p.wis.mean : 0])) + 0.04;
@@ -805,8 +809,9 @@ function estRows(svg, pts, clin, tab) {
     el(g, "line", { x1: cx(Math.min(...vals)), x2: cx(Math.max(...vals)), y1: y, y2: y, stroke: C.axis, "stroke-width": 1.5 });
     if (p.wis) {
       const xw = cx(p.wis.mean);
-      el(g, "line", { x1: cx(p.wis.mean - p.wis.ci), x2: cx(p.wis.mean + p.wis.ci), y1: y + 7, y2: y + 7, stroke: C.ink2, "stroke-width": 1.2 });
-      el(g, "path", { d: `M${xw},${y - 6}L${xw + 6},${y + 4.5}H${xw - 6}Z`, fill: C.surface, stroke: C.ink2, "stroke-width": 1.6 });
+      const cw = weak(p) ? C.axis : C.ink2;
+      el(g, "line", { x1: cx(p.wis.mean - p.wis.ci), x2: cx(p.wis.mean + p.wis.ci), y1: y + 7, y2: y + 7, stroke: cw, "stroke-width": 1.2 });
+      el(g, "path", { d: `M${xw},${y - 6}L${xw + 6},${y + 4.5}H${xw - 6}Z`, fill: C.surface, stroke: cw, "stroke-width": 1.6 });
     }
     if (p.fqe) { const xf = cx(p.fqe.mean); el(g, "path", { d: `M${xf},${y - 6.5}L${xf + 6},${y}L${xf},${y + 6.5}L${xf - 6},${y}Z`, fill: C.ink2, stroke: C.surface, "stroke-width": 1.2 }); }
     el(g, "circle", { cx: cx(p.truth), cy: y, r: 6.5, fill: p.color, stroke: C.surface, "stroke-width": 2 });
@@ -814,8 +819,9 @@ function estRows(svg, pts, clin, tab) {
     el(g, "text", { x: cols[0], y: y + 4, "text-anchor": "middle", style: `fill:${C.ink};font-weight:600` }, `${t} · ${pct(p.truth)}`);
     [p.fqe, p.wis].forEach((e, j) => {
       if (!e) return;
-      const s = side(e.mean), wrong = s !== t;
-      el(g, "text", { x: cols[j + 1], y: y + 4, "text-anchor": "middle", style: wrong ? `fill:${C.same};font-weight:700` : `fill:${C.ink2}` }, `${wrong ? "✕ " : ""}${s} · ${pct(e.mean)}`);
+      const s = side(e.mean), wrong = s !== t, isWis = j === 1;
+      el(g, "text", { x: cols[j + 1], y: y + (isWis && p.ess ? -1 : 4), "text-anchor": "middle", style: isWis && weak(p) ? `fill:${C.ink3}` : wrong ? `fill:${C.same};font-weight:700` : `fill:${C.ink2}` }, `${wrong ? "✕ " : ""}${s} · ${pct(e.mean)}`);
+      if (isWis && p.ess) el(g, "text", { x: cols[2], y: y + 12, "text-anchor": "middle", style: `fill:${C.ink3};font-size:10.5px` }, `from ${p.ess} eff. stays`);
     });
     hover(el(g, "rect", { x: 0, y: y - rh / 2, width: 900, height: rh, fill: "transparent" }), () => `<b>${p.name}</b>` +
       tipRow("True mortality", pct(p.truth)) + tipRow("FQE estimate", p.fqe ? pct(p.fqe.mean) : "–") +
