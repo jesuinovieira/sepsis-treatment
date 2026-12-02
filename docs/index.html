@@ -9,6 +9,8 @@
   reads top to bottom as one question per section. One file: prose and figures here, numbers in
   site/data.js (written by scripts/sim/05_build_site.py). Numbers in the text are filled from data.js
   through <span data-v="path|to|value" data-f="pct0">; do not type them by hand.
+  Two views, switched in the sticky nav: Core (default, body.core) hides every .full-only element
+  (the random-action control of panel c and the MIMIC-IV counts at the end); All shows everything.
 -->
 <style>
 :root {
@@ -37,7 +39,19 @@ h1 { font: 700 34px/1.14 var(--sans); margin: 0 0 12px; letter-spacing: -0.015em
 main { padding: 4px 16px 60px; }
 
 /* one pattern for every section: a numbered question, then the answer as the heading */
-.sec { background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 22px 24px; margin-top: 20px; scroll-margin-top: 12px; }
+.sec { background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 22px 24px; margin-top: 20px; scroll-margin-top: 64px; }
+#loop { scroll-margin-top: 64px; }
+body.core .full-only, body:not(.core) .core-only { display: none !important; }
+
+/* sticky nav: where you are on the page, and the Core / All switch */
+nav.toc { position: sticky; top: 0; z-index: 20; background: rgba(243,242,238,.95); backdrop-filter: blur(6px); border-bottom: 1px solid var(--grid); }
+nav.toc > div { max-width: 1040px; margin: 0 auto; padding: 8px 16px; display: flex; align-items: center; gap: 14px; }
+nav.toc .items { position: relative; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
+nav.toc .items::-webkit-scrollbar { display: none; }
+nav.toc .items a { white-space: nowrap; text-decoration: none; font-size: 13px; color: var(--ink2); padding: 5px 10px; border-radius: 999px; }
+nav.toc .items a:hover { color: var(--ink); background: var(--wash); }
+nav.toc .items a.on { background: var(--brand); color: #fff; }
+nav.toc .seg { flex: none; background: var(--panel); }
 .kick { display: flex; align-items: center; gap: 9px; font: 600 12.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); margin: 0 0 6px; }
 .kick .num { width: 21px; height: 21px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 12px; line-height: 21px; text-align: center; letter-spacing: 0; }
 .sec > h2 { font: 700 23px/1.22 var(--sans); margin: 0 0 14px; max-width: 880px; text-wrap: balance; letter-spacing: -0.01em; }
@@ -167,7 +181,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 }
 </style>
 </head>
-<body>
+<body class="core">
 <header><div>
   <p class="eyebrow">What is lost when sepsis treatment is learned from logs on a time grid?</p>
   <h1>How ICU logs are cut into time steps can make a learned sepsis policy harmful, and off-policy estimates do not notice</h1>
@@ -183,11 +197,16 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   </div>
   <div class="authors"><b>Francisco Emiliano Lopez, Jesuino Vieira, Raphael Casey</b> · IFT6162, Université de Montréal and Mila, Fall 2026</div>
   <div class="links">
-    <a class="main" href="#window">1 · The window</a><a href="#loop">Try a patient</a><a href="#problem">The problem</a><a href="#estimates">2 · The estimates</a>
-    <a href="#ladder">3 · What loses less</a><a href="#real">Grounding and checks</a><a href="#take">Takeaways</a>
     <a href="https://github.com/jesuinovieira/sepsis-treatment">Code and tests</a>
   </div>
 </div></header>
+<nav class="toc" aria-label="Sections"><div>
+  <div class="items">
+    <a href="#problem">The problem</a><a href="#window">1 · The window</a><a href="#loop">Try it</a><a href="#estimates">2 · The estimates</a>
+    <a href="#ladder">3 · What loses less</a><a href="#real"><span class="core-only">Checks</span><span class="full-only">Grounding and checks</span></a><a href="#take">Takeaways</a>
+  </div>
+  <span class="seg" data-ctl="view" title="Core: the main story. All: adds the random-action control of panel c and the MIMIC-IV counts."><button data-v="core" aria-pressed="true">Core</button><button data-v="all">All</button></span>
+</div></nav>
 <main>
 
 <!-- ======================= The problem ======================= -->
@@ -297,7 +316,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
       <span><label>Window size</label><span class="seg" data-ctl="w"><button data-v="1">1 h</button><button data-v="2">2 h</button><button data-v="4" aria-pressed="true">4 h</button></span></span>
     </div>
     <div class="row2 two-states" id="figArows"></div>
-    <div class="scroll"><svg class="wide" id="figAsvg" viewBox="0 0 900 400" role="img" aria-label="One patient's chart cut into windows"></svg></div>
+    <div class="scroll"><svg class="wide" id="figAsvg" viewBox="0 0 900 432" role="img" aria-label="One patient's chart cut into windows: pressure, vasopressor and fluid"></svg></div>
     <div class="readout" id="figAout"></div>
     <p class="cap"><b>a</b> Over all the logs, a row that says
     "pressure low, no vasopressor running" shows the clinician treating <span data-v="alignment|sim|4h|low_start_response" data-f="pct0"></span>
@@ -334,14 +353,14 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 
   <div class="panel" id="loop">
     <h3>Try it: the same patient, treated by each policy</h3>
-    <p>Top to bottom: the <b>pressure</b> should stay above 65, the <b>vasopressor</b> is what each policy does about it, the
+    <p>Top to bottom: the <b>pressure</b> should stay above 65, the <b>vasopressor</b> and the <b>fluid</b> are what each policy does about it, the
     <b>damage</b> is what the patient pays: it sets the risk of death. Then change the <b>disturbance</b>, the hour the antibiotics start working: the
     later, the harder the same patient is to treat. </p>
     <p><b>Press Play</b> to watch the 48 h unfold, or step one hour at a time. Click a card to hide or show its line; the two planners of question 3 start hidden.</p>
     <div class="controls">
       <span><label>Disturbance: antibiotics start working at</label><span class="seg" data-ctl="abx"></span></span>
       <span><label>Patient</label><span class="seg" data-ctl="pat"></span></span>
-      <span><span class="seg" data-ctl="more"><button data-v="0" aria-pressed="true">Simple</button><button data-v="1">Show fluid and the hidden state</button></span></span>
+      <span><span class="seg" data-ctl="more"><button data-v="0" aria-pressed="true">Simple</button><button data-v="1">Show the hidden state</button></span></span>
     </div>
     <div class="outs" id="loopOut"></div>
     <div class="controls playrow">
@@ -366,14 +385,15 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <div class="panel" id="figC">
     <h3><span class="let">c</span>The six window tables of panel b</h3>
     <p class="verdict">FQE rates every FQI policy better than the clinician, the harmful ones included.</p>
-    <div class="controls">
+    <div class="controls full-only">
       <span><label>Random actions in the clinician's logs (WIS needs some)</label><span class="seg" data-ctl="eps"><button data-v="0">none</button><button data-v="20" aria-pressed="true">20%</button><button data-v="40">40%</button></span></span>
     </div>
     <div class="scroll"><svg class="wide" id="figCsvg" viewBox="0 0 900 300" role="img" aria-label="True and estimated mortality, six FQI policies"></svg></div>
     <div class="phone scroll"><table id="figCtab"></table></div>
     <div class="readout" id="figCout"></div>
-    <p class="cap"><b>c</b> WIS flags the same-window policies only on average, and not at all when
-    the clinician never acts at random. Each setting is its own run of <span data-v="last|seeds" data-f="raw"></span> seeds.</p>
+    <p class="cap"><b>c</b> WIS flags the same-window policies only on average<span class="full-only">, and not at all when
+    the clinician never acts at random. Each setting is its own run of <span data-v="last|seeds" data-f="raw"></span> seeds</span><span class="core-only">.
+    Means of <span data-v="last|seeds" data-f="raw"></span> seeds</span>.</p>
   </div>
 
 </section>
@@ -413,9 +433,9 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 
 <!-- ======================= Grounding and checks ======================= -->
 <section class="sec" id="real">
-  <p class="kick">Grounding and checks</p>
-  <h2>The cause is present in real records, and the numbers pass their controls</h2>
-  <div>
+  <p class="kick"><span class="core-only">Checks</span><span class="full-only">Grounding and checks</span></p>
+  <h2><span class="full-only">The cause is present in real records, and the numbers pass their controls</span><span class="core-only">The numbers pass their controls</span></h2>
+  <div class="full-only">
     <h3>The same two counts on MIMIC-IV, without any learning</h3>
     <div class="legend"><span><i class="dot" style="background:var(--ink3);border-radius:2px"></i>simulator, clinician's logs</span><span><i class="dot" style="background:var(--ink);border-radius:2px"></i>MIMIC-IV, septic shock</span></div>
     <div class="scroll"><svg class="wide" id="alignSvg" viewBox="0 0 900 250" role="img" aria-label="Share of treated windows whose state is read after the treatment, and that merge several changes, simulator and MIMIC-IV"></svg></div>
@@ -537,7 +557,7 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
 (function figA() {
   const B = D.bins, root = document.getElementById("figA"), svg = document.getElementById("figAsvg");
   const st = { w: 4, sel: null }, x0 = 46, x1 = 884, T = B.hours / B.tick;
-  const X = scale(0, B.hours, x0, x1), Ym = scale(35, 100, 250, 30), vmax = Math.max(0.3, ...B.vaso), Yv = scale(0, vmax, 360, 295);
+  const X = scale(0, B.hours, x0, x1), Ym = scale(35, 100, 250, 30), vmax = Math.max(0.3, ...B.vaso), Yv = scale(0, vmax, 345, 290), yF = [372, 396];   // fluid row: one bar per 500 mL bolus
   const changeTicks = [];
   for (let t = 1; t < T; t++) if (Math.abs(B.vaso[t] - B.vaso[t - 1]) > 1e-6) changeTicks.push(t);
   if (B.vaso[0] > 0) changeTicks.unshift(0);
@@ -567,18 +587,21 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
     if (st.sel == null || st.sel >= ws.length) st.sel = pick(ws);
     const W = ws[st.sel], xa = X(W.s * B.tick), xb = X(Math.min(W.e, T) * B.tick), xp = X(Math.max(0, W.s - W.n) * B.tick);
     axes(g, X, Ym, { x0, x1, yticks: [40, 60, 80, 100], hours: B.hours, title: "Blood pressure (MAP), mmHg" });
-    axes(g, X, Yv, { x0, x1, yticks: [0, +vmax.toFixed(1)], hours: B.hours, title: "Vasopressor dose, mcg/kg/min  ·  ▲ fluid bolus", xlabels: true });
+    axes(g, X, Yv, { x0, x1, yticks: [0, +vmax.toFixed(1)], hours: B.hours, title: "Vasopressor dose, mcg/kg/min" });
+    el(g, "text", { x: x0, y: yF[0] - 7, class: "ttl" }, "Fluid bolus, 500 mL over 30 min");
+    el(g, "line", { x1: x0, x2: x1, y1: yF[1], y2: yF[1], stroke: C.grid });
+    for (let h = 0; h <= B.hours; h += 4) el(g, "text", { x: X(h), y: yF[1] + 16, "text-anchor": "middle" }, h + " h");
     el(g, "line", { x1: x0, x2: x1, y1: Ym(D.map_target), y2: Ym(D.map_target), stroke: C.ink3, "stroke-dasharray": "2 3" });
     el(g, "text", { x: x1, y: Ym(D.map_target) - 5, "text-anchor": "end" }, "target 65");
-    if (W.s > 0) el(g, "rect", { x: xp, y: 30, width: xa - xp, height: 330, fill: C.prev, opacity: 0.07 });
-    el(g, "rect", { x: xa, y: 30, width: xb - xa, height: 330, fill: C.same, opacity: 0.09 });
-    ws.forEach((w) => el(g, "line", { x1: X(w.s * B.tick), x2: X(w.s * B.tick), y1: 30, y2: 360, stroke: C.axis, "stroke-width": 1 }));
+    if (W.s > 0) el(g, "rect", { x: xp, y: 30, width: xa - xp, height: yF[1] - 30, fill: C.prev, opacity: 0.07 });
+    el(g, "rect", { x: xa, y: 30, width: xb - xa, height: yF[1] - 30, fill: C.same, opacity: 0.09 });
+    ws.forEach((w) => el(g, "line", { x1: X(w.s * B.tick), x2: X(w.s * B.tick), y1: 30, y2: yF[1], stroke: C.axis, "stroke-width": 1 }));
     if (W.s > 0) el(g, "text", { x: (xp + xa) / 2, y: 44, "text-anchor": "middle", style: `fill:${C.prev};font-weight:600` }, xa - xp > 70 ? "previous window" : "prev.");
     el(g, "text", { x: (xa + xb) / 2, y: 44, "text-anchor": "middle", style: `fill:${C.same};font-weight:600` }, xb - xa > 70 ? "same window" : "same");
     // the moment the treatment first changes in the selected window: readings after it have felt the dose
     if (W.first != null) {
       const xc = X(W.first * B.tick), right = xc < x1 - 150;
-      el(g, "line", { x1: xc, x2: xc, y1: 56, y2: 360, stroke: C.ink, "stroke-width": 1.6 });
+      el(g, "line", { x1: xc, x2: xc, y1: 56, y2: yF[1], stroke: C.ink, "stroke-width": 1.6 });
       el(g, "text", { x: xc + (right ? 5 : -5), y: 66, "text-anchor": right ? "start" : "end", style: `fill:${C.ink};font-weight:700` }, "treatment changes here");
     }
     const inPrev = new Set(W.prev.map((r) => r[0])), inOwn = new Set(W.own.map((r) => r[0])), late = new Set(W.after.map((r) => r[0]));
@@ -597,9 +620,9 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
     let d = "";
     B.vaso.forEach((v, t) => { d += `${t ? "L" : "M"}${X(t * B.tick)},${Yv(v)}L${X((t + 1) * B.tick)},${Yv(v)}`; });
     el(g, "path", { d, fill: "none", stroke: C.ink, "stroke-width": 2, "stroke-linejoin": "round" });
-    for (const t of B.bolus) el(g, "text", { x: X(t * B.tick), y: 396, "text-anchor": "middle", style: `fill:${C.ink2};font-size:10px` }, "▲");
+    for (const t of B.bolus) el(g, "rect", { x: X(t * B.tick), y: yF[0], width: X(0.5) - X(0), height: yF[1] - yF[0], rx: 2, fill: C.ink });
     ws.forEach((w, i) => {
-      const r = el(g, "rect", { x: X(w.s * B.tick), y: 30, width: X(Math.min(w.e, T) * B.tick) - X(w.s * B.tick), height: 335, fill: "transparent", style: "cursor:pointer" });
+      const r = el(g, "rect", { x: X(w.s * B.tick), y: 30, width: X(Math.min(w.e, T) * B.tick) - X(w.s * B.tick), height: yF[1] - 30, fill: "transparent", style: "cursor:pointer" });
       r.addEventListener("click", () => { st.sel = i; draw(); });
     });
     const f = (v) => (v == null ? "no reading" : `MAP ${v.toFixed(0)}`), low = (v) => v != null && v < D.map_target;
@@ -632,11 +655,11 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
   }
   buttons("abx", R.antibiotics_h.map((h) => h + " h"), st.h);
   buttons("pat", R.patients, st.p);
-  // rows marked `more` only show with "Show fluid and the hidden state"
+  // rows marked `more` only show with "Show the hidden state"
   const PANELS = [
     { k: "map", title: "Blood pressure (MAP), mmHg", h: 130, dom: [30, 110], ticks: [30, 50, 70, 90, 110], f: (v) => v.toFixed(0) },
     { k: "vaso", title: "Vasopressor dose, mcg/kg/min", h: 70, step: true, min: 0.2, f: (v) => v.toFixed(2) },
-    { k: "fluid", more: true, title: "Fluid given so far, L", h: 60, min: 2, f: (v) => v.toFixed(1) },
+    { k: "fluid", title: "Fluid given so far, L  ·  each step up is a 500 mL bolus", h: 60, min: 2, f: (v) => v.toFixed(1) },
     { k: "edema", more: true, title: "Edema, L  ·  hidden from the policies; above 1 L it damages organs", h: 60, min: 1.5, f: (v) => v.toFixed(1) },
     { k: "severity", more: true, title: "Vasodilation, 0 to 1  ·  hidden; it rises until the antibiotics act", h: 50, dom: [0, 1], ticks: [0, 1], f: (v) => v.toFixed(2) },
     { k: "damage", title: "Organ damage  ·  it never heals, and sets the risk of death", h: 90, min: 0.5, f: (v) => v.toFixed(2) },
@@ -729,7 +752,7 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
       const r = svg.getBoundingClientRect(), px = ((ev.clientX - r.left) / r.width) * 900;
       const n = P.clin.map.length, i = Math.max(0, Math.min(n - 1, Math.round(((px - x0) / (x1 - x0)) * (n - 1))));
       cross.setAttribute("x1", X(i * R.step)); cross.setAttribute("x2", X(i * R.step)); cross.setAttribute("visibility", "visible");
-      showTip(ev, `<b>Hour ${(i * R.step).toFixed(1)}</b>` + shown.filter((p) => ["map", "vaso", "damage"].includes(p.k)).map((p) =>
+      showTip(ev, `<b>Hour ${(i * R.step).toFixed(1)}</b>` + shown.filter((p) => ["map", "vaso", "fluid", "damage"].includes(p.k)).map((p) =>
         `<div style="margin-top:4px;color:${C.ink2}">${p.title.split("  ·")[0]}</div>` + keys.map((k) => { const s = P[k][p.k];
           return `<div class="r"><span class="k"><i class="sw" style="border-color:${color[k]}"></i>${POL.find((q) => q.key === k).label}</span><span>${p.f(s[Math.min(i, s.length - 1)])}</span></div>`; }).join("")).join(""));
     });
@@ -964,6 +987,34 @@ function estRows(svg, pts, clin, tab) {
         ["sim", "shock", "vaso", "all"].map((k) => tipRow(`${A[k].label} (${A[k].stays.toLocaleString("en")} stays)`, pct(A[k][w][field]))).join(""));
     });
   });
+})();
+
+// ---------- Core / All, and the nav marking the section in view ----------
+(function nav() {
+  const box = document.querySelector("nav.toc");
+  seg(box, "view", (v) => {
+    document.body.classList.toggle("core", v === "core");
+    const eps = document.querySelector('[data-ctl="eps"] button[data-v="20"]');   // Core shows the main run only
+    if (v === "core" && eps.getAttribute("aria-pressed") !== "true") eps.click();
+    window.dispatchEvent(new Event("resize"));   // shown figures recheck their swipe cue
+  });
+  const items = box.querySelector(".items"), links = [...items.querySelectorAll("a")];
+  const targets = links.map((a) => document.querySelector(a.getAttribute("href")));
+  let on = null, queued = false;
+  function mark() {
+    queued = false;
+    const line = box.offsetHeight + window.innerHeight * 0.3, end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    let i = -1;
+    targets.forEach((t, k) => { if (t.getBoundingClientRect().top <= line) i = k; });
+    if (end) i = links.length - 1;
+    const a = links[i] || null;
+    if (a === on) return;
+    if (on) on.classList.remove("on");
+    on = a;
+    if (a) { a.classList.add("on"); items.scrollTo({ left: a.offsetLeft - (items.clientWidth - a.offsetWidth) / 2, behavior: "smooth" }); }
+  }
+  const ask = () => { if (!queued) { queued = true; requestAnimationFrame(mark); } };
+  window.addEventListener("scroll", ask, { passive: true }); window.addEventListener("resize", ask); mark();
 })();
 
 // ---------- narrow screens: say when a figure is wider than the screen ----------
