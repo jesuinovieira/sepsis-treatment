@@ -62,7 +62,7 @@ def table(df: pd.DataFrame) -> pd.DataFrame:
     full = pd.concat([df[["policy", "kind", "seed"]], per_row(df)], axis=1)
     for c in ("device", "cpus", "hours"):
         full[c] = df.get(c)
-    mpc = df["kind"].str.startswith("mpc_") | (df["kind"] == "tfm_phi")
+    mpc = df["kind"].str.startswith("mpc_")
     full.loc[mpc & full["hours"].isna(), "hours"] = 1.0  # the MPC policies' default
     keys = ["policy", "kind"]
     agg = full.groupby(keys, dropna=False).agg(

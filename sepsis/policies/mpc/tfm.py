@@ -551,13 +551,7 @@ def _tfm(
     t0 = time.time()
     key = (id(data.logs), seed, state, epochs, width, model_lr)
     if key not in _LEARNED:  # the CEM check plans with the same model as gradients
-        # Default settings call `learn` as before, so code that replaces it still works
-        tuned = (
-            {}
-            if (width, model_lr) == (256, 1e-3)
-            else {"width": width, "model_lr": model_lr}
-        )
-        _LEARNED[key] = learn(data, state, seed, epochs, **tuned)
+        _LEARNED[key] = learn(data, state, seed, epochs, width, model_lr)
     learned = _LEARNED[key]
     st = Setup.of(data, hours)
     cap = None
