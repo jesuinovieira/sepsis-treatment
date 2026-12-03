@@ -163,9 +163,12 @@
     - **Not usable in practice:** it needs the true equations, which nobody has for a real patient. It shows what is lost by seeing only the chart, with a perfect model.
   - **Learned model** (`mpc_tfm`, `mpc/tfm.py`, `sepsis/dynamics/tfm.py`): knows no equations and sees only the chart. It learns how patients respond from the training logs.
     - **Data:** the training logs, one row per pair of consecutive pressure readings.
-    - **Model of the chart** (Trajectory Flow Matching, Zhang et al. 2024): a neural network that predicts the next reading.
-      - **Input:** the current pressure and last lactate, the 12 readings before, the time, the doses given until the next reading, and the fluid given so far.
-      - **Output:** the pressure and lactate at a later time.
+    - **Model of the chart** (Trajectory Flow Matching, Zhang et al. 2024): a neural network that learns how the chart moves between two readings.
+      - **What it is:** flow matching where the flow runs in clinical time, from one reading to the next. The usual flow matching runs from noise to data.
+      - **Formula:** `dx/dt = v(t, x, doses, history)`. `x` is the pressure and last lactate, and `v`, given by the network, is the speed at which they change.
+      - **Input:** the time, the current pressure and last lactate, the doses given until the next reading with the fluid given so far, and the 12 readings before.
+      - **Prediction:** following `v` from the current reading for a chosen length of time gives the pressure and lactate at the end of it.
+      - **Irregular readings:** training uses the real time between two readings, 15 minutes or an hour alike. No windows are needed.
       - **Network:** a plain feed-forward network (three hidden layers of 256 units), as are the damage models. History enters only through the 12 previous readings in the input.
     - **Models of the damage:** the plan's cost is damage, but the chart model predicts only pressure and lactate. Two small neural networks predict damage, one for each part of the stay.
       - **During the 48 h:** the damage added between two readings, from the same input as the chart model. Learned from each pair of readings in the logs.
