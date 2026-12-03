@@ -7,8 +7,8 @@ runs as the analysis ones (`ope_figures`, `event_figures`).
 * `1-truth`: the true mortality of each policy, learners then planners.
 * `2-decisions`: one learner, one design decision at a time, as a paired change in
   true mortality.
-* `3-estimates`: truth against estimate for the cast of figure 1, the clinician copy
-  and two harmful changes of figure 2.
+* `3-estimates`: truth against estimate for the cast of figure 1 and a harmful
+  change of figure 2.
 
 One default recipe per policy, one unit (true mortality) and one colour per kind of
 policy across the three; the config says how.
