@@ -732,7 +732,10 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
       axes(g, X, Y, { x0, x1, yticks: ticks, hours: R.hours, title: ph ? p.short : p.title, xlabels: p === shown[shown.length - 1] });
       if (p.k === "map") {
         el(g, "rect", { x: x0, y: Y(D.map_target), width: x1 - x0, height: Y(30) - Y(D.map_target), fill: C.same, opacity: 0.08 });
-        el(g, "text", { x: x1 - 4, y: Y(30) - 6, "text-anchor": "end", style: `fill:${C.ink2}` }, "below 65: organs are being damaged");
+        // the band is named beside the panel title, so no line ever runs through the words
+        const ty = Y(110) - 9;
+        el(g, "rect", { x: x1 - 10, y: ty - 8, width: 10, height: 9, fill: C.same, opacity: 0.25 });
+        el(g, "text", { x: x1 - 14, y: ty, "text-anchor": "end", style: `fill:${C.ink2}` }, ph ? "below 65: organ damage" : "below 65: organs are being damaged");
       }
       if (p.k === "edema" && top > 1) el(g, "line", { x1: x0, x2: x1, y1: Y(1), y2: Y(1), stroke: C.ink3, "stroke-dasharray": "2 3" });
       el(g, "line", { x1: X(hour), x2: X(hour), y1: p.y[0], y2: p.y[1], stroke: C.ink, "stroke-width": 1.2, "stroke-dasharray": "5 4" });
