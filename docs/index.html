@@ -239,14 +239,14 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <div class="lead">
     <p class="big">In septic shock, fluids and vasopressors hold blood pressure (MAP). Fluids act now but leak into tissue
     later; vasopressors act in minutes but harm organs at high doses.</p>
-    <p>Sepsis RL traditionally models ICU logs as fixed time windows (Komorowski 2018). Tang et al. (2026) showed that
-    <b>49 of 57 studies (86%) have a temporal misalignment that violates causal assumptions</b>: each state is read after
-    its action began.</p>
+    <p>Sepsis RL traditionally models ICU logs as fixed time windows (Komorowski et al. 2018). Tang et al. (2026) showed
+    that <b>49 of 57 studies (86%) have a temporal misalignment</b> that leaks post-action information into the state
+    (look-ahead bias).</p>
     <p>Real logs cannot show how a learned policy would do, so we use a <b>patient simulator</b> and ask:</p>
     <ol class="q">
       <li><a href="#window">Does this misalignment change the learned policy?</a></li>
       <li><a href="#ladder">Which step from oracle to offline RL costs most?</a></li>
-      <li><a href="#estimates">In both cases, would off-policy estimates notice?</a></li>
+      <li><a href="#estimates">In both cases, can off-policy evaluation (OPE) detect it?</a></li>
     </ol>
   </div>
   <div class="panel">
@@ -280,16 +280,16 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
       </div>
       <div>
         <div class="mbox"><p class="lab">Decision problem</p>
-          <p class="eqn mid"><span>max<sub>θ</sub> 𝔼<sub>π<sub>θ</sub></sub> [ Σ<sub>t&lt;T−1</sub> −(<i>D</i><sub>t+1</sub> − <i>D</i><sub>t</sub>) −</span><span class="term"><span>(<i>D</i><sub>T</sub> − <i>D</i><sub>T−1</sub>)</span><small>+120 h after care</small></span><span>]</span></p>
+          <p class="eqn mid"><span>max<sub>θ</sub> 𝔼<sub>π<sub>θ</sub></sub> [</span><span class="term"><span><i>r</i><sub>T</sub></span><small>120 h after care</small></span><span>+ Σ<sub>t&lt;T</sub> −(<i>D</i><sub>t+1</sub> − <i>D</i><sub>t</sub>) ]</span></p>
           <p class="st">s.t. <i>z</i><sub>t+1</sub> = <i>f</i>(<i>z</i><sub>t</sub>, <i>a</i><sub>t</sub>, <i>w</i><sub>t</sub>), &nbsp; <i>a</i><sub>t</sub> ∈ 𝒜</p></div>
         <div class="mbox"><p class="lab">Damage</p>
           <p class="eqn mid one"><span><i>dD</i>/<i>dt</i> =</span><span class="term"><span><i>w</i><sub>h</sub><i>h</i><sup>2</sup></span><small>MAP below 65</small></span><span>+</span><span class="term"><span><i>w</i><sub>e</sub>(<i>E</i> − 1)<sub>+</sub></span><small>edema</small></span><span>+</span><span class="term"><span><i>w</i><sub>v</sub><i>c</i><sup>2</sup></span><small>vasopressor</small></span></p>
           <p class="fn">Doses act on <i>D</i> only through the hidden state: <i>a</i> → <i>z</i> → <i>D</i></p></div>
         <div class="mbox"><p class="lab">Data and evaluation</p>
           <dl class="model plain">
-            <dt>data</dt><dd>logs of a <i>scripted clinician</i> (baseline)</dd>
-            <dt>evaluation</dt><dd>WIS and FQE, from the logs</dd>
-            <dt>score</dt><dd>true mortality 1 − e<sup>−D</sup>, unseen patients</dd>
+            <dt>data</dt><dd>logs of a <i>scripted clinician</i> (behavior policy)</dd>
+            <dt>evaluation</dt><dd>off-policy evaluation, WIS and FQE</dd>
+            <dt>score</dt><dd>true mortality = 1 − e<sup>−D</sup>, unseen patients</dd>
           </dl></div>
       </div>
     </div>
@@ -476,23 +476,24 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 <section class="sec dark" id="take">
   <p class="kick">Takeaways</p>
   <div class="take">
-    <p><b>Check that each state precedes its action.</b> The original alignment nearly doubled mortality, and FQE still
-      rated the policy above the clinician.</p>
-    <p><b>Do not select a policy on off-policy estimates alone.</b> Even with a known clinician, they did not rank the methods.</p>
-    <p><b>Learn from the doses and times the logs record.</b> A continuous-time patient model, used to plan, beat the table
-      learner.</p>
-    <p><b>Report alignment and action coding.</b> Each moved mortality as much as the choice of method.</p>
+    <p><b>Misaligned states mislead training and evaluation</b> FQI's mortality rose from 39% to 67–83%, yet FQE, fit on the
+      same states, rated these policies better than the clinician.</p>
+    <p><b>Use OPE to screen, not to rank</b> FQE put every policy at 25–37% while true mortality ranged from 15% to 83%, and
+      WIS rested on 1–4 effective stays.</p>
+    <p><b>Modeling matters as much as the algorithm</b> Time alignment moved mortality by 28–43 points and dose coding by up
+      to 26, against 24 from the Oracle to FQI.</p>
+    <p><b>Validate pipelines where ground truth is known</b> Real logs cannot show true outcomes. The simulator exposed a
+      harmful policy that FQE rated as an improvement.</p>
   </div>
 </section>
 
 <section class="sec">
   <p class="kick">Limitations and future work</p>
   <ul class="lim">
-    <li>Invented parameters: directions should transfer, effect sizes may not.</li>
-    <li>One scripted clinician; real logs are noisier and confounded.</li>
-    <li>The reward uses true organ damage, absent from real charts.</li>
-    <li>Oracle and fitted MPC use the true equations.</li>
-    <li class="next">Next: the event clock for more learners and with off-policy estimates; the same audit on MIMIC-IV.</li>
+    <li>Hand-set parameters: directions should transfer, effect sizes may not</li>
+    <li>The reward uses organ damage, which is absent from real charts</li>
+    <li class="next">Model decisions at each reading as a semi-Markov decision process (SMDP)</li>
+    <li class="next">Plan with a patient model learned from real ICU data (MIMIC-IV)</li>
   </ul>
 </section>
 
@@ -843,8 +844,8 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
   svg.replaceChildren();
   const VW = PHONE.matches ? 320 : 440, g = el(svg, "g");   // narrower on a phone, so its text keeps its size
   svg.setAttribute("viewBox", `0 0 ${VW} 270`);
-  const x0 = PHONE.matches ? 42 : 56, x1 = VW - 16, X = scale(0.2, 1, x0, x1), rowY = (i) => 78 + i * 62;
-  for (let v = 0.2; v <= 1.0001; v += 0.2) {
+  const x0 = PHONE.matches ? 42 : 56, x1 = VW - 16, X = scale(0, 1, x0, x1), rowY = (i) => 78 + i * 62;
+  for (let v = 0; v <= 1.0001; v += 0.2) {   // every mortality axis runs 0 to 100%, as on the poster
     el(g, "line", { x1: X(v), x2: X(v), y1: 44, y2: 232, stroke: C.grid });
     el(g, "text", { x: X(v), y: 248, "text-anchor": "middle" }, Math.round(v * 100));
   }
@@ -884,9 +885,8 @@ function estRows(svg, pts, clin, tab) {
   if (PHONE.matches) return estSlim(svg, pts, clin, weak);
   const g = el(svg, "g"), x0 = 200, x1 = 600, top = 44, rh = 34, bottom = top + pts.length * rh - 6, cols = [668, 756, 848];
   svg.setAttribute("viewBox", `0 0 900 ${bottom + 44}`);
-  const hi = Math.max(clin, ...pts.flatMap((p) => [p.truth, p.fqe ? p.fqe.mean : 0, p.wis ? p.wis.mean : 0])) + 0.04;
-  const M = Math.min(1, Math.ceil(hi * 10) / 10), X = scale(0, M, x0, x1), cx = (v) => X(Math.max(0, Math.min(M, v)));
-  for (let v = 0; v <= M + 1e-9; v += M > 0.65 ? 0.2 : 0.1) {
+  const M = 1, X = scale(0, M, x0, x1), cx = (v) => X(Math.max(0, Math.min(M, v)));   // fixed 0 to 100%, as on the poster
+  for (let v = 0; v <= M + 1e-9; v += 0.2) {
     el(g, "line", { x1: X(v), x2: X(v), y1: top - 14, y2: bottom, stroke: C.grid });
     el(g, "text", { x: X(v), y: bottom + 16, "text-anchor": "middle" }, Math.round(v * 100));
   }
@@ -929,8 +929,7 @@ function estRows(svg, pts, clin, tab) {
 function estSlim(svg, pts, clin, weak) {
   const g = el(svg, "g"), VW = 360, x0 = 12, x1 = VW - 12, top = 46, rh = 38, bottom = top + (pts.length - 1) * rh + 12;
   svg.setAttribute("viewBox", `0 0 ${VW} ${bottom + 22}`);
-  const hi = Math.max(clin, ...pts.flatMap((p) => [p.truth, p.fqe ? p.fqe.mean : 0, p.wis ? p.wis.mean : 0])) + 0.04;
-  const M = Math.min(1, Math.ceil(hi * 10) / 10), X = scale(0, M, x0, x1), cx = (v) => X(Math.max(0, Math.min(M, v)));
+  const M = 1, X = scale(0, M, x0, x1), cx = (v) => X(Math.max(0, Math.min(M, v)));   // fixed 0 to 100%, as on the poster
   for (let v = 0; v <= M + 1e-9; v += 0.2) {
     el(g, "line", { x1: X(v), x2: X(v), y1: top - 24, y2: bottom, stroke: C.grid });
     el(g, "text", { x: X(v), y: bottom + 15, "text-anchor": v === 0 ? "start" : "middle" }, `${Math.round(v * 100)}%`);
@@ -989,13 +988,13 @@ function estSlim(svg, pts, clin, weak) {
     svg.replaceChildren();
     const ph = PHONE.matches, VW = ph ? 360 : 900;
     const g = el(svg, "g"), ladder = L.ladder.map((r) => r.key), keys = [...ladder, "clin", ...L.early], clin = val("clin");
-    const M = Math.ceil((Math.max(...keys.map(val)) + 0.06) * 10) / 10, x0 = ph ? 14 : 250, x1 = ph ? VW - 16 : 560, X = scale(0, M, x0, x1);
+    const M = 1, x0 = ph ? 14 : 250, x1 = ph ? VW - 16 : 560, X = scale(0, M, x0, x1);
     const yL = ph ? (i) => 44 + i * 50 : (i) => 56 + i * 38, yC = yL(ladder.length);
     const yE = ph ? (i) => yC + 88 + i * 50 : (i) => yC + 68 + i * 34, bottom = yE(L.early.length - 1) + 22;
     svg.setAttribute("viewBox", `0 0 ${VW} ${bottom + 40}`);
     const halo = "paint-order:stroke;stroke:#fff;stroke-width:3px";
     el(g, "defs").innerHTML = `<marker id="ad" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="${C.ink3}"/></marker>`;
-    for (let v = 0; v <= M + 1e-9; v += 0.1) {
+    for (let v = 0; v <= M + 1e-9; v += 0.2) {
       el(g, "line", { x1: X(v), x2: X(v), y1: ph ? 20 : 32, y2: bottom, stroke: C.grid });
       el(g, "text", { x: X(v), y: bottom + 15, "text-anchor": "middle" }, Math.round(v * 100));
     }
@@ -1023,11 +1022,13 @@ function estSlim(svg, pts, clin, weak) {
       el(g, "text", { x: 628, y: yMid + 4, "text-anchor": "end", style: `fill:${C.ink};font-weight:700;font-size:12.5px` }, pts(d));
       el(g, "text", { x: 636, y: yMid + 4, style: `fill:${C.ink2}` }, what);
     };
+    const ga = el(g, "g");   // the arrows sit under the rows, so a haloed label is never crossed
     L.ladder.forEach((r, i) => {
       row(r.key, yL(i));
       if (!i) return;
       const a = val(L.ladder[i - 1].key), b = val(r.key);
-      el(g, "line", { x1: X(a) + 4, y1: yL(i - 1) + 9, x2: X(b) - 6, y2: yL(i) - 8, stroke: C.ink3, "stroke-width": 1.2, "marker-end": "url(#ad)" });
+      // on a phone each label sits on the arrow's path, so the step cost at the right says it alone
+      if (!ph) el(ga, "line", { x1: X(a) + 4, y1: yL(i - 1) + 9, x2: X(b) - 6, y2: yL(i) - 8, stroke: C.ink3, "stroke-width": 1.2, "marker-end": "url(#ad)" });
       step((yL(i - 1) + yL(i)) / 2, yL(i), b - a, ph ? r.removed : "lost: " + r.removed);
     });
     row("clin", yC, false, "Clinician, as logged (baseline)");
