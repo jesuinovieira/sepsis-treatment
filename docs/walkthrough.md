@@ -296,27 +296,28 @@
 
 - The papers of the starter's reading list and of the topic card. For each: where it aligns with our results, and what stays open.
 - Read from each paper's text on 2026-12-02. Figures and supplements were not read.
-- **Komorowski et al. 2018**, the AI Clinician, *Nature Medicine* (starter, topic card). <https://www.nature.com/articles/s41591-018-0213-5>
+- **Truth known / No truth:** whether the paper can run its policies in a simulator, as we do, or scores them from the logs alone.
+- **Komorowski et al. 2018**, the AI Clinician, *Nature Medicine* (starter, topic card). **No truth:** MIMIC-III and a second database, WIS only; they estimate, we measure. <https://www.nature.com/articles/s41591-018-0213-5>
   - **Aligns:** 4 h windows, WIS softened at 0.99, and headline numbers that are estimates from the logs, as sections 3 and 5 describe.
   - **Open:** the paper averages or sums the readings of a window and does not say how state and action are paired; card A says the state is read at the end of the window. Read from the accepted manuscript, not the journal version.
-- **Tang et al. 2026**, "Off by a beat", *npj Digital Medicine* (starter). <https://doi.org/10.1038/s41746-026-02625-2>
+- **Tang et al. 2026**, "Off by a beat", *npj Digital Medicine* (starter). **No truth in the main text:** MIMIC-III, a doubly robust estimate; they argue, we measure. A simulation study is in a supplement, not read. <https://doi.org/10.1038/s41746-026-02625-2>
   - **Aligns:** pairing a window's action with the state of the same window misleads the learner, and estimates from logs cut the same way hide it. They find this pairing in 49 of 57 sepsis papers; we measure its cost (0.74 against 0.39).
   - **Open:** they count how often a policy gives a vasopressor when the pressure is already high. We have not.
-- **Frost et al. 2026**, temporal resampling, in an insulin simulator (starter). <https://arxiv.org/abs/2602.06603>
+- **Frost et al. 2026**, temporal resampling (starter). **Truth known:** an insulin simulator. The one paper here that measures the cost of windows against a truth, as we do. <https://arxiv.org/abs/2602.06603>
   - **Aligns:** learners on 2 h and 4 h windows do worse than the logged policy, FQE overrates them, and deciding at the logged times avoids both.
   - **Open:** their learners get steadily worse as the windows widen; our FQI is at 0.39 at 4 h and 0.40 at 1 h (card A, "Window size").
-- **Sun and Tang 2025**, time-step size, on MIMIC-III (starter). <https://arxiv.org/abs/2511.20913>
+- **Sun and Tang 2025**, time-step size (starter). **No truth:** MIMIC-III, WIS and FQE only; they estimate, we measure. <https://arxiv.org/abs/2511.20913>
   - **Aligns:** finer steps leave WIS resting on fewer stays. We also tried softer policies (0.9, 0.7), as they do.
   - **Open:** they find 1 h and 2 h steps best, judged on estimates from the logs only; we find the window size alone changes little. Capped weights and per-step WIS are not tried here.
-- **Jeter et al. 2019**, a critique of the AI Clinician, not peer reviewed (starter). <https://arxiv.org/abs/1902.03271>
-  - **Aligns:** 4 h windows mislead the learner, and importance sampling does not see a policy that undertreats. They argue it from one patient's trace; we measure it against the truth (mortality 0.74, 20.0 h below 65 mmHg, WIS 0.49).
+- **Jeter et al. 2019**, a critique of the AI Clinician, not peer reviewed (starter). **No truth:** MIMIC-III, WIS and one patient's trace; they argue, we measure. <https://arxiv.org/abs/1902.03271>
+  - **Aligns:** 4 h windows mislead the learner, and importance sampling does not see a policy that undertreats. In our simulator such a policy has a true mortality of 0.74 and 20.0 h below 65 mmHg, and WIS scores it 0.49.
   - **Open:** their warning sign is an estimate that rates no treatment above the clinician. We have the truth for no treatment (0.94), but no WIS or FQE estimate for it.
-- **Luo et al. 2024**, a position paper, on MIMIC-III (starter). <https://arxiv.org/abs/2405.18556>
+- **Luo et al. 2024**, a position paper (starter). **No truth:** MIMIC-III, WIS and doubly robust estimates; they argue, we measure. <https://arxiv.org/abs/2405.18556>
   - **Aligns:** estimates from the logs rate random and other naive policies above the clinician, and the winner changes with the estimator. Their doubly robust estimate is unreliable; ours did not help either, since it rests on the same few stays as WIS (check in the git history, `scripts/sim/q2_checks/dr.py`).
   - **Open:** no WIS or FQE estimate for naive policies here. They show the ranking changes with the reward; we use one reward.
-- **Fujimoto et al. 2019**, batch-constrained Q-learning (starter). <https://arxiv.org/abs/1812.02900>
+- **Fujimoto et al. 2019**, batch-constrained Q-learning (starter). **Truth known:** robotics simulators, not medical. <https://arxiv.org/abs/1812.02900>
   - **Aligns:** a learner free to pick actions the logs do not show overrates them, and keeping it on logged actions helps (0.45 without `support`, 0.39 with it, on 4 h windows).
   - **Open:** our rule (keep the actions at least 0.3 times as likely as the clinician's favourite) is not in this paper. It is probably from the authors' later version for discrete actions; not verified. The values of `support` tried in tuning are not reported.
-- **Tang and Wiens 2021**, model selection for offline RL, in a small sepsis simulator (topic card). <https://arxiv.org/abs/2107.11003>
+- **Tang and Wiens 2021**, model selection for offline RL (topic card). **Truth known:** a small sepsis simulator, exact values. <https://arxiv.org/abs/2107.11003>
   - **Aligns:** WIS varies a lot, and more random logs help FQE (our FQE is 0.14 too optimistic for the copy of the clinician at 0% random actions, 0.01 at 40%).
   - **Open:** they find FQE ranks candidate policies well (rank correlation 0.89), with fully random logs and a fully observed state; ours misses the bad policies. They warn against tuning on the truth; section 4 does not say which score chose our settings.
