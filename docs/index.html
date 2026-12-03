@@ -105,8 +105,6 @@ dl.model dd { margin: 0; color: var(--ink2); }
 .play { gap: 6px; }
 .playrow { margin: 10px 0 2px; }
 .play span { font-size: 13px; color: var(--ink2); min-width: 62px; font-variant-numeric: tabular-nums; }
-#loopOut.playing .out b, #loopOut.playing .out { color: var(--ink3); }
-#loopOut.playing .out b { opacity: .25; }
 .controls label { color: var(--ink2); font-size: 13px; margin-right: 6px; }
 .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--axis); border-radius: 7px; overflow: hidden; }
 .seg button { font: inherit; font-size: 13px; padding: 5px 11px; border: 0; background: transparent; color: var(--ink2); cursor: pointer; }
@@ -138,7 +136,8 @@ svg text { fill: var(--ink2); font: 11px var(--sans); }
 svg .ttl { fill: var(--ink); font-weight: 600; font-size: 12px; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
 .outs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 6px 0 8px; }
 button.pick { font: inherit; font-size: 13px; text-align: left; background: var(--panel); cursor: pointer; }
-button.pick[aria-pressed="false"] { opacity: .4; }
+button.pick[aria-pressed="true"] { border-color: var(--axis); box-shadow: inset 0 3px 0 var(--c); }
+button.pick[aria-pressed="false"] { opacity: .45; border-style: dashed; background: transparent; }
 .out { border: 1px solid var(--grid); border-radius: 8px; padding: 7px 10px; font-size: 13px; color: var(--ink2); }
 .out b { display: block; font: 700 20px var(--sans); color: var(--ink); font-variant-numeric: tabular-nums; }
 .out b small { font: 400 13px var(--sans); color: var(--ink2); }
@@ -758,9 +757,9 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
     // the antibiotics hour named once, beside its dashed line at the top of the pressure panel
     el(g, "text", { x: X(hour) + (hour > 30 ? -6 : 6), y: shown[0].y[0] + 11, "text-anchor": hour > 30 ? "end" : "start",
       style: `fill:${C.ink};font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px` }, "antibiotics start working");
-    document.getElementById("loopOut").innerHTML = POL.map((p) => { const o = P[p.key]; return `<button class="out pick" data-k="${p.key}" aria-pressed="${st.on[p.key]}">` +
+    document.getElementById("loopOut").innerHTML = POL.map((p) => { const o = P[p.key]; return `<button class="out pick" data-k="${p.key}" aria-pressed="${st.on[p.key]}" style="--c:${color[p.key]}">` +
       `<span class="legend"><span><i class="sw${dash[p.key] ? " dash" : ""}" style="border-color:${color[p.key]}"></i>${p.label}</span></span>` +
-      `<b>${Math.round(o.risk * 100)}% <small>risk of death</small></b>${o.low_hours} h below 65${st.on[p.key] ? "" : " · click to show"}</button>`; }).join("");
+      `<b>${Math.round(o.risk * 100)}% <small>risk of death</small></b><span class="hrs">${o.low_hours} h below 65</span>${st.on[p.key] ? "" : " · click to show"}</button>`; }).join("");
     document.getElementById("loopCap").innerHTML = `<b>${R.patients[st.p]} patient, antibiotics at ${hour} h.</b> ` +
       `The same-window policy keeps the pressure under 65 for ${P.same.low_hours} h, the previous-window one for ${P.prev.low_hours} h, the clinician for ${P.clin.low_hours} h. ` +
       (st.more ? `Dots are the noisy readings each policy sees. ` : "") +
