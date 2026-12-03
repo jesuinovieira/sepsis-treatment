@@ -84,6 +84,7 @@
   - **More than 5 mmHg above its target:** one step less vasopressor, half the time.
   - **Varies per patient:** the target (60 to 70 mmHg), the bolus limit (1 to 4 in 3 h), how often it reacts to a low reading (50 to 100%).
   - **Random actions:** 20% of decisions are drawn at random (nothing, a bolus, one step up, one step down). Without them the logs would never show what another action does.
+  - **As a fixed protocol:** with no random actions (0%), the clinician can be considered a fixed protocol.
 - **AI Clinician-style learner** (`fqi`): FQI on 4 h windows whose state overlaps the action (`align: same`).
   - **Same as the paper:** 4 h windows; the state summarises the same window as the action.
   - **Different:** decision trees in place of 750 clustered states; 12 actions in place of 25; a reward at each window in place of one at the end.
@@ -133,6 +134,9 @@
   - **When:** at the start of each window, and not again until the next one.
   - **Reads:** the 7 numbers from the chart so far. No policy can read the end of a window before treating it, even if it was trained on states read at the end of the window.
   - **Gives:** the typical dose of the chosen level in the logs. Fluid as 0.5 L boluses; the vasopressor rate held until the next window.
+- **Window size:** finer windows by themselves did not help FQI (0.39 at 4 h, 0.40 at 1 h). Fast events averaged away were not measured alone.
+  - **A balance:** a finer window is more precise, but a stay becomes a longer chain of decisions to learn (48 at 1 h, 12 at 4 h).
+  - **May be specific to our setup:** the state keeps the last pressure reading as well as the window's mean, and the simplified simulator has few fast events.
 - **Tuned:** for FQI, how close to the clinician's actions it must stay (`support`) and the smallest tree leaf. The clone is not tuned.
 - **Configs:** `configs/sim/last/learners.yaml`, `configs/sim/last/ope.yaml`.
 
@@ -202,6 +206,10 @@
 - **Inference** (`sepsis/policies/event.py`): how a trained policy treats a patient.
   - **When:** at every pressure reading, as the clinician does.
   - **Gives:** a bolus at once, unless one is already running. The vasopressor rate moves by the chosen steps and is held until the next reading.
+- **Reading times depend on the patient:** a low pressure brings the next reading sooner, so sicker patients have more rows.
+  - **No discount:** the reward is not discounted, so the number of rows does not change what a stay is worth.
+  - **The truth is not affected:** each policy is run in the simulator, at the real reading times.
+  - **Not tested:** the regression sees more rows from sick states, and WIS gives less weight to stays with more rows.
 - **Ablation:** two things change from card A: when the learner decides, and the kind of vasopressor action. To separate them, the per-decision learner is also trained with a level of the rate, as in card A (`fqi_event` with `action: level`).
   - **Result:** deciding at every reading alone makes the learner worse (+0.07 mortality against 1 h windows). Choosing a change of rate on top of it is what brings the gain (-0.26).
 - **Tuned:** nothing. No settings were searched for these learners; FQI keeps a fixed `support`.
