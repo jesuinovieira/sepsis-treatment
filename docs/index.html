@@ -30,6 +30,8 @@ h1 { font: 700 34px/1.14 var(--sans); margin: 0 0 12px; letter-spacing: -0.015em
 .lede { font-size: 17.5px; line-height: 1.42; max-width: 820px; margin: 0 0 18px; color: #e9e8e2; }
 .authors { font-size: 14.5px; color: #d9d8d2; }
 .authors b { color: #fff; font-weight: 600; }
+.authors a { color: inherit; text-decoration: none; border-bottom: 1px dotted rgba(255,255,255,.55); }
+.authors a:hover { border-bottom-style: solid; }
 .links { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
 .links a { font-size: 13.5px; color: #fff; text-decoration: none; border: 1px solid rgba(255,255,255,.42); border-radius: 999px; padding: 5px 14px; }
 .links a:hover, .links a.main { background: #fff; color: var(--ink); }
@@ -219,7 +221,9 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <h1>How ICU logs are cut into time steps can make a learned sepsis policy harmful, and off-policy estimates do not notice</h1>
   <p class="lede">Planning with a patient model learned in continuous time loses far less. Shown on a simulator matched to
   MIMIC-IV, where every policy treats the same unseen patients and the true outcome is known.</p>
-  <div class="authors"><b>Francisco Emiliano Lopez, Jesuino Vieira, Raphael Casey</b> · IFT6162, Université de Montréal and Mila, Fall 2026</div>
+  <div class="authors"><b><a href="mailto:francisco.lopez@mila.quebec">Francisco Emiliano Lopez</a>,
+  <a href="mailto:jesuino.vieira@mila.quebec">Jesuino Vieira</a>,
+  <a href="mailto:raphael.casey@mila.quebec">Raphael Casey</a></b> · IFT6162, Université de Montréal and Mila, Fall 2026</div>
   <div class="links">
     <a href="https://github.com/jesuinovieira/sepsis-treatment">Code and tests</a>
   </div>
@@ -507,6 +511,11 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <footer>Simulated patients throughout; MIMIC-IV appears as aggregates only. Page data built <span data-v="made" data-f="raw"></span> by
   <code>scripts/sim/05_build_site.py</code> from the run of 2026-12-01; the chart of panel a comes from the run of 2026-11-28 and the
   closed-loop figure from <code>scripts/sim/06_closed_loop.py</code>, both on the same simulator.</footer>
+  <footer class="contact"><b>Contact.</b>
+  Francisco Emiliano Lopez, <a href="mailto:francisco.lopez@mila.quebec">francisco.lopez@mila.quebec</a> ·
+  Jesuino Vieira, <a href="mailto:jesuino.vieira@mila.quebec">jesuino.vieira@mila.quebec</a> ·
+  Raphael Casey, <a href="mailto:raphael.casey@mila.quebec">raphael.casey@mila.quebec</a>.
+  Code, tests and configs: <a href="https://github.com/jesuinovieira/sepsis-treatment">github.com/jesuinovieira/sepsis-treatment</a>.</footer>
 </section>
 </main>
 <div id="tip"></div>
