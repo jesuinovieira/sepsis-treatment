@@ -129,7 +129,7 @@ dl.model dd { margin: 0; color: var(--ink2); }
 .swipe { display: none; font-size: 12.5px; color: var(--ink2); margin: 6px 0 2px; }
 .swipe.on { display: block; }
 .phone { display: none; margin-top: 8px; }
-.phone td.bad { color: var(--same); font-weight: 700; }
+.phone td.bad { color: var(--same); font-weight: 600; } .phone td.weak { color: var(--ink3); }
 svg { width: 100%; height: auto; display: block; }
 svg.wide { min-width: 640px; }
 svg text { fill: var(--ink2); font: 11px var(--sans); }
@@ -173,12 +173,43 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   h1 { font-size: 26px; } .lede { font-size: 16px; } .sec { padding: 16px; } .sec > h2 { font-size: 20px; }
   .row2, .dark .take, .intro, .meth, .why { grid-template-columns: 1fr; }
   .checks, .lim { columns: 1; }
-  .phone { display: block; }
-  .phone table { font-size: 12px; } .phone th, .phone td { padding: 4px 5px; } .phone td.n, .phone th.n { white-space: normal; }
+  .phone table { font-size: 12.5px; } .phone th, .phone td { padding: 3px 5px; border-bottom: none; } .phone thead th { border-bottom: 1px solid var(--grid); }
   .play { flex-wrap: wrap; width: 100%; } .play input { flex: 1 1 120px; width: auto; min-width: 0; }
   .outs { grid-template-columns: 1fr 1fr; }
-  .legend.notes { grid-template-columns: auto 1fr; } .notes .k { grid-column: 1 / -1; } .notes .k:empty { display: none; }
+  /* phone: the badges sit on the magenta line, so the "Same window" label goes and each cost tucks under its cause */
+  .legend.notes { grid-template-columns: auto 1fr; gap: 0 8px; font-size: 12.5px; margin-top: 0; } .notes .k { display: none; }
+  .notes .cost { grid-column: 2; color: var(--ink3); margin-bottom: 3px; } .notes .cost:last-child { margin-bottom: 0; }
   .notes span:not(.k) + span { grid-column: 2; }
+}
+/* phones: charts are redrawn at phone width (PHONE in the script), so no sideways swipe; bigger tap targets */
+.mob { display: none !important; }
+@media (max-width: 640px) {
+  .desk { display: none !important; } .mob { display: revert !important; }
+  svg.wide { min-width: 0; }
+  .phone { display: block; }
+  .sec > h2 { font-size: 18.5px; } .kick { font-size: 11.5px; letter-spacing: .04em; } main { padding: 4px 10px 40px; } .sec { padding: 16px 14px; }
+  .seg button { padding: 9px 12px; } .play button, .play button.stepb { padding: 9px 12px; }
+  nav.toc > div { padding: 6px 10px; gap: 8px; } nav.toc .seg button { padding: 6px 10px; }
+  .eqn { font-size: 14px; } .eqn.one { flex-wrap: nowrap; justify-content: flex-start; } .mbox { overflow-x: auto; }
+  .readout, .cap { font-size: 13.5px; }
+  .outs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 4px 0 6px; }
+  .out.chip { display: flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 6px; font-size: 12px; color: var(--ink); white-space: nowrap; }
+  .out.chip b { display: inline; margin-left: auto; font-size: 12px; }
+  .out.chip .sw { width: 14px; flex: none; }
+  button.pick.chip, button.pick.chip[aria-pressed] { box-shadow: none; border: 1px solid var(--grid); opacity: 1; }
+  button.pick.chip[aria-pressed="true"] { background: var(--panel); }
+  button.pick.chip[aria-pressed="false"] { background: transparent; color: var(--ink3); }
+  button.pick.chip[aria-pressed="false"] .sw { border-color: var(--axis) !important; }
+  button.pick.chip[aria-pressed="false"] b { color: var(--ink3); font-weight: 500; }
+  .play { flex-wrap: nowrap; } .play button { min-width: 0; } .play input { flex: 1 1 60px; } .play span { min-width: 0; font-size: 12px; }
+  .playrow { margin: 4px 0 0; } #loop .controls { margin: 4px 0 6px; gap: 6px 14px; }
+  /* the two disturbance choices side by side, each label above its buttons */
+  #loopCtl { display: grid; grid-template-columns: 1fr 1.3fr; gap: 10px; }
+  #loopCtl > span { display: flex; flex-direction: column; gap: 3px; }
+  #loopCtl label { font-size: 11.5px; margin: 0; }
+  #loopCtl .seg { display: flex; flex-wrap: nowrap; }
+  #loopCtl .seg button { flex: 1; padding: 6px 0; text-align: center; font-size: 12.5px; }
+  #loop .play button, #loop .play button.stepb { padding: 6px 10px; }
 }
 </style>
 </head>
@@ -195,8 +226,8 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 </div></header>
 <nav class="toc" aria-label="Sections"><div>
   <div class="items">
-    <a href="#problem">The problem</a><a href="#window">1 · The window</a><a href="#loop">Try it</a><a href="#estimates">2 · The estimates</a>
-    <a href="#ladder">3 · What loses less</a><a href="#real"><span class="core-only">Checks</span><span class="full-only">Grounding and checks</span></a><a href="#take">Takeaways</a>
+    <a href="#problem"><span class="desk">The problem</span><span class="mob">Problem</span></a><a href="#window">1 · <span class="desk">The window</span><span class="mob">Window</span></a><a href="#loop">Try it</a><a href="#estimates">2 · <span class="desk">The estimates</span><span class="mob">Estimates</span></a>
+    <a href="#ladder">3 · <span class="desk">What loses less</span><span class="mob">Ladder</span></a><a href="#real"><span class="core-only">Checks</span><span class="full-only">Grounding and checks</span></a><a href="#take">Takeaways</a>
   </div>
   <span class="seg" data-ctl="view" title="Core: the main story. All: adds the random-action control of panel c and the MIMIC-IV counts."><button data-v="core" aria-pressed="true">Core</button><button data-v="all">All</button></span>
 </div></nav>
@@ -252,7 +283,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
           <p class="eqn mid"><span>max<sub>θ</sub> 𝔼<sub>π<sub>θ</sub></sub> [ Σ<sub>t&lt;T−1</sub> −(<i>D</i><sub>t+1</sub> − <i>D</i><sub>t</sub>) −</span><span class="term"><span>(<i>D</i><sub>T</sub> − <i>D</i><sub>T−1</sub>)</span><small>+120 h after care</small></span><span>]</span></p>
           <p class="st">s.t. <i>z</i><sub>t+1</sub> = <i>f</i>(<i>z</i><sub>t</sub>, <i>a</i><sub>t</sub>, <i>w</i><sub>t</sub>), &nbsp; <i>a</i><sub>t</sub> ∈ 𝒜</p></div>
         <div class="mbox"><p class="lab">Damage</p>
-          <p class="eqn mid"><span><i>dD</i>/<i>dt</i> =</span><span class="term"><span><i>w</i><sub>h</sub><i>h</i><sup>2</sup></span><small>MAP below 65</small></span><span>+</span><span class="term"><span><i>w</i><sub>e</sub>(<i>E</i> − 1)<sub>+</sub></span><small>edema</small></span><span>+</span><span class="term"><span><i>w</i><sub>v</sub><i>c</i><sup>2</sup></span><small>vasopressor</small></span></p>
+          <p class="eqn mid one"><span><i>dD</i>/<i>dt</i> =</span><span class="term"><span><i>w</i><sub>h</sub><i>h</i><sup>2</sup></span><small>MAP below 65</small></span><span>+</span><span class="term"><span><i>w</i><sub>e</sub>(<i>E</i> − 1)<sub>+</sub></span><small>edema</small></span><span>+</span><span class="term"><span><i>w</i><sub>v</sub><i>c</i><sup>2</sup></span><small>vasopressor</small></span></p>
           <p class="fn">Doses act on <i>D</i> only through the hidden state: <i>a</i> → <i>z</i> → <i>D</i></p></div>
         <div class="mbox"><p class="lab">Data and evaluation</p>
           <dl class="model plain">
@@ -335,14 +366,15 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 
   <div class="panel" id="loop">
     <h3>Try it: the same patient, treated by each policy</h3>
-    <p>Top to bottom: the <b>pressure</b> should stay above 65, the <b>vasopressor</b> and the <b>fluid</b> are what each policy does about it, the
+    <p class="mob">Keep <b>pressure</b> above 65; the <b>damage</b> sets the risk of death, shown on each policy. Tap one to show or hide it.</p>
+    <p class="desk">Top to bottom: the <b>pressure</b> should stay above 65, the <b>vasopressor</b> and the <b>fluid</b> are what each policy does about it, the
     <b>damage</b> is what the patient pays: it sets the risk of death. Then change the <b>disturbance</b>, the hour the antibiotics start working: the
     later, the harder the same patient is to treat. </p>
-    <p><b>Press Play</b> to watch the 48 h unfold, or step one hour at a time. Click a card to hide or show its line; the two planners of question 3 start hidden.</p>
-    <div class="controls">
-      <span><label>Disturbance: antibiotics start working at</label><span class="seg" data-ctl="abx"></span></span>
+    <p class="desk"><b>Press Play</b> to watch the 48 h unfold, or step one hour at a time. Click a card to hide or show its line; the two planners of question 3 start hidden.</p>
+    <div class="controls" id="loopCtl">
+      <span><label><span class="desk">Disturbance: antibiotics start working at</span><span class="mob">Antibiotics at</span></label><span class="seg" data-ctl="abx"></span></span>
       <span><label>Patient</label><span class="seg" data-ctl="pat"></span></span>
-      <span><span class="seg" data-ctl="more"><button data-v="0" aria-pressed="true">Simple</button><button data-v="1">Show the hidden state</button></span></span>
+      <span class="desk"><span class="seg" data-ctl="more"><button data-v="0" aria-pressed="true">Simple</button><button data-v="1">Show the hidden state</button></span></span>
     </div>
     <div class="outs" id="loopOut"></div>
     <div class="controls playrow">
@@ -361,19 +393,19 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <p>Without a simulator, a policy is judged from the clinician's logs alone. Each row shows a policy's <b>true mortality</b>
   and the two estimates from 1,000 held-out stays. An estimate fails when it lands on the wrong side of the clinician.</p>
   <div class="legend">
-    <span><i class="dot" style="background:var(--ink)"></i>true mortality</span><span>◆ FQE estimate</span><span>△ WIS estimate, with its 95% interval; grey when it rests on fewer than 10 effective stays of 1,000</span>
-    <span><b class="bad">✕</b> wrong side of the clinician</span>
+    <span><i class="dot" style="background:var(--ink)"></i>true mortality</span><span>◆ FQE<span class="desk">&nbsp;estimate</span></span><span>△ WIS<span class="desk">&nbsp;estimate, with its 95% interval; grey when it rests on fewer than 10 effective stays of 1,000</span></span>
+    <span><b class="bad">✕</b>&nbsp;wrong side of the clinician</span><span class="mob">grey: under 10 effective stays</span>
   </div>
 
   <div class="panel" id="figC">
     <h3><span class="let">c</span>The six window tables of panel b</h3>
-    <p class="verdict">FQE rates every FQI policy better than the clinician, the harmful ones included.</p>
+    <p class="verdict desk">FQE rates every FQI policy better than the clinician, the harmful ones included.</p>
     <div class="controls full-only">
       <span><label>Random actions in the clinician's logs (WIS needs some)</label><span class="seg" data-ctl="eps"><button data-v="0">none</button><button data-v="20" aria-pressed="true">20%</button><button data-v="40">40%</button></span></span>
     </div>
     <div class="scroll"><svg class="wide" id="figCsvg" viewBox="0 0 900 300" role="img" aria-label="True and estimated mortality, six FQI policies"></svg></div>
     <div class="phone scroll"><table id="figCtab"></table></div>
-    <div class="readout" id="figCout"></div>
+    <div class="readout desk" id="figCout"></div>
     <p class="cap"><b>c</b> WIS flags the same-window policies only on average<span class="full-only">, and not at all when
     the clinician never acts at random. Each setting is its own run of <span data-v="last|seeds" data-f="raw"></span> seeds</span><span class="core-only">.
     Means of <span data-v="last|seeds" data-f="raw"></span> seeds</span>.</p>
@@ -404,12 +436,12 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
   <div class="panel" id="figE">
     <h3><span class="let">e</span>Would the logs have ranked these four methods? No</h3>
         <div class="legend">
-      <span><i class="dot" style="background:var(--ink)"></i>true mortality</span><span>◆ FQE estimate</span><span>△ WIS estimate, with its 95% interval; grey when it rests on fewer than 10 effective stays of 1,000</span>
-      <span><b class="bad">✕</b> wrong side of the clinician</span>
+      <span><i class="dot" style="background:var(--ink)"></i>true mortality</span><span>◆ FQE<span class="desk">&nbsp;estimate</span></span><span>△ WIS<span class="desk">&nbsp;estimate, with its 95% interval; grey when it rests on fewer than 10 effective stays of 1,000</span></span>
+      <span><b class="bad">✕</b>&nbsp;wrong side of the clinician</span><span class="mob">grey: under 10 effective stays</span>
     </div>
     <div class="scroll"><svg class="wide" id="figEsvg" viewBox="0 0 900 240" role="img" aria-label="True and estimated mortality, planners and FQI"></svg></div>
     <div class="phone scroll"><table id="figEtab"></table></div>
-    <div class="readout" id="figEout"></div>
+    <div class="readout desk" id="figEout"></div>
     <p class="cap"><b>e</b> All four are truly better than the clinician and both estimates agree, but neither separates TFM from the oracle, and FQE rates FQI above TFM.</p>
   </div>
 </section>
@@ -482,6 +514,9 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 <script>
 "use strict";
 const D = window.SITE, L = D.last, NS = "http://www.w3.org/2000/svg";
+// phones get their own chart layouts, drawn at width W; each figure registers its draw to rerun when that changes
+const PHONE = matchMedia("(max-width: 640px)"), redraw = [];
+PHONE.addEventListener("change", () => redraw.forEach((f) => f()));
 const C = { ink: "#0b0b0b", ink2: "#52514e", ink3: "#898781", grid: "#e1e0d9", axis: "#c9c8c2", prev: "#2a78d6", same: "#b3286e", plan: "#1a9a6c", bound: "#0b5d41", surface: "#ffffff" };
 
 // ---------- numbers in the text ----------
@@ -537,8 +572,9 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
 // ---------- a: one chart, cut into windows; one window, its two possible states ----------
 (function figA() {
   const B = D.bins, root = document.getElementById("figA"), svg = document.getElementById("figAsvg");
-  const st = { w: 4, sel: null }, x0 = 46, x1 = 884, T = B.hours / B.tick;
-  const X = scale(0, B.hours, x0, x1), Ym = scale(35, 100, 250, 30), vmax = Math.max(0.3, ...B.vaso), Yv = scale(0, vmax, 345, 290), yF = [372, 396];   // fluid row: one bar per 500 mL bolus
+  const st = { w: 4, sel: null }, T = B.hours / B.tick;
+  let x0, x1, X;   // set by draw: 900 wide, or 360 on a phone
+  const Ym = scale(35, 100, 250, 30), vmax = Math.max(0.3, ...B.vaso), Yv = scale(0, vmax, 345, 290), yF = [372, 396];   // fluid row: one bar per 500 mL bolus
   const changeTicks = [];
   for (let t = 1; t < T; t++) if (Math.abs(B.vaso[t] - B.vaso[t - 1]) > 1e-6) changeTicks.push(t);
   if (B.vaso[0] > 0) changeTicks.unshift(0);
@@ -564,6 +600,9 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
   const pick = (ws) => { const c = ws.map((w, i) => [w.raised && w.same != null && w.before != null ? w.same - w.before + (w.before < D.map_target && w.same >= D.map_target ? 100 : 0) : -1e9, i]).sort((a, b) => b[0] - a[0]); return c[0][1]; };
   function draw() {
     svg.replaceChildren();
+    const VW = PHONE.matches ? 360 : 900;
+    x0 = PHONE.matches ? 30 : 46; x1 = VW - 16; X = scale(0, B.hours, x0, x1);
+    svg.setAttribute("viewBox", `0 0 ${VW} 432`);
     const ws = windows(), g = el(svg, "g");
     if (st.sel == null || st.sel >= ws.length) st.sel = pick(ws);
     const W = ws[st.sel], xa = X(W.s * B.tick), xb = X(Math.min(W.e, T) * B.tick), xp = X(Math.max(0, W.s - W.n) * B.tick);
@@ -619,7 +658,7 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
       `Over this whole stay, <b>${leaked.length} of ${treated.length}</b> windows with a treatment change have a same-window pressure that includes such readings.`;
   }
   seg(root, "w", (v) => { st.w = +v; st.sel = null; draw(); });
-  draw();
+  draw(); redraw.push(draw);
 })();
 
 // ---------- lead figure: the same patient, the antibiotic hour changed ----------
@@ -628,7 +667,7 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
   const color = { clin: C.ink3, same: C.same, prev: C.prev, tfm: C.plan, oracle: C.bound }, dash = { oracle: "6 4" };
   const short = { clin: "clinician", same: "same window", prev: "previous window", tfm: "MPC with TFM", oracle: "oracle" };
   const POL = R.policies.filter((p) => R.runs[0][0][p.key]);   // a policy listed but not run yet is left out
-  const x0 = 58, x1 = 780, X = scale(0, R.hours, x0, x1);
+  let x0, x1, X, VW;   // set by draw: 900 wide with the line names at the right, or 360 on a phone without them
   const st = { t: R.hours, h: 1, p: 1, more: false, on: Object.fromEntries(POL.map((p) => [p.key, !["tfm", "oracle"].includes(p.key)])) };
   function buttons(name, labels, pressed) {
     const box = root.querySelector(`[data-ctl="${name}"]`);
@@ -638,12 +677,12 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
   buttons("pat", R.patients, st.p);
   // rows marked `more` only show with "Show the hidden state"
   const PANELS = [
-    { k: "map", title: "Blood pressure (MAP), mmHg", h: 130, dom: [30, 110], ticks: [30, 50, 70, 90, 110], f: (v) => v.toFixed(0) },
-    { k: "vaso", title: "Vasopressor dose, mcg/kg/min", h: 70, step: true, min: 0.2, f: (v) => v.toFixed(2) },
-    { k: "fluid", title: "Fluid given so far, L  ·  each step up is a 500 mL bolus", h: 60, min: 2, f: (v) => v.toFixed(1) },
-    { k: "edema", more: true, title: "Edema, L  ·  hidden from the policies; above 1 L it damages organs", h: 60, min: 1.5, f: (v) => v.toFixed(1) },
-    { k: "severity", more: true, title: "Vasodilation, 0 to 1  ·  hidden; it rises until the antibiotics act", h: 50, dom: [0, 1], ticks: [0, 1], f: (v) => v.toFixed(2) },
-    { k: "damage", title: "Organ damage  ·  it never heals, and sets the risk of death", h: 90, min: 0.5, f: (v) => v.toFixed(2) },
+    { k: "map", title: "Blood pressure (MAP), mmHg", short: "Blood pressure (MAP), mmHg", h: 130, dom: [30, 110], ticks: [30, 50, 70, 90, 110], f: (v) => v.toFixed(0) },
+    { k: "vaso", title: "Vasopressor dose, mcg/kg/min", short: "Vasopressor, mcg/kg/min", h: 70, step: true, min: 0.2, f: (v) => v.toFixed(2) },
+    { k: "fluid", title: "Fluid given so far, L  ·  each step up is a 500 mL bolus", short: "Fluid given so far, L", h: 60, min: 2, f: (v) => v.toFixed(1) },
+    { k: "edema", more: true, title: "Edema, L  ·  hidden from the policies; above 1 L it damages organs", short: "Edema, L  ·  hidden", h: 60, min: 1.5, f: (v) => v.toFixed(1) },
+    { k: "severity", more: true, title: "Vasodilation, 0 to 1  ·  hidden; it rises until the antibiotics act", short: "Vasodilation  ·  hidden", h: 50, dom: [0, 1], ticks: [0, 1], f: (v) => v.toFixed(2) },
+    { k: "damage", title: "Organ damage  ·  it never heals, and sets the risk of death", short: "Organ damage  ·  sets the risk of death", h: 90, min: 0.5, f: (v) => v.toFixed(2) },
   ];
   // the hour shown: lines are clipped at it, so Play draws the stay from left to right
   const playBtn = document.getElementById("loopPlay"), slider = document.getElementById("loopT"), nowText = document.getElementById("loopNow");
@@ -652,14 +691,14 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
   function setT(t) {
     st.t = Math.max(0, Math.min(R.hours, t));
     const done = st.t >= R.hours;
-    clip.setAttribute("width", done ? 900 : X(st.t) - x0 + 1);
+    clip.setAttribute("width", done ? VW : X(st.t) - x0 + 1);
     nowLine.setAttribute("x1", X(st.t)); nowLine.setAttribute("x2", X(st.t)); nowLine.setAttribute("visibility", done ? "hidden" : "visible");
     gEnd.setAttribute("visibility", done ? "visible" : "hidden");
     for (const [gn, t] of notes) gn.setAttribute("visibility", st.t >= t ? "visible" : "hidden");
     slider.value = st.t; nowText.textContent = done ? "all 48 h" : `hour ${st.t.toFixed(0)}`;
     document.getElementById("loopOut").classList.toggle("playing", !done);
   }
-  function stop() { cancelAnimationFrame(raf); raf = 0; playBtn.textContent = st.t >= R.hours ? "▶ Play the 48 h" : "▶ Resume"; }
+  function stop() { cancelAnimationFrame(raf); raf = 0; playBtn.textContent = st.t >= R.hours ? (PHONE.matches ? "▶ Play" : "▶ Play the 48 h") : "▶ Resume"; }
   function frame(ts) {
     setT(st.t + (last ? (ts - last) / 1000 : 0) * 4); last = ts;   // 4 simulated hours per second
     if (st.t < R.hours) raf = requestAnimationFrame(frame); else stop();
@@ -676,18 +715,21 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
   document.getElementById("loopNext").addEventListener("click", () => stepBy(1));
   function draw() {
     svg.replaceChildren();
+    const ph = PHONE.matches;
+    VW = ph ? 360 : 900; x0 = ph ? 34 : 58; x1 = ph ? VW - 10 : 780; X = scale(0, R.hours, x0, x1);
     const P = R.runs[st.p][st.h], g = el(svg, "g"), keys = POL.map((p) => p.key).filter((k) => st.on[k]);
-    const hour = R.antibiotics_h[st.h], shown = PANELS.filter((p) => st.more || !p.more);
+    // on a phone the panels are shorter and the hidden state is left out, so the figure fits one screen
+    const hour = R.antibiotics_h[st.h], more = st.more && !ph, shown = PANELS.filter((p) => more || !p.more), gap = ph ? 32 : 40;
     let y = 38;
-    for (const p of shown) { p.y = [y, y + p.h]; y += p.h + 40; }
-    const bottom = y - 40;
-    svg.setAttribute("viewBox", `0 0 900 ${bottom + 24}`);
-    clip = el(el(el(g, "defs"), "clipPath", { id: "loopClip" }), "rect", { x: x0 - 1, y: 0, width: 900, height: bottom + 24 });
+    for (const p of shown) { const h = ph ? Math.round(p.h * 0.72) : p.h; p.y = [y, y + h]; y += h + gap; }
+    const bottom = y - gap;
+    svg.setAttribute("viewBox", `0 0 ${VW} ${bottom + 24}`);
+    clip = el(el(el(g, "defs"), "clipPath", { id: "loopClip" }), "rect", { x: x0 - 1, y: 0, width: VW, height: bottom + 24 });
     const gl = el(g, "g", { "clip-path": "url(#loopClip)" }); gEnd = el(g, "g");
     for (const p of shown) {
       const top = p.dom ? p.dom[1] : Math.max(p.min, ...POL.flatMap((q) => P[q.key][p.k])), lo = p.dom ? p.dom[0] : 0;
       const Y = (p.Y = scale(lo, top, p.y[1], p.y[0])), ticks = p.ticks || [0, +(top / 2).toPrecision(2), +top.toPrecision(2)];
-      axes(g, X, Y, { x0, x1, yticks: ticks, hours: R.hours, title: p.title, xlabels: p === shown[shown.length - 1] });
+      axes(g, X, Y, { x0, x1, yticks: ticks, hours: R.hours, title: ph ? p.short : p.title, xlabels: p === shown[shown.length - 1] });
       if (p.k === "map") {
         el(g, "rect", { x: x0, y: Y(D.map_target), width: x1 - x0, height: Y(30) - Y(D.map_target), fill: C.same, opacity: 0.08 });
         el(g, "text", { x: x1 - 4, y: Y(30) - 6, "text-anchor": "end", style: `fill:${C.ink2}` }, "below 65: organs are being damaged");
@@ -703,11 +745,11 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
         });
         el(gl, "path", { d, fill: "none", stroke: color[k], "stroke-width": k === "clin" ? 1.8 : 2.2, "stroke-linejoin": "round", ...(dash[k] ? { "stroke-dasharray": dash[k] } : {}) });
         ends.push({ k, y: yy });
-        if (p.k === "map" && st.more) for (const [t, v] of P[k].readings)
+        if (p.k === "map" && more) for (const [t, v] of P[k].readings)
           el(gl, "circle", { cx: X(t * R.tick), cy: Y(Math.max(30, Math.min(110, v))), r: 2.2, fill: color[k], opacity: 0.55 });
       }
       // each line named at its end, where the outcomes are furthest apart
-      if (p.k === "damage") {
+      if (p.k === "damage" && !ph) {   // on a phone the cards above name the colours
         ends.sort((a, b) => a.y - b.y);
         ends.forEach((e, i) => { e.ty = i ? Math.max(e.y, ends[i - 1].ty + 13) : e.y; });
         for (let i = ends.length - 1, lim = p.y[1] + 4; i >= 0; i--) { ends[i].ty = Math.min(ends[i].ty, lim); lim = ends[i].ty - 13; }
@@ -753,23 +795,25 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
     }
     // a small table: what it did, then what it cost, so the arrows line up
     document.getElementById("loopNotes").innerHTML = said.map(([cause, cost], k) =>
-      `<span class="k">${k ? "" : "Same window"}</span><i class="badge">${k + 1}</i><span>${cause}</span><span>→ ${cost}</span>`).join("");
+      `<span class="k">${k ? "" : "Same window"}</span><i class="badge">${k + 1}</i><span>${cause}</span><span class="cost">→ ${cost}</span>`).join("");
     // the antibiotics hour named once, beside its dashed line at the top of the pressure panel
     el(g, "text", { x: X(hour) + (hour > 30 ? -6 : 6), y: shown[0].y[0] + 11, "text-anchor": hour > 30 ? "end" : "start",
       style: `fill:${C.ink};font-weight:600;paint-order:stroke;stroke:#fff;stroke-width:3px` }, "antibiotics start working");
-    document.getElementById("loopOut").innerHTML = POL.map((p) => { const o = P[p.key]; return `<button class="out pick" data-k="${p.key}" aria-pressed="${st.on[p.key]}" style="--c:${color[p.key]}">` +
+    document.getElementById("loopOut").innerHTML = ph ? POL.map((p) => `<button class="out pick chip" data-k="${p.key}" aria-pressed="${st.on[p.key]}" style="--c:${color[p.key]}">` +
+      `<i class="sw${dash[p.key] ? " dash" : ""}" style="border-color:${color[p.key]}"></i>${short[p.key]} <b>${Math.round(P[p.key].risk * 100)}%</b></button>`).join("") :
+      POL.map((p) => { const o = P[p.key]; return `<button class="out pick" data-k="${p.key}" aria-pressed="${st.on[p.key]}" style="--c:${color[p.key]}">` +
       `<span class="legend"><span><i class="sw${dash[p.key] ? " dash" : ""}" style="border-color:${color[p.key]}"></i>${p.label}</span></span>` +
-      `<b>${Math.round(o.risk * 100)}% <small>risk of death</small></b><span class="hrs">${o.low_hours} h below 65</span>${st.on[p.key] ? "" : " · click to show"}</button>`; }).join("");
+      `<b>${Math.round(o.risk * 100)}% <small>risk of death</small></b><span class="hrs">${o.low_hours} h below 65</span>${st.on[p.key] ? "" : ph ? " · tap to show" : " · click to show"}</button>`; }).join("");
     document.getElementById("loopCap").innerHTML = `<b>${R.patients[st.p]} patient, antibiotics at ${hour} h.</b> ` +
       `The same-window policy keeps the pressure under 65 for ${P.same.low_hours} h, the previous-window one for ${P.prev.low_hours} h, the clinician for ${P.clin.low_hours} h. ` +
-      (st.more ? `Dots are the noisy readings each policy sees. ` : "") +
-      `Same patient and reading noise in every run; the three patients are the 25th, 50th and 75th percentile of the clinician's outcome on the test set.`;
+      (more ? `Dots are the noisy readings each policy sees. ` : "") +
+      (ph ? "" : `Same patient and reading noise in every run; the three patients are the 25th, 50th and 75th percentile of the clinician's outcome on the test set.`);
     nowLine = el(g, "line", { y1: shown[0].y[0], y2: bottom, stroke: C.ink, "stroke-width": 1.5, visibility: "hidden" });
     setT(st.t);
     const cross = el(g, "line", { y1: shown[0].y[0], y2: bottom, stroke: C.ink2, "stroke-width": 1, visibility: "hidden" });
     const hit = el(g, "rect", { x: x0, y: shown[0].y[0], width: x1 - x0, height: bottom - shown[0].y[0], fill: "transparent" });
     hit.addEventListener("mousemove", (ev) => {
-      const r = svg.getBoundingClientRect(), px = ((ev.clientX - r.left) / r.width) * 900;
+      const r = svg.getBoundingClientRect(), px = ((ev.clientX - r.left) / r.width) * VW;
       const n = P.clin.map.length, i = Math.max(0, Math.min(n - 1, Math.round(((px - x0) / (x1 - x0)) * (n - 1))));
       cross.setAttribute("x1", X(i * R.step)); cross.setAttribute("x2", X(i * R.step)); cross.setAttribute("visibility", "visible");
       showTip(ev, `<b>Hour ${(i * R.step).toFixed(1)}</b>` + shown.filter((p) => ["map", "vaso", "fluid", "damage"].includes(p.k)).map((p) =>
@@ -786,13 +830,17 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
     const b = e.target.closest("button[data-k]"); if (!b) return;
     st.on[b.dataset.k] = !st.on[b.dataset.k]; draw();
   });
-  draw();
+  draw(); stop(); redraw.push(draw, stop);   // stop sets the Play label for the screen size
 })();
 
 // ---------- b: FQI on each table (the main run, 20% random actions) ----------
 (function figB() {
-  const svg = document.getElementById("figBsvg"), E = L.eps["20"], clin = E.clin.truth.mean, g = el(svg, "g");
-  const x0 = 56, x1 = 424, X = scale(0.2, 1, x0, x1), rowY = (i) => 78 + i * 62;
+  const svg = document.getElementById("figBsvg"), E = L.eps["20"], clin = E.clin.truth.mean;
+  function draw() {
+  svg.replaceChildren();
+  const VW = PHONE.matches ? 320 : 440, g = el(svg, "g");   // narrower on a phone, so its text keeps its size
+  svg.setAttribute("viewBox", `0 0 ${VW} 270`);
+  const x0 = PHONE.matches ? 42 : 56, x1 = VW - 16, X = scale(0.2, 1, x0, x1), rowY = (i) => 78 + i * 62;
   for (let v = 0.2; v <= 1.0001; v += 0.2) {
     el(g, "line", { x1: X(v), x2: X(v), y1: 44, y2: 232, stroke: C.grid });
     el(g, "text", { x: X(v), y: 248, "text-anchor": "middle" }, Math.round(v * 100));
@@ -816,6 +864,8 @@ const tipRow = (k, v, c) => `<div class="r"><span class="k">${c ? `<i class="dot
         tipRow("True mortality", `${(m * 100).toFixed(1)}% ± ${(s.truth.ci * 100).toFixed(1)}`) + tipRow("Hours below 65 mmHg", s.hypo.toFixed(1)));
     }
   });
+  }
+  draw(); redraw.push(draw);
 })();
 
 // ---------- c and e: one row per policy, the truth and what each estimate says ----------
@@ -824,10 +874,11 @@ function estRows(svg, pts, clin, tab) {
   svg.replaceChildren();
   const weak = (q) => q.ess != null && q.ess < 10;   // WIS resting on fewer than 10 effective stays of 1,000
   // the same verdicts as a table, shown on narrow screens where the right-hand columns are off-screen
-  const sd = (v) => (v < clin ? "better" : "worse"), cell = (e, t) => !e ? '<td class="n">–</td>' :
-    `<td class="n${sd(e.mean) !== t ? " bad" : ""}">${sd(e.mean) !== t ? "✕ " : ""}${sd(e.mean)} · ${pct(e.mean)}</td>`;
-  tab.innerHTML = `<thead><tr><th>Against the clinician's ${pct(clin)}</th><th class="n">In truth</th><th class="n">FQE says</th><th class="n">WIS says</th></tr></thead><tbody>` +
-    pts.map((q) => `<tr><td>${q.label}</td><td class="n"><b>${sd(q.truth)} · ${pct(q.truth)}</b></td>${cell(q.fqe, sd(q.truth))}${cell(q.wis, sd(q.truth)).replace("</td>", q.ess ? ` <small>from ${q.ess} eff. stays</small></td>` : "</td>")}</tr>`).join("") + "</tbody>";
+  const sd = (v) => (v < clin ? "better" : "worse"), cell = (e, t, grey) => !e ? '<td class="n">–</td>' :
+    `<td class="n${grey ? " weak" : sd(e.mean) !== t ? " bad" : ""}">${sd(e.mean) !== t ? "✕ " : ""}${pct(e.mean)}</td>`;
+  tab.innerHTML = `<thead><tr><th></th><th class="n">Truth</th><th class="n">FQE</th><th class="n">WIS</th></tr></thead><tbody>` +
+    pts.map((q) => `<tr><td>${q.short || q.label}</td><td class="n">${pct(q.truth)}</td>${cell(q.fqe, sd(q.truth))}${cell(q.wis, sd(q.truth), weak(q))}</tr>`).join("") + "</tbody>";
+  if (PHONE.matches) return estSlim(svg, pts, clin, weak);
   const g = el(svg, "g"), x0 = 200, x1 = 600, top = 44, rh = 34, bottom = top + pts.length * rh - 6, cols = [668, 756, 848];
   svg.setAttribute("viewBox", `0 0 900 ${bottom + 44}`);
   const hi = Math.max(clin, ...pts.flatMap((p) => [p.truth, p.fqe ? p.fqe.mean : 0, p.wis ? p.wis.mean : 0])) + 0.04;
@@ -871,6 +922,29 @@ function estRows(svg, pts, clin, tab) {
   });
 }
 
+// phone: the same rows as a slim chart, name above each row, numbers left to the table below it
+function estSlim(svg, pts, clin, weak) {
+  const g = el(svg, "g"), VW = 360, x0 = 12, x1 = VW - 12, top = 46, rh = 38, bottom = top + (pts.length - 1) * rh + 12;
+  svg.setAttribute("viewBox", `0 0 ${VW} ${bottom + 22}`);
+  const hi = Math.max(clin, ...pts.flatMap((p) => [p.truth, p.fqe ? p.fqe.mean : 0, p.wis ? p.wis.mean : 0])) + 0.04;
+  const M = Math.min(1, Math.ceil(hi * 10) / 10), X = scale(0, M, x0, x1), cx = (v) => X(Math.max(0, Math.min(M, v)));
+  for (let v = 0; v <= M + 1e-9; v += 0.2) {
+    el(g, "line", { x1: X(v), x2: X(v), y1: top - 24, y2: bottom, stroke: C.grid });
+    el(g, "text", { x: X(v), y: bottom + 15, "text-anchor": v === 0 ? "start" : "middle" }, `${Math.round(v * 100)}%`);
+  }
+  el(g, "line", { x1: X(clin), x2: X(clin), y1: 18, y2: bottom, stroke: C.ink2, "stroke-dasharray": "2 3" });
+  el(g, "text", { x: X(clin), y: 12, "text-anchor": "middle", style: `fill:${C.ink};font-weight:600` }, `clinician ${pct(clin)}`);
+  pts.forEach((p, i) => {
+    const y = top + i * rh, vals = [p.truth, p.fqe && p.fqe.mean, p.wis && p.wis.mean].filter((v) => v != null);
+    el(g, "text", { x: x0, y: y - 11, style: `fill:${C.ink2};font-size:11.5px` }, p.short || p.label);
+    el(g, "line", { x1: cx(Math.min(...vals)), x2: cx(Math.max(...vals)), y1: y, y2: y, stroke: C.axis, "stroke-width": 1.5 });
+    if (p.wis) { const xw = cx(p.wis.mean), cw = weak(p) ? C.axis : C.ink2;
+      el(g, "path", { d: `M${xw},${y - 5.5}L${xw + 5.5},${y + 4}H${xw - 5.5}Z`, fill: C.surface, stroke: cw, "stroke-width": 1.5 }); }
+    if (p.fqe) { const xf = cx(p.fqe.mean); el(g, "path", { d: `M${xf},${y - 6}L${xf + 5.5},${y}L${xf},${y + 6}L${xf - 5.5},${y}Z`, fill: C.ink2, stroke: C.surface, "stroke-width": 1.2 }); }
+    el(g, "circle", { cx: cx(p.truth), cy: y, r: 6, fill: p.color, stroke: C.surface, "stroke-width": 2 });
+  });
+}
+
 (function figC() {
   const root = document.getElementById("figC"), svg = document.getElementById("figCsvg"), out = document.getElementById("figCout");
   let eps = "20";
@@ -878,7 +952,7 @@ function estRows(svg, pts, clin, tab) {
     const E = L.eps[eps], clin = E.clin.truth.mean;
     const P = ["before", "same"].flatMap((al) => [1, 2, 4].map((h) => {
       const s = E[h + al], w = al === "same" ? "same" : "previous";
-      return { name: `FQI, ${h} h, ${w} window`, label: `FQI, ${h} h, ${w} window`, color: al === "same" ? C.same : C.prev, truth: s.truth.mean, fqe: s.fqe, wis: s.wis, ess: s.ess, al };
+      return { name: `FQI, ${h} h, ${w} window`, label: `FQI, ${h} h, ${w} window`, short: `${h} h, ${w} window`, color: al === "same" ? C.same : C.prev, truth: s.truth.mean, fqe: s.fqe, wis: s.wis, ess: s.ess, al };
     }));
     estRows(svg, P, clin, document.getElementById("figCtab"));
     const bad = P.filter((p) => p.al === "same"), n = (k) => bad.filter((p) => p[k].mean < clin).length;
@@ -887,13 +961,14 @@ function estRows(svg, pts, clin, tab) {
       `FQE rates <b>${n("fqe")} of 3</b> of them better than the clinician; WIS, <b>${n("wis")} of 3</b>.`;
   }
   seg(root, "eps", (v) => { eps = v; draw(); });
-  draw();
+  draw(); redraw.push(draw);
 })();
 
 (function figE() {
   const keys = L.ladder.map((r) => r.key), tags = { oracle: "oracle", fit: "fit", tfm: "TFM", fqi1: "FQI" };
-  const P = keys.map((k) => { const p = L.pol[k]; return { name: p.label, label: p.label, color: p.label.startsWith("MPC") ? C.plan : C.prev, truth: p.truth.mean, fqe: p.fqe, wis: p.wis, ess: p.ess, tag: tags[k] || k }; });
-  estRows(document.getElementById("figEsvg"), P, L.pol.clin.truth.mean, document.getElementById("figEtab"));
+  const P = keys.map((k) => { const p = L.pol[k]; return { name: p.label, label: p.label, short: p.label.replace(/^MPC, /, ""), color: p.label.startsWith("MPC") ? C.plan : C.prev, truth: p.truth.mean, fqe: p.fqe, wis: p.wis, ess: p.ess, tag: tags[k] || k }; });
+  const draw = () => estRows(document.getElementById("figEsvg"), P, L.pol.clin.truth.mean, document.getElementById("figEtab"));
+  draw(); redraw.push(draw);
   const order = (f) => [...P].sort((a, b) => f(a) - f(b)).map((p) => p.tag).join(" < ");
   document.getElementById("figEout").innerHTML = `Ranked, lowest mortality first. <b>Truth:</b> ${order((p) => p.truth)}. ` +
     `<b>FQE:</b> ${order((p) => p.fqe.mean)}. <b>WIS:</b> ${order((p) => p.wis.mean)}. ` +
@@ -905,46 +980,61 @@ function estRows(svg, pts, clin, tab) {
   const svg = document.getElementById("figDsvg");
   const color = (k) => (k === "clin" ? C.ink3 : L.pol[k].label.startsWith("MPC") ? C.plan : C.prev);
   const val = (k) => L.pol[k].truth.mean, ci = (k) => L.pol[k].truth.ci;
-  {
+  // desktop: labels left of the rows and the step costs in a column at the right; phone: each label above its row,
+  // the step it costs at the right end of that label line
+  function draw() {
+    svg.replaceChildren();
+    const ph = PHONE.matches, VW = ph ? 360 : 900;
     const g = el(svg, "g"), ladder = L.ladder.map((r) => r.key), keys = [...ladder, "clin", ...L.early], clin = val("clin");
-    const M = Math.ceil((Math.max(...keys.map(val)) + 0.06) * 10) / 10, x0 = 250, x1 = 560, X = scale(0, M, x0, x1);
-    const yL = (i) => 56 + i * 38, yC = yL(ladder.length), yE = (i) => yC + 68 + i * 34, bottom = yE(L.early.length - 1) + 22;
+    const M = Math.ceil((Math.max(...keys.map(val)) + 0.06) * 10) / 10, x0 = ph ? 14 : 250, x1 = ph ? VW - 16 : 560, X = scale(0, M, x0, x1);
+    const yL = ph ? (i) => 44 + i * 50 : (i) => 56 + i * 38, yC = yL(ladder.length);
+    const yE = ph ? (i) => yC + 88 + i * 50 : (i) => yC + 68 + i * 34, bottom = yE(L.early.length - 1) + 22;
+    svg.setAttribute("viewBox", `0 0 ${VW} ${bottom + 40}`);
+    const halo = "paint-order:stroke;stroke:#fff;stroke-width:3px";
     el(g, "defs").innerHTML = `<marker id="ad" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="${C.ink3}"/></marker>`;
     for (let v = 0; v <= M + 1e-9; v += 0.1) {
-      el(g, "line", { x1: X(v), x2: X(v), y1: 32, y2: bottom, stroke: C.grid });
+      el(g, "line", { x1: X(v), x2: X(v), y1: ph ? 20 : 32, y2: bottom, stroke: C.grid });
       el(g, "text", { x: X(v), y: bottom + 15, "text-anchor": "middle" }, Math.round(v * 100));
     }
     el(g, "text", { x: (x0 + x1) / 2, y: bottom + 31, "text-anchor": "middle" }, "true mortality (%)");
-    el(g, "line", { x1: X(clin), x2: X(clin), y1: 32, y2: bottom, stroke: C.ink2, "stroke-dasharray": "2 3" });
-    el(g, "text", { x: 590, y: 20, class: "ttl" }, "what each step costs, in points");
+    el(g, "line", { x1: X(clin), x2: X(clin), y1: ph ? 20 : 32, y2: bottom, stroke: C.ink2, "stroke-dasharray": "2 3" });
+    if (!ph) el(g, "text", { x: 590, y: 20, class: "ttl" }, "what each step costs, in points");
     function row(k, y, hollow, label) {
       const p = L.pol[k], v = val(k), c = color(k);
-      el(g, "text", { x: x0 - 16, y: y + 4, "text-anchor": "end", style: `fill:${C.ink};font-size:12.5px` }, label || p.label);
+      if (ph) el(g, "text", { x: x0, y: y - 12, style: `fill:${C.ink};font-size:12.5px;${halo}` }, label || p.label);
+      else el(g, "text", { x: x0 - 16, y: y + 4, "text-anchor": "end", style: `fill:${C.ink};font-size:12.5px` }, label || p.label);
       if (ci(k)) el(g, "line", { x1: X(v - ci(k)), x2: X(v + ci(k)), y1: y, y2: y, stroke: c, "stroke-width": 2 });
       el(g, "circle", { cx: X(v), cy: y, r: 6.5, fill: hollow ? C.surface : c, stroke: c, "stroke-width": 2 });
-      el(g, "text", { x: X(v) + 13, y: y + 4, style: `fill:${C.ink};font-weight:700;font-size:12.5px;paint-order:stroke;stroke:#fff;stroke-width:3px` }, pct(v));
-      hover(el(g, "rect", { x: 0, y: y - 16, width: 900, height: 32, fill: "transparent" }), () => `<b>${p.label}</b>` +
+      el(g, "text", { x: X(v) + 13, y: y + 4, style: `fill:${C.ink};font-weight:700;font-size:12.5px;${halo}` }, pct(v));
+      hover(el(g, "rect", { x: 0, y: y - (ph ? 26 : 16), width: VW, height: ph ? 40 : 32, fill: "transparent" }), () => `<b>${p.label}</b>` +
         tipRow("True mortality, all patients", `${(p.truth.mean * 100).toFixed(1)}% ± ${(p.truth.ci * 100).toFixed(1)}`) +
         L.groups.map((q) => tipRow(q.label, pct(p.groups[q.key]))).join("") + tipRow("Hours below 65 mmHg, of 48", p.hypo.toFixed(1)));
     }
-    const step = (y, d, what) => {
-      el(g, "text", { x: 628, y: y + 4, "text-anchor": "end", style: `fill:${C.ink};font-weight:700;font-size:12.5px` }, pts(d));
-      el(g, "text", { x: 636, y: y + 4, style: `fill:${C.ink2}` }, what);
+    // what a step costs: between its two rows on desktop, on the lower row's label line on a phone
+    const step = (yMid, yLow, d, what) => {
+      if (ph) {
+        const t = el(g, "text", { x: x1, y: yLow - 12, "text-anchor": "end", style: `fill:${C.ink2};${halo}` });
+        el(t, "tspan", { style: `fill:${C.ink};font-weight:700` }, pts(d)); el(t, "tspan", {}, " " + what);
+        return;
+      }
+      el(g, "text", { x: 628, y: yMid + 4, "text-anchor": "end", style: `fill:${C.ink};font-weight:700;font-size:12.5px` }, pts(d));
+      el(g, "text", { x: 636, y: yMid + 4, style: `fill:${C.ink2}` }, what);
     };
     L.ladder.forEach((r, i) => {
       row(r.key, yL(i));
       if (!i) return;
       const a = val(L.ladder[i - 1].key), b = val(r.key);
       el(g, "line", { x1: X(a) + 4, y1: yL(i - 1) + 9, x2: X(b) - 6, y2: yL(i) - 8, stroke: C.ink3, "stroke-width": 1.2, "marker-end": "url(#ad)" });
-      step((yL(i - 1) + yL(i)) / 2, b - a, "lost: " + r.removed);
+      step((yL(i - 1) + yL(i)) / 2, yL(i), b - a, ph ? r.removed : "lost: " + r.removed);
     });
     row("clin", yC, false, "Clinician, as logged (baseline)");
-    el(g, "line", { x1: 20, x2: 880, y1: yC + 24, y2: yC + 24, stroke: C.axis });
-    el(g, "text", { x: 20, y: yC + 44, class: "ttl" }, "Early result, also without a model: FQI deciding at each reading");
+    el(g, "line", { x1: ph ? 6 : 20, x2: VW - (ph ? 6 : 20), y1: yC + 24, y2: yC + 24, stroke: C.axis });
+    el(g, "text", { x: ph ? x0 : 20, y: yC + 44, class: "ttl" }, ph ? "Early result: FQI deciding at each reading" : "Early result, also without a model: FQI deciding at each reading");
     L.early.forEach((k, i) => row(k, yE(i), true));
     const [a, b] = L.early.map(val);
-    step((yE(0) + yE(1)) / 2, b - a, "doses as changes, not levels");
+    step((yE(0) + yE(1)) / 2, yE(1), b - a, ph ? "doses as changes" : "doses as changes, not levels");
   }
+  draw(); redraw.push(draw);
   const est = (e) => (e ? pct(e.mean) : "–");
   document.getElementById("othersTable").innerHTML =
     `<thead><tr><th>Policy</th><th class="n">True mortality</th><th class="n">h &lt; 65</th><th class="n">WIS</th><th class="n">FQE</th></tr></thead><tbody>` +
@@ -956,9 +1046,13 @@ function estRows(svg, pts, clin, tab) {
 
 // ---------- the simulator's logs next to MIMIC-IV: four distributions ----------
 (function ground() {
-  const svg = document.getElementById("groundSvg"), g = el(svg, "g"), fmt = (v) => +v.toPrecision(2);
+  const svg = document.getElementById("groundSvg"), fmt = (v) => +v.toPrecision(2);
+  function draw() {
+  svg.replaceChildren();
+  const ph = PHONE.matches, VW = ph ? 360 : 900, g = el(svg, "g"), n = D.grounding.panels.length;
+  svg.setAttribute("viewBox", ph ? `0 0 ${VW} ${44 + (n - 1) * 196 + 132}` : "0 0 900 392");
   D.grounding.panels.forEach((q, k) => {
-    const px = 30 + (k % 2) * 450, pw = 400, top = 44 + Math.floor(k / 2) * 196, base = top + 112, e = q.edges;
+    const px = ph ? 16 : 30 + (k % 2) * 450, pw = ph ? VW - 32 : 400, top = 44 + (ph ? k : Math.floor(k / 2)) * 196, base = top + 112, e = q.edges;
     const X = scale(e[0], e[e.length - 1], px, px + pw);
     const Y = scale(0, Math.max(...q.sim.share, ...q.mimic.share), base, top);
     el(g, "text", { x: px, y: top - 26, class: "ttl" }, q.title);
@@ -975,33 +1069,42 @@ function estRows(svg, pts, clin, tab) {
     el(g, "line", { x1: px, x2: px + pw, y1: base, y2: base, stroke: C.axis });
     for (let i = 0; i < e.length; i += Math.ceil((e.length - 1) / 6)) el(g, "text", { x: X(e[i]), y: base + 15, "text-anchor": "middle" }, fmt(e[i]));
   });
+  }
+  draw(); redraw.push(draw);
 })();
 
 // ---------- real records: the two alignment counts, simulator next to MIMIC-IV ----------
 (function align() {
-  const A = D.alignment, svg = document.getElementById("alignSvg"), g = el(svg, "g"), WIN = ["1h", "2h", "4h"];
-  const panels = [["leak_any", "Same-window state holds a reading taken after the treatment"], ["two_or_more_changes", "Window merges two or more treatment changes into one action"]];
-  const series = [["sim", C.ink3], ["shock", C.ink]], Y = scale(0, 1, 200, 50), bw = 38;
-  panels.forEach(([field, title], j) => {
-    const px = 46 + j * 450, pw = 380;
-    el(g, "text", { x: px, y: 16, class: "ttl" }, title);
-    el(g, "text", { x: px, y: 32 }, "% of windows with a treatment change");
+  const A = D.alignment, svg = document.getElementById("alignSvg"), WIN = ["1h", "2h", "4h"];
+  const panels = [["leak_any", "Same-window state holds a reading taken after the treatment", "State holds a reading after the treatment"],
+    ["two_or_more_changes", "Window merges two or more treatment changes into one action", "Two or more changes merged into one"]];
+  const series = [["sim", C.ink3], ["shock", C.ink]], bw = 38;
+  function draw() {
+  svg.replaceChildren();
+  const ph = PHONE.matches, VW = ph ? 360 : 900, g = el(svg, "g");
+  svg.setAttribute("viewBox", ph ? `0 0 ${VW} 490` : "0 0 900 250");
+  panels.forEach(([field, long, short], j) => {
+    const px = ph ? 36 : 46 + j * 450, pw = ph ? VW - 46 : 380, dy = ph ? j * 240 : 0, title = ph ? short : long, Y = scale(0, 1, 200 + dy, 50 + dy);
+    el(g, "text", { x: px, y: 16 + dy, class: "ttl" }, title);
+    el(g, "text", { x: px, y: 32 + dy }, "% of windows with a treatment change");
     for (const v of [0, 0.5, 1]) {
       el(g, "line", { x1: px, x2: px + pw, y1: Y(v), y2: Y(v), stroke: v ? C.grid : C.axis });
       el(g, "text", { x: px - 6, y: Y(v) + 4, "text-anchor": "end" }, v * 100);
     }
     WIN.forEach((w, i) => {
       const cx = px + pw * ((i + 0.5) / 3);
-      el(g, "text", { x: cx, y: 218, "text-anchor": "middle", style: `fill:${C.ink};font-size:12px` }, w.replace("h", " h windows"));
+      el(g, "text", { x: cx, y: 218 + dy, "text-anchor": "middle", style: `fill:${C.ink};font-size:12px` }, w.replace("h", " h windows"));
       series.forEach(([key, c], s) => {
         const v = A[key][w][field], x = cx + (s ? 1 : -bw - 1);
         el(g, "path", { d: `M${x},${Y(0)}V${Y(v) + 4}q0,-4 4,-4h${bw - 8}q4,0 4,4V${Y(0)}Z`, fill: c });
         el(g, "text", { x: x + bw / 2, y: Y(v) - 5, "text-anchor": "middle", style: `fill:${C.ink};font-weight:600` }, Math.round(v * 100));
       });
-      hover(el(g, "rect", { x: cx - bw - 14, y: 40, width: 2 * bw + 28, height: 165, fill: "transparent" }), () => `<b>${w.replace("h", " h windows")}</b>` +
+      hover(el(g, "rect", { x: cx - bw - 14, y: 40 + dy, width: 2 * bw + 28, height: 165, fill: "transparent" }), () => `<b>${w.replace("h", " h windows")}</b>` +
         ["sim", "shock", "vaso", "all"].map((k) => tipRow(`${A[k].label} (${A[k].stays.toLocaleString("en")} stays)`, pct(A[k][w][field]))).join(""));
     });
   });
+  }
+  draw(); redraw.push(draw);
 })();
 
 // ---------- Core / All, and the nav marking the section in view ----------
