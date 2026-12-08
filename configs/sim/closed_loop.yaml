@@ -1,0 +1,22 @@
+# The lead figure of the project page: the same test patients with the hour their
+# antibiotics take effect changed, run on the simulator under each policy.
+#
+#   uv run python scripts/sim/09_closed_loop.py
+#
+# Writes docs/site/closed_loop.json. Simulated patients only. Needs torch for the TFM planner.
+out: docs/site/closed_loop.json
+seed: 0
+data: {train: 3000, ope: 1000, test: 1000, clinician_eps: 0.2, episode_hours: 48, follow_up_hours: 120}
+every_ticks: 3          # keep one point per 15 min
+plugins: [sepsis.policies.mpc, sepsis.policies.mpc.tfm]   # planners register on import
+antibiotics_h: [2, 6, 10]   # the range patients are drawn from
+patients:               # quantile of the clinician's outcome on the test patients
+  - [0.25, Milder]
+  - [0.5, Typical]
+  - [0.75, Sicker]
+policies:
+  - {key: clin, label: "Clinician, as logged", policy: clinician}
+  - {key: same, label: "FQI, same-window state", policy: fqi, hours: 4, align: same, support: 0.5}
+  - {key: prev, label: "FQI, previous-window state", policy: fqi, hours: 4, align: before, support: 0.5}
+  - {key: tfm, label: "MPC, TFM learned from logs", policy: mpc_tfm, state: chart, support: true}
+  - {key: oracle, label: "MPC, true patient (oracle)", policy: mpc_oracle, hours: 1, steps: 300, lr: 0.3, sweeps: 3}

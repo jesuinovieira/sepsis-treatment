@@ -70,6 +70,7 @@ done
 ```bash
 uv run python scripts/sim/08_poster_figures.py     # outputs/sim/figures/poster/
 uv run python scripts/sim/04_analysis_figures.py   # outputs/sim/figures/analysis/
+uv run python scripts/sim/09_closed_loop.py       # docs/site/closed_loop.json, the closed-loop figure of the project page
 ```
 
 3. **Grounding on MIMIC-IV** (optional). MIMIC-IV only checks the simulator against real care; no policy is trained on it. The open demo (100 patients) runs on a laptop; the full data needs PhysioNet credentials (access rules in `CLAUDE.md`).
