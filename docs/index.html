@@ -477,7 +477,7 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
       <li><b>Paired.</b> Every policy treats the same 1,000 unseen patients with the same reading noise, over 20 seeds.</li>
       <li><b>Limiting cases.</b> No treatment gives <span data-v="no_treatment|mean" data-f="pct0"></span>, the oracle <span data-v="last|pol|oracle|truth|mean" data-f="pct0"></span>; no policy falls outside.</li>
       <li><b>A control for the estimators.</b> A clinician copy is scored <span data-v="last|pol|copy4|wis|mean" data-f="pct0"></span> by WIS and <span data-v="last|pol|copy4|fqe|mean" data-f="pct0"></span> by FQE, at the clinician's <span data-v="last|pol|clin|truth|mean" data-f="pct0"></span>.</li>
-      <li><b>A reproduced result.</b> The same-window problem was reported on real ICU records (Jeter 2019, Tang 2026); it appears here from the binning alone.</li>
+      <li><b>A reproduced result.</b> The same-window problem was reported on real ICU records (Tang 2026); it appears here from the binning alone.</li>
       <li><b>Tuned elsewhere.</b> Each method's settings were chosen on three other seeds (100 to 102), never on the 20 reported.</li>
       <li><b>Units and scales.</b> Matched to 3,089 septic-shock stays of MIMIC-IV, aggregates only.</li>
     </ul>
@@ -525,7 +525,6 @@ footer { margin-top: 12px; font-size: 13px; color: var(--ink3); }
 <section class="sec refs">
   <b>References.</b>
   Komorowski et al. 2018, The Artificial Intelligence Clinician, <i>Nature Medicine</i>, <a href="https://doi.org/10.1038/s41591-018-0213-5">doi</a>.
-  Jeter et al. 2019, Does the "Artificial Intelligence Clinician" learn optimal treatment strategies for sepsis in intensive care?, <a href="https://arxiv.org/abs/1902.03271">arXiv:1902.03271</a>.
   Tang et al. 2026, Off by a beat, <i>npj Digital Medicine</i>, <a href="https://doi.org/10.1038/s41746-026-02625-2">doi</a>.
   Zhang et al. 2024, Trajectory Flow Matching, <i>NeurIPS</i>, <a href="https://arxiv.org/abs/2410.21154">arXiv:2410.21154</a>.
   Johnson et al. 2023, MIMIC-IV, <i>Scientific Data</i>, <a href="https://doi.org/10.1038/s41597-022-01899-x">doi</a>.
