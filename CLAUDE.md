@@ -7,7 +7,7 @@ Rules for any coding assistant (Claude Code, Copilot, Cursor, ...). Humans: read
 - IFT6162 course project, Fall 2026. Question and layout: `README.md`.
 - Since 2026-11-17 the simulator (`sepsis/sim/`) is the data source.
 - MIMIC-IV only grounds the simulator (`scripts/mimic/05_practice_stats.py`); its pipeline is on hold.
-- Docs: `docs/simulator.md`, `docs/mimic.md`, `docs/decisions.md`.
+- Docs: `README.md`. `docs/` holds only the project page and the poster.
 - Do not restructure another person's package without asking.
 
 ## Data access rules (non-negotiable)
@@ -23,12 +23,12 @@ forbids sharing the data with third parties, and an LLM API is a third party.
    outputs derived from full data (Parquet tuple files, cohort tables, per-patient CSVs, summary
    JSONs). Derived rows are still patient data.
 3. **An LLM may run scripts with `--data full`** and check the statistics they print. Scripts
-   print aggregates only, never patient rows. Team decision 2026-11-09, `docs/decisions.md`.
+   print aggregates only, never patient rows. Team decision 2026-11-09.
 4. **Never paste patient-level data into a prompt**, a commit message, an issue, a notebook
    output that gets committed, or a test fixture. Aggregate statistics (cohort size, mean age,
    mortality rate) are fine; a single patient's row is not.
 5. **Do not disable, edit, or work around the guard** in `.claude/settings.json` and
-   `.claude/hooks/guard_data.sh` unless the team decides it and logs it in `docs/decisions.md`.
+   `.claude/hooks/guard_data.sh` unless the team decides it.
    If it blocks something legitimate, stop and tell the human.
 6. **No hosted LLM APIs and no third-party GPU hosts** touch any data. The cluster is the
    only place full data lives.
@@ -51,8 +51,7 @@ ever present on the cluster and the demo is the only data on laptops.
 - Before every commit: `uv run ruff format . && uv run ruff check --fix .`. Never commit with ruff failing.
 - Now and then: `uv run ty check`. Advisory: fix real bugs, ignore pandas false positives.
 - Commits: Conventional Commits, `type(scope): subject`, imperative, lowercase, no period. Small, one topic.
-- Log in `docs/decisions.md` only major project and design decisions: one short dated line each. No results or details.
-- Markdown only in `docs/`, plus `README.md` and this file. Short, atomic bullets.
+- Markdown only in `README.md` and this file. Short, atomic bullets.
 
 ## Working here as an LLM
 

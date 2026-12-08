@@ -1,7 +1,7 @@
 """Column names and dtypes of the tuple file. This is the contract between workstreams.
 
 Workstreams 2 (baselines) and 3 (EHR2Path) read ``TUPLE_COLUMNS``; change this
-file only with their agreement and log the change in ``docs/decisions.md``.
+file only with their agreement.
 """
 
 from __future__ import annotations

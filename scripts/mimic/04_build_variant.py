@@ -1,7 +1,7 @@
 """Build one variant's tuple file from the facts.
 Usage: python scripts/mimic/04_build_variant.py --data demo --variant default
 
-Future work: on hold since 2026-11-17, no result uses its output (docs/mimic.md)."""
+Future work: on hold since 2026-11-17, no result uses its output."""
 
 from __future__ import annotations
 

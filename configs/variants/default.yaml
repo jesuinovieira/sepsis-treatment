@@ -1,4 +1,4 @@
-# Future work: on hold since 2026-11-17, no result uses this variant (docs/mimic.md).
+# Future work: on hold since 2026-11-17, no result uses this variant.
 # The variant that reproduces the pipeline as it was before variants existed (2026-11-05):
 # the AI Clinician's 72 h window, hourly steps, the 46 draft features,
 # the paper's 5 x 5 action grid, +1 / -1 reward. The facts hold more; a variant selects.

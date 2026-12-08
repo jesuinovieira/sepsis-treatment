@@ -20,7 +20,6 @@ listed there is a state feature. Outputs go to ``processed/variants/<name>/`` wi
 resolved variant config and its hash, so a result always names the dataset it used,
 and with the hourly states and actions of step 2 so the variant's choices can be seen
 before the step aggregation and the bins.
-Open points: ``docs/mimic.md``.
 """
 
 from __future__ import annotations

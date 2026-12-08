@@ -11,7 +11,7 @@ Two data modes:
 Every script resolves paths through this module so the guard below applies
 everywhere. Never build a path under ``data/`` by hand.
 
-Since 2026-11-09 (team decision, ``docs/decisions.md``) an AI session may run the
+Since 2026-11-09 (team decision) an AI session may run the
 pipeline on full data and see its statistics, but never reads the data (``CLAUDE.md``).
 On full data inside an AI session, uncaught errors print their type and code location,
 not their message, which could hold a patient value.

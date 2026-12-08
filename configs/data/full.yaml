@@ -180,7 +180,7 @@ doses:
       fluid_blood: "07-Blood Products"
     exclude_items: [227529, 227522, 227523, 226089]   # ACD-A citrate, KCl bolus, Mg bolus, piggyback
 split:
-  # Decided 2026-10-28 (docs/decisions.md): EHR2Path's released split. Shared by every
+  # Decided 2026-10-28: EHR2Path's released split. Shared by every
   # variant so methods are always compared on the same held-out patients.
   source: ehr2path_released
   by: subject_id
