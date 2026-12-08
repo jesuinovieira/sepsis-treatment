@@ -1,0 +1,26 @@
+{
+ "source": "scripts/mimic/06_alignment_stats.py on full MIMIC-IV, aggregates printed by the script (outputs/full/alignment/<cohort>/stats.json), copied 2026-11-30. Only the fields the page uses. Aggregates only; no patient rows.",
+ "cohorts": {
+  "all": {
+   "label": "MIMIC-IV, whole cohort",
+   "stays": 25595,
+   "1h": {"treated": 0.129, "two_or_more_changes": 0.337, "leak_any": 0.591, "leak_share_p50": 0.5, "low_start_n": 132735, "low_start_response": 0.082, "low_end_n": 134354, "low_end_response": 0.067, "dose_equals_state": 0.889},
+   "2h": {"treated": 0.194, "two_or_more_changes": 0.494, "leak_any": 0.846, "leak_share_p50": 0.5, "low_start_n": 65776, "low_start_response": 0.127, "low_end_n": 67439, "low_end_response": 0.113, "dose_equals_state": 0.813},
+   "4h": {"treated": 0.269, "two_or_more_changes": 0.645, "leak_any": 0.945, "leak_share_p50": 0.75, "low_start_n": 31886, "low_start_response": 0.183, "low_end_n": 33577, "low_end_response": 0.186, "dose_equals_state": 0.702}
+  },
+  "vaso": {
+   "label": "MIMIC-IV, any vasopressor",
+   "stays": 11933,
+   "1h": {"treated": 0.25, "two_or_more_changes": 0.37, "leak_any": 0.601, "leak_share_p50": 0.5, "low_start_n": 51576, "low_start_response": 0.129, "low_end_n": 52334, "low_end_response": 0.08, "dose_equals_state": 0.889},
+   "2h": {"treated": 0.366, "two_or_more_changes": 0.547, "leak_any": 0.858, "leak_share_p50": 0.5, "low_start_n": 25534, "low_start_response": 0.19, "low_end_n": 26305, "low_end_response": 0.135, "dose_equals_state": 0.813},
+   "4h": {"treated": 0.486, "two_or_more_changes": 0.725, "leak_any": 0.954, "leak_share_p50": 0.75, "low_start_n": 12442, "low_start_response": 0.266, "low_end_n": 13238, "low_end_response": 0.228, "dose_equals_state": 0.702}
+  },
+  "shock": {
+   "label": "MIMIC-IV, septic shock",
+   "stays": 3089,
+   "1h": {"treated": 0.33, "two_or_more_changes": 0.41, "leak_any": 0.567, "leak_share_p50": 0.5, "low_start_n": 7916, "low_start_response": 0.22, "low_end_n": 6964, "low_end_response": 0.063, "dose_equals_state": 0.908},
+   "2h": {"treated": 0.47, "two_or_more_changes": 0.594, "leak_any": 0.855, "leak_share_p50": 0.5, "low_start_n": 4466, "low_start_response": 0.349, "low_end_n": 3521, "low_end_response": 0.125, "dose_equals_state": 0.845},
+   "4h": {"treated": 0.595, "two_or_more_changes": 0.773, "leak_any": 0.956, "leak_share_p50": 0.75, "low_start_n": 2716, "low_start_response": 0.517, "low_end_n": 1795, "low_end_response": 0.253, "dose_equals_state": 0.752}
+  }
+ }
+}
