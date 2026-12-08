@@ -2,7 +2,8 @@
 
 - IFT6162 course project (RL and optimal control, P.-L. Bacon), Fall 2026.
 - Team: Francisco Emiliano Lopez, Jesuino Vieira, Raphael Casey.
-- Poster: December 3, 2026.
+- Poster: December 3, 2026, [`docs/poster.pdf`](docs/poster.pdf).
+- Project page: <https://jesuinovieira.github.io/sepsis-treatment/> (source in `docs/`).
 
 ## Question
 
@@ -12,6 +13,17 @@
 - Q2: do off-policy estimates match the true value?
 - Q3: how far is each policy from MPC on the true model?
 - Q4: what is lost when planning with a learned model (TFM) instead of the true one?
+
+## Simulator
+
+- Continuous-time patient model in JAX (`sepsis/sim/model.py`), the ground truth for every experiment.
+- Built on the course's starter simulator; a few aggregates matched to MIMIC-IV septic shock. Parameters are set by hand: directions transfer, effect sizes may not.
+- Hidden state: volume, edema, vasopressor effect, vasodilation, lactate, organ damage D. Mortality = 1 - exp(-D) after 48 h of decisions and 120 h of follow-up.
+- Controls: fluid rate (L/h), vasopressor rate (mcg/kg/min). Blood pressure is charted when due, lactate returns 30 min after the order.
+- A scripted clinician writes the logs and records the probability of each action.
+- `sepsis/sim/binning.py` turns a chart into (s, a, r, s') rows on a fixed grid: `align="same"` is the usual table, whose state includes readings taken after the action started; `align="before"` keeps only what was known at the window start.
+- Per seed: 3,000 patients for the logs, 1,000 held-out stays for the off-policy estimates, 1,000 test patients for the true value. 20 seeds.
+- MPC (`sepsis/policies/mpc/`): `mpc_oracle` plans on the true model and true patient; `mpc_fit` refits the model to the chart each hour; `mpc_tfm` plans with a trajectory flow matching model learned from the logs.
 
 ## Setup
 
@@ -60,7 +72,22 @@ uv run python scripts/sim/08_poster_figures.py     # outputs/sim/figures/poster/
 uv run python scripts/sim/04_analysis_figures.py   # outputs/sim/figures/analysis/
 ```
 
-3. **Grounding on MIMIC-IV** (optional; the open demo runs on a laptop): the commands are in `docs/mimic.md`.
+3. **Project page.** Writes `docs/site/`.
+
+```bash
+uv run python scripts/sim/09_closed_loop.py --config configs/sim/site.yaml   # closed-loop traces
+uv run python scripts/sim/10_build_site.py  --config configs/sim/site.yaml   # data.js from the last runs
+```
+
+4. **Grounding on MIMIC-IV** (optional). MIMIC-IV only checks the simulator against real care; no policy is trained on it. The open demo (100 patients) runs on a laptop; the full data needs PhysioNet credentials (access rules in `CLAUDE.md`).
+
+```bash
+uv run python scripts/mimic/00_download_demo.py  --data demo
+uv run python scripts/mimic/01_build_db.py       --data demo   # DuckDB + mimic-code
+uv run python scripts/mimic/02_extract_cohort.py --data demo   # Sepsis-3 cohort, age >= 18
+uv run python scripts/mimic/03_build_facts.py    --data demo   # readings and infusions with their times
+uv run python scripts/mimic/05_practice_stats.py --data demo   # real care against the simulator
+```
 
 ## Layout
 
@@ -72,14 +99,6 @@ uv run python scripts/sim/04_analysis_figures.py   # outputs/sim/figures/analysi
 - `sepsis/mdp/`: MIMIC-IV tables for learning (future work, used by no result).
 - `scripts/sim/`, `scripts/mimic/`: numbered entry points.
 - `configs/`: YAML (`sim/`, `data/`, `variants/`).
+- `docs/`: the project page (`index.html`, `site/`) and the poster.
+- `CLAUDE.md`: data access rules for humans and coding assistants.
 - `outputs/`, `data/`: gitignored.
-
-## Docs
-
-- `CLAUDE.md`: rules for humans and coding assistants.
-- `docs/walkthrough.md`: every step from data to results, one card per method. Start here.
-- `docs/project_instructions.md`: the course's project brief, hand-in list and checklists.
-- `docs/simulator.md`: the simulator, the harness, practices.
-- `docs/mimic.md`: MIMIC-IV data and pipeline.
-- `docs/decisions.md`: dated decisions.
-- `docs/analysis.md`: the results; Q2, the off-policy estimates against the truth.
